@@ -670,7 +670,7 @@ async fn fs_expires_keys_exactly_and_sweeps_them() {
     let store = FsStore::with_clock(dir.path(), retry(), clock).unwrap();
     exact_expiry(Arc::new(store.clone()), now.clone()).await;
     store.create("runs/swept", b("x"), Some(2)).await.unwrap();
-    // § qf98sbvzj@csxrt
+    // § qf98sbvzj@485xd
     let file = std::fs::read(version_file(dir.path(), "runs/swept", 0)).unwrap();
     let at = T0 + 100 * DAY_MS as i64 + 2 * DAY_MS as i64;
     assert_eq!(file[..8], at.to_be_bytes(), "the expiry heads the version");
@@ -688,8 +688,6 @@ async fn fs_expires_keys_exactly_and_sweeps_them() {
         "a tombstone over the expired key"
     );
     assert_eq!(header_of(&version_file(dir.path(), "runs/swept", 1)), -1);
-    let s: Arc<dyn Store> = Arc::new(store.clone());
-    assert_eq!(value(&s, "runs/swept").await, None);
     // The fake clock is past the real time of every link: what they superseded is old enough,
     // and so is the tombstone, which the next sweep reclaims with its directory.
     assert!(!version_file(dir.path(), "runs/swept", 0).exists());
@@ -700,6 +698,9 @@ async fn fs_expires_keys_exactly_and_sweeps_them() {
         version_file(dir.path(), "runs/kept", 1).exists(),
         "the latest stays"
     );
+    // Last: an operation starts the daily sweep in a thread, which would race the ones above.
+    let s: Arc<dyn Store> = Arc::new(store.clone());
+    assert_eq!(value(&s, "runs/swept").await, None);
 }
 
 #[tokio::test]
