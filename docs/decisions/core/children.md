@@ -16,11 +16,11 @@ A chain is a run and every run it continued into, under its first run's id (I-12
 
 - (a) ~~An id taken by a run that is not this child, or by a chain collected less than `tombstone` ago, ends the child failed with `RunExists`, and the other run is left untouched.~~
 
-- (d) An id taken by a run that is not this child, a later run's pointer or archive included, ends the child failed with `RunExists`, and the other run is left untouched.
-
 - (b) Two children with the same id from one run raise `InvalidArgument`.
 
 - (c) `child.done` turns true when the run consumes the child's end, at the same place on every replay.
+
+- (d) An id taken by a run that is not this child, a later run's pointer or archive included, ends the child failed with `RunExists`, and the other run is left untouched.
 
 **§ <a id="t53k37khf">t53k37khf</a> `child.cancel(reason)` cancels a child as a client's `run.cancel` does, returns once the message is sent, and is recorded like a workflow's send.**
 

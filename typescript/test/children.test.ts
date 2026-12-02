@@ -117,6 +117,46 @@ eachAdapter("a loop compresses at every boundary", async (store) => {
 });
 
 eachAdapter(
+  "a continued loop starts from the carried state alone",
+  async (store) => {
+    const dropping = workflow("dropping", async (c: Context) => {
+      const s: { i: number; x?: number } = { i: 0, x: 1 };
+      for await (const _ of c.iterate(s)) {
+        if (s.i === 3) break;
+        delete s.x;
+        s.i += 1;
+      }
+      return s;
+    });
+    const sub = await createOn(store);
+    await using _ = script(sub, [dropping], { continueAsNewAfter: 0 });
+    // § hy3f1z5jj@mndt9
+    assert.deepEqual(await (await sub.start(dropping)).result({ timeout: LONG }), { i: 3 });
+  },
+  ["memory"],
+);
+
+eachAdapter(
+  "an initial state that is not JSON is an invalid argument",
+  async (store) => {
+    const opaque = workflow("opaque-start", async (c: Context) => {
+      try {
+        await c.iterate({ at: new Map() }).next();
+      } catch (e) {
+        if (e instanceof InvalidArgument) return e.message;
+        throw e;
+      }
+      return "accepted";
+    });
+    const sub = await createOn(store);
+    await using _ = script(sub, [opaque]);
+    const refused = await (await sub.start(opaque)).result({ timeout: LONG });
+    assert.match(String(refused), /^the state of iterate is not JSON: /);
+  },
+  ["memory"],
+);
+
+eachAdapter(
   "a state that is not JSON blocks a compression",
   async (store) => {
     const opaque = workflow("opaque", async (c: Context) => {

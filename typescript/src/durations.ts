@@ -1,6 +1,6 @@
 import { InvalidArgument } from "./errors.ts";
 
-/** A duration in whole milliseconds, never negative. */
+/** A duration in whole milliseconds, never negative; a fraction of a millisecond is refused. */
 export class Duration {
   readonly ms: number;
 
@@ -16,6 +16,13 @@ export class Duration {
       throw new InvalidArgument(`a duration of ${ms} ms is too long`);
     }
     // § end b60bm4szk
+    // Taken to the microsecond, so that float error, as in `seconds(1.1)`, is no fraction.
+    // § b60bm4szk.a@nmnfs
+    if (Math.round(Math.abs(ms - this.ms) * 1000) !== 0) {
+      throw new InvalidArgument(
+        `a duration is a whole number of milliseconds, not ${Math.round(ms * 1000) / 1000} ms`,
+      );
+    }
   }
 
   toString(): string {

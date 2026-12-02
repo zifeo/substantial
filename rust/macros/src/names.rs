@@ -2,7 +2,8 @@
 
 use syn::LitStr;
 
-/// Workflow names go into store keys: `[a-z0-9._-]{1,100}`, `.` and `..` excepted.
+/// Workflow names go into store keys: `[a-z0-9._-]{1,100}`, `.` and `..` excepted, and not
+/// starting with `substantial.`.
 pub fn key(lit: &LitStr) -> syn::Result<()> {
     let name = lit.value();
     let allowed = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b);
@@ -17,7 +18,10 @@ pub fn key(lit: &LitStr) -> syn::Result<()> {
     }
     Err(syn::Error::new(
         lit.span(),
-        format!("workflow name {name:?} must match [a-z0-9._-]{{1,100}}, . and .. excepted"),
+        format!(
+            "workflow name {name:?} must match [a-z0-9._-]{{1,100}}, . and .. excepted, and not \
+             start with substantial."
+        ),
     ))
 }
 

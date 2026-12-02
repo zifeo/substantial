@@ -144,7 +144,7 @@ export function start<I, O>(
   input: I | undefined,
   options: ChildOptions,
 ): Promise<Child<O>> {
-  // § bxb0ygj7m@8t41m
+  // § bxb0ygj7m@4n4k5
   if (!(workflow instanceof Workflow)) {
     throw new InvalidArgument(`start takes a workflow, not ${workflow}`);
   }
@@ -153,6 +153,7 @@ export function start<I, O>(
   if (typeof abandon !== "boolean")
     throw new InvalidArgument(`abandon is a boolean, not ${abandon}`);
   const w = workflow as AnyWorkflow;
+  // § one evdz71nzb@hdwrx
   const budget = effectiveBudget(options.budget, w.budget);
   const call = makeCall({
     case: "start",

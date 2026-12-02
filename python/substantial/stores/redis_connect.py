@@ -112,12 +112,13 @@ class Connector:
 
     def client(self, where: str, *, db: int | None = None, auth: bool = True) -> Redis:
         host, _, port = where.rpartition(":")
-        # No cap, as in every host: redis-py's own pool, without `max_connections`, opens a
-        # connection per command in flight, so a waiting listing queues nothing behind it.
-        # § x2qrbh9jk.a@7dxf3
+        # No cap, as in every host: redis-py 8 caps a pool at 100 connections unless given
+        # `max_connections`, and raises past it, so it is given one no process reaches.
+        # § x2qrbh9jk.a@ewqrp
         return Redis(
             host=host.strip("[]"),
             port=int(port),
+            max_connections=2**31,
             db=self._location.db if db is None else db,
             ssl=self._location.tls,
             socket_connect_timeout=CONNECT_TIMEOUT,

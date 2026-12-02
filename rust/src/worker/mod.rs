@@ -18,6 +18,7 @@ use crate::error::{Error, Result};
 use crate::observe::Metering;
 use crate::settings::Settings;
 use crate::store::Store;
+use crate::time::call_millis;
 use crate::workflow::{Untyped, Workflows};
 
 /// Something a start, send or cancel of this process wakes: a worker.
@@ -123,6 +124,7 @@ impl Worker {
     ///
     /// For a worker of a `testing::Env` that crashed.
     pub async fn drain(&self, within: std::time::Duration) -> Result<()> {
+        call_millis(within)?;
         match &self.0 {
             Kind::Real(r) => {
                 r.drain(within);

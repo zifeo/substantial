@@ -3,7 +3,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createOn } from "../src/client.ts";
-import { type Context, Credentials, minutes, Substantial, seconds, workflow } from "../src/mod.ts";
+import {
+  type Context,
+  Credentials,
+  milliseconds,
+  minutes,
+  type Observed,
+  StoreOp,
+  Substantial,
+  seconds,
+  WaitTimeout,
+  workflow,
+} from "../src/mod.ts";
 import { openStore } from "../src/stores/open.ts";
 import { type ListWait, type Store, StoreFailure } from "../src/stores/store.ts";
 import { accessKeyId, FakeH3, type Inline, signedHeaders } from "./fake_h3.ts";
@@ -120,6 +131,30 @@ const twice = workflow("twice", async (c: Context, input: { pad: string }) => {
   return a + b + input.pad.length;
 });
 
+test("a waiting listing abandoned by a result timeout is not told", async () => {
+  const h3 = await FakeH3.start();
+  const told: Observed[] = [];
+  const sub = await Substantial.create(h3.url(token()), {
+    credentials,
+    observe: (event) => told.push(event),
+  });
+  try {
+    const run = await sub.start(twice, { pad: "" });
+    await assert.rejects(run.result({ timeout: milliseconds(300) }), WaitTimeout);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.ok(h3.listed.length > 0);
+    const lists = told.filter((e): e is StoreOp => e instanceof StoreOp && e.op === "list");
+    // § yp7fv5sa7@rpwfe
+    assert.deepEqual(
+      lists.filter((e) => e.outcome === "failed"),
+      [],
+    );
+  } finally {
+    await sub.close();
+    await h3.close();
+  }
+});
+
 /** The gets and listings of the client's `result` wait on a run padded with `pad` bytes of input,
  * held in its head, while two messages from another client make it commit twice before its end. */
 async function resultWait(h3: FakeH3, pad: number): Promise<{ got: number; listed: number }> {
@@ -149,7 +184,7 @@ test("a result wait reads each commit from its listing", async () => {
   const h3 = await FakeH3.start();
   try {
     const { got, listed } = await resultWait(h3, 0);
-    // § y025f8qen.f@fsxf3
+    // § y025f8qen.f@afdj2
     assert.equal(got, 1, `the first read alone, then ${listed} listings`);
     assert.ok(listed >= 2);
   } finally {
@@ -211,7 +246,7 @@ test("a result wait ended on the same etag reads nothing", async () => {
     const head = h3.listed.filter((l) => l.prefix.endsWith(`runs/${run.chain}`));
     const changed = head.filter((l) => l.headers["x-herald-wait-etag"] !== l.etag);
     assert.ok(head.length - changed.length >= 2, "listings that ended unchanged");
-    // § y025f8qen.g@q3778
+    // § y025f8qen.g@npza6
     assert.equal(client.got.length - got, 1 + changed.length, "a read after each change alone");
   } finally {
     await sub.close();
@@ -510,7 +545,7 @@ test("a bucket is used whatever its versioning", () =>
   withH3(async (h3) => {
     // The fake answers no versioning request: an adapter reading it would fail to open.
     const url = h3.url("unversioned");
-    // § x79k6r9e5@6gzj2
+    // § x79k6r9e5@av1j5
     await (await Substantial.create(url, { credentials })).close();
     await (await Substantial.open(url, { credentials })).close();
   }));

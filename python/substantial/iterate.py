@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import dataclasses
+import types
+import typing
 from typing import Any
 
 from substantial._proto import checked, dumps, json_value, run
 from substantial.child import encode
-from substantial.errors import ContinuedAsNew, NotCompressible, ProtocolError
+from substantial.errors import ContinuedAsNew, InvalidArgument, NotCompressible, ProtocolError
 from substantial.scheduler import Shared, decode_json
 
 
@@ -36,12 +38,29 @@ def _encode(value: Any, what: str) -> bytes:
     return checked(data)
 
 
-def _decode(cls: type, fields: Any) -> Any:
-    if dataclasses.is_dataclass(cls):
-        if not isinstance(fields, dict):
-            raise ProtocolError(f"iterate answered {fields!r} for {cls.__name__}")
-        return cls(**fields)
-    return fields
+def _decode(hint: Any, value: Any) -> Any:
+    """`value` as JSON gave it, with every dataclass `hint` names rebuilt: the hint itself, an
+    optional one, or the items of a `list[...]` or the values of a `dict[str, ...]`."""
+    if isinstance(hint, type) and dataclasses.is_dataclass(hint):
+        if not isinstance(value, dict):
+            raise ProtocolError(f"iterate answered {value!r} for {hint.__name__}")
+        try:
+            hints = typing.get_type_hints(hint)
+        except NameError as e:
+            raise InvalidArgument(
+                f"the state of iterate, a {hint.__name__}, names a type that does not resolve: {e}"
+            ) from None
+        return hint(**{k: _decode(hints.get(k), v) for k, v in value.items()})
+    origin, args = typing.get_origin(hint), typing.get_args(hint)
+    if origin in (typing.Union, types.UnionType):
+        present = [a for a in args if a is not types.NoneType]
+        if value is not None and len(present) == 1:
+            return _decode(present[0], value)
+    elif origin is list and len(args) == 1 and isinstance(value, list):
+        return [_decode(args[0], v) for v in value]
+    elif origin is dict and len(args) == 2 and isinstance(value, dict):
+        return {k: _decode(args[1], v) for k, v in value.items()}
+    return value
 
 
 class Iteration:
@@ -63,6 +82,7 @@ class Iteration:
             self._started = True
             initial = encode(_fields(self._init), "the state of iterate")
             value = shared.expect(run.Call(iterate=json_value(initial)), "value")
+            # § hy3f1z5jj@gsba4
             self._state = _decode(type(self._init), decode_json(value))
             return self._state
         if should_continue_as_new(shared, self._upgrade):

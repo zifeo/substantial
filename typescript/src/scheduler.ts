@@ -264,6 +264,7 @@ export class Shared {
   call(call: run.Call): run.Called {
     if (this.closed) throw new ProtocolError("a call of the code after its replay ended");
     if (this.diverged !== undefined) throw new NonDeterminism(this.diverged);
+    // § one vkpvtd54g.a@k7863
     if (this.tooLarge) throw new HistoryTooLarge(TOO_LARGE);
     let called: run.Called;
     try {
@@ -277,6 +278,7 @@ export class Shared {
       }
       // Only a history limit passed live ends the run while its code still runs: the core
       // recorded the end, which the next `next` commits.
+      // § vkpvtd54g.a@fqjkz
       if (e instanceof CoreError && e.kind === "ENDED") {
         this.tooLarge = true;
         this.abandoned = true;

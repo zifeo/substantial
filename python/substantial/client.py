@@ -17,6 +17,7 @@ from substantial.child import effective_budget, input_object
 from substantial.clock import REAL, Clock
 from substantial.core import Core
 from substantial.cost import Prices, budget_proto
+from substantial.durations import millis
 from substantial.errors import (
     ConfigError,
     Failure,
@@ -441,6 +442,8 @@ def _check_timeout(timeout: timedelta | None) -> None:
         raise InvalidArgument(f"timeout is a timedelta, not {timeout!r}")
     if timeout is not None and timeout < timedelta(0):
         raise InvalidArgument(f"timeout is not negative: {timeout}")
+    if timeout is not None:
+        millis(timeout)
 
 
 def _max_interval(max_interval: timedelta | None) -> float:
@@ -450,6 +453,7 @@ def _max_interval(max_interval: timedelta | None) -> float:
         return 30.0
     if not isinstance(max_interval, timedelta) or max_interval <= timedelta(0):
         raise InvalidArgument(f"max_interval is a positive timedelta, not {max_interval!r}")
+    millis(max_interval)
     return max_interval.total_seconds()
 
 
@@ -662,7 +666,7 @@ class Run[R]:
                 same = False
                 while True:
                     if not same:
-                        # § y025f8qen.b@9s88e
+                        # § y025f8qen.b@e6zbj
                         # A chain removed meanwhile, its retention passed, ends the wait with
                         # `RunNotFound`: the head is the chain's, so every poll reads it.
                         ended, value = await self._ended(last, head)
@@ -673,9 +677,10 @@ class Run[R]:
                     if self._sub._store.capabilities.wait:
                         # The first listing waits for nothing: it takes the etag the next one
                         # waits on, and the read after it sees any commit that landed before it.
+                        # § one hnjtggsx7.a@4acw6
                         listed, inlined = await self._listing_changed(value.result_key, etag, died)
                         same, etag = listed == etag, listed
-                        # § y025f8qen.f@e0hv2
+                        # § y025f8qen.f@rg8ve
                         head = None if same or inlined is None else (value.result_key, inlined)
                     else:
                         await asyncio.wait({died}, timeout=delay)
@@ -721,6 +726,7 @@ class Run[R]:
         )
         if case == "not_ended":
             return False, value
+        # § hnjtggsx7.a@wck01
         if case == "no_chain":
             raise self._not_found()
         if case == "failed":

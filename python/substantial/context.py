@@ -21,7 +21,7 @@ from substantial.errors import (
     WaitTimeout,
 )
 from substantial.log import Log
-from substantial.names import check_name, check_step_name, check_str
+from substantial.names import check_key, check_name, check_step_name, check_str
 from substantial.scheduler import Receives, Shared, decode_json
 from substantial.step import call_step
 from substantial.workflow import Retry, Workflow
@@ -175,12 +175,13 @@ class Context:
             raise InvalidArgument(f"every is a positive timedelta, not {every!r}")
         if not isinstance(timeout, timedelta) or timeout < timedelta(0):
             raise InvalidArgument(f"timeout is a timedelta, not negative, not {timeout!r}")
-        # § c5kkpjdz5.a@7r24e
+        millis(timeout)
+        # § c5kkpjdz5.a@gzf5q
         deadline = await self.now() + timeout
         # § end c5kkpjdz5.a
-        # § c5kkpjdz5@532g1
+        # § c5kkpjdz5@hz7ma
         while True:
-            # § c5kkpjdz5.b@rfpjf
+            # § c5kkpjdz5.b@kwshz
             value = await self.step(name, fn, *args, retry=retry)
             # § end c5kkpjdz5.b
             if value is not None:
@@ -333,6 +334,8 @@ class Context:
 
     def publish(self, key: str, value: Any) -> None:
         """Makes `value` the last one published under `key` by the chain (`run.read(key)`)."""
+        # § one px8dv58y7.a@yc2jf
+        check_key("published key", key)
         published = layout.Published(key=key, value=json_value(child.encode(value, "the value")))
         self._shared.expect(run.Call(publish=published), "done")
 

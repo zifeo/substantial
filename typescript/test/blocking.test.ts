@@ -47,7 +47,7 @@ test("an error of the code blocks the run until a fix", async () => {
     await using _worker = env.worker([doubling(false)], script);
     run = await env.start(doubling(false), { n: 2 }, { id: "d" });
     await env.settle();
-    // § hzew2nw4v@t42kn
+    // § hzew2nw4v@wppkv
     assert.equal(await run.status(), "blocked");
     const [info] = await Array.fromAsync(env.runs(doubling(false)));
     assert.deepEqual([info?.waitingOn, info?.error], ["blocked", broken]);
@@ -56,6 +56,11 @@ test("an error of the code blocks the run until a fix", async () => {
     assert.deepEqual(await run.history(), [], "nothing recorded, the step since the last commit");
     const blocked = told.filter((e) => e instanceof s.Blocked);
     assert.deepEqual(blocked, [new s.Blocked("doubling", "d", broken)]);
+    const replays = told.filter((e) => e instanceof s.Replay);
+    assert.deepEqual(
+      replays.map((e) => e.end),
+      ["blocked"],
+    );
     await assert.rejects(run.result(), /blocked by Broken: bug at 4/);
     await env.advance(s.seconds(1));
     const [again] = await Array.fromAsync(env.runs(doubling(false)));
@@ -148,7 +153,7 @@ test(
     {
       await using _worker = env.worker([catching(false)], script);
       await env.settle();
-      // § rbwstdetg.e@bkwrb
+      // § rbwstdetg.e@29a4n
       assert.equal(await run.status(), "blocked");
       const [info] = await Array.fromAsync(env.runs(catching(false)));
       assert.equal(info?.error?.type, "NonDeterminism", JSON.stringify(info));
@@ -169,7 +174,7 @@ test(
   withEnv(async (env) => {
     await using _worker = env.worker([refusing], script);
     const run = await env.start(refusing);
-    // § dxgjekysz.d@wjxfa
+    // § dxgjekysz.d@yktb7
     const ended = await run.result().then(
       () => undefined,
       (e: unknown) => e,

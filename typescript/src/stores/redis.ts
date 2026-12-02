@@ -40,7 +40,7 @@ export interface RedisLocation {
 }
 
 export function parseRedisUrl(url: string): RedisLocation {
-  // § e9ern38bz.b@0xnzb
+  // § e9ern38bz.b@836cy
   const invalid = (why: string) => new ConfigError(`${url}: ${why}`);
   const at = url.indexOf("://");
   const scheme = at < 0 ? undefined : SCHEMES[url.slice(0, at)];
@@ -77,7 +77,7 @@ export function parseRedisUrl(url: string): RedisLocation {
   let db = 0;
   const dbText = query.get("db");
   if (dbText !== undefined) {
-    if (!/^[0-9]+$/.test(dbText)) {
+    if (!decimal(dbText)) {
       throw invalid(`db is a database number, not ${JSON.stringify(dbText)}`);
     }
     db = Number(dbText);
@@ -112,8 +112,13 @@ function replicasOf(
   if (topology !== "standalone") {
     throw invalid("replicas is all on Sentinel and Cluster, so a failover keeps every create");
   }
-  if (!/^[0-9]+$/.test(value)) {
+  if (!decimal(value)) {
     throw invalid(`replicas is a number or all, not ${JSON.stringify(value)}`);
   }
   return Number(value);
+}
+
+/** Decimal digits of a number that fits in 32 bits, as every host reads `db` and `replicas`. */
+function decimal(text: string): boolean {
+  return /^[0-9]+$/.test(text) && Number(text) <= 0xffff_ffff;
 }

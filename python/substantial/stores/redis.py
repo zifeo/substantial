@@ -52,7 +52,7 @@ class RedisLocation:
 
     @staticmethod
     def parse(url: str) -> RedisLocation:
-        # § e9ern38bz.b@jyggn
+        # § e9ern38bz.b@yc6mw
         def invalid(why: str) -> ConfigError:
             return ConfigError(f"{url!r}: {why}")
 
@@ -83,13 +83,17 @@ class RedisLocation:
         replicas = _replicas(query["replicas"], topology, invalid)
         db = 0
         if "db" in query:
-            if not _DIGITS.fullmatch(query["db"]):
+            if not _u32(query["db"]):
                 raise invalid(f"db is a database number, not {query['db']!r}")
             db = int(query["db"])
         master = query.get("master")
         if master == "":
             raise invalid("master names the primary the sentinels monitor")
         return RedisLocation(topology, tls, nodes, namespace, db, replicas, master)
+
+
+def _u32(text: str) -> bool:
+    return _DIGITS.fullmatch(text) is not None and int(text) < 2**32
 
 
 def _node(part: str, invalid) -> tuple[str, int]:
@@ -110,6 +114,6 @@ def _replicas(value: str, topology: Topology, invalid) -> int | None:
     # § one htbc4k715.c@k0dcc
     if topology != "standalone":
         raise invalid("replicas is all on Sentinel and Cluster, so a failover keeps every create")
-    if not _DIGITS.fullmatch(value):
+    if not _u32(value):
         raise invalid(f"replicas is a number or all, not {value!r}")
     return int(value)

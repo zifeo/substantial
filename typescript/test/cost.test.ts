@@ -348,6 +348,29 @@ test(
 );
 
 test(
+  "a child never takes its parent's budget",
+  withEnv(async (env) => {
+    const kid = payer("kid");
+    const parent = s.workflow("parent", async (c) => {
+      const child = await c.start(kid, { n: 3 });
+      let outcome = "completed";
+      try {
+        await child.result();
+      } catch (e) {
+        if (!(e instanceof s.RunFailed)) throw e;
+        outcome = e.error.type;
+      }
+      c.publish("child", outcome);
+    });
+    await using _worker = env.worker([parent, kid], service);
+    const run = await env.start(parent, undefined, { budget: { USD: 10n } });
+    await env.settle();
+    // § evdz71nzb@mrazm
+    assert.equal(await run.read("child"), "completed");
+  }),
+);
+
+test(
   "a child start past the budget throws at once",
   withEnv(async (env) => {
     const kid = payer("kid");

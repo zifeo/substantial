@@ -170,6 +170,7 @@ class Shared:
         except CoreError as e:
             if e.kind == "INVALID" and call.WhichOneof("call") in _NAMED:
                 raise InvalidArgument(e.message) from None
+            # § vkpvtd54g.a@ganbf
             if e.kind == "ENDED":
                 self.ended_by_core = True
                 self.waits = []

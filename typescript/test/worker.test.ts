@@ -17,12 +17,14 @@ import {
   Substantial,
   seconds,
   step,
+  WaitTimeout,
   workflow,
 } from "../src/mod.ts";
 import { ulid } from "../src/plan.ts";
 import { Run } from "../src/run.ts";
 import { MemoryStore } from "../src/stores/memory.ts";
-import type { Create, Listing, ListOptions, ListWait } from "../src/stores/store.ts";
+import { Transient, withRetry } from "../src/stores/retry.ts";
+import type { Create, Listing, ListOptions, ListWait, StoreObject } from "../src/stores/store.ts";
 import { Worker, wake } from "../src/worker.ts";
 import { eachAdapter, eventually, LONG, Recording, script } from "./helpers.ts";
 
@@ -181,7 +183,7 @@ test("a worker checks the rule of the probe keys at start", async () => {
   const run = await sub.start(example);
   assert.equal(await run.result({ timeout: LONG }), 1);
   await worker.shutdown();
-  // § cfdckf61n.c@85k8f
+  // § cfdckf61n.c@7jfdx
   assert.equal(store.checked.length, 1, JSON.stringify(store.checked));
   const [days] = store.checked;
   assert.ok(days?.includes(30) && days.includes(1), JSON.stringify(days));
@@ -416,6 +418,76 @@ test("result polls up to max interval", async () => {
     run.result({ maxInterval: milliseconds(0) }),
     (e) => e instanceof InvalidArgument && /maxInterval/.test(e.message),
   );
+});
+
+/** A store whose gets take a second once `slow`, each get's start recorded. */
+class SlowGets extends Recording {
+  slow = false;
+  readonly started: number[] = [];
+
+  override async get(key: string): Promise<StoreObject | undefined> {
+    this.started.push(performance.now());
+    if (this.slow) await sleep(1000);
+    return super.get(key);
+  }
+}
+
+test("result cuts its wait at the timeout", async () => {
+  const store = new SlowGets(new MemoryStore("slow-gets"));
+  const sub = await createOn(store);
+  const run = await sub.start(example);
+  store.slow = true;
+  const began = performance.now();
+  // § hnjtggsx7@8kpts
+  await assert.rejects(run.result({ timeout: milliseconds(50) }), WaitTimeout);
+  const deadline = began + 50;
+  assert.ok(performance.now() - began < 200, `${performance.now() - began} ms`);
+  await sleep(1200);
+  assert.deepEqual(
+    store.started.filter((at) => at > deadline),
+    [],
+    "no get after the deadline",
+  );
+  // § end hnjtggsx7
+  await sub.close();
+});
+
+/** A store whose gets, once `transient`, fail transiently through the shared retry layer. */
+class RetriedGets extends Recording {
+  transient = false;
+  readonly attempted: number[] = [];
+
+  override get(key: string): Promise<StoreObject | undefined> {
+    const policy = { attempts: 1000, initial: milliseconds(10), max: milliseconds(10) };
+    return withRetry(policy, async () => {
+      this.attempted.push(performance.now());
+      if (this.transient) throw new Transient("unreachable");
+      return super.get(key);
+    });
+  }
+}
+
+test("result stops the retries of its read at the timeout", async () => {
+  const store = new RetriedGets(new MemoryStore("retried-gets"));
+  const sub = await createOn(store);
+  const run = await sub.start(example);
+  store.transient = true;
+  const began = performance.now();
+  // § hnjtggsx7@3wa6c
+  await assert.rejects(run.result({ timeout: milliseconds(50) }), WaitTimeout);
+  const deadline = began + 50;
+  assert.ok(
+    store.attempted.some((at) => at > began),
+    "the read was retried",
+  );
+  await sleep(200);
+  assert.deepEqual(
+    store.attempted.filter((at) => at > deadline + 5),
+    [],
+    "no attempt after the deadline",
+  );
+  // § end hnjtggsx7
+  await sub.close();
 });
 
 /** The real clock `by` ms ahead. */

@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use super::context::Context;
-use super::{AsWorkflow, decode, input_object, json};
+use super::{AsWorkflow, argument_json, decode, input_object, json};
 use crate::error::{Continuation, Error, Result};
 use crate::proto::boundary::v1::{self as b, call::Call, called::Called};
 
@@ -34,8 +34,9 @@ impl Context {
 
     /// The state a loop starts from: `init`, or the one a previous run of the chain carried.
     pub(super) fn iteration<S: Serialize + DeserializeOwned>(&self, init: S) -> Result<S> {
-        let initial = json(super::to_json(&init)?)?;
+        let initial = json(argument_json(&init, "the state of iterate")?)?;
         match self.shared.call(Call::Iterate(initial))? {
+            // § one hy3f1z5jj@njzr9
             Called::Value(v) => decode(Some(v)),
             other => Err(Error::Protocol(format!("iterate answered {other:?}"))),
         }
@@ -51,7 +52,7 @@ impl Context {
                 workflow: None,
                 version: None,
                 input: self.shared.input(),
-                // § hy3f1z5jj.c@1x5vq
+                // § hy3f1z5jj.c@tsdxr
                 state: Some(super::to_json(state).map_err(|e| {
                     Error::NotCompressible(format!(
                         "the state of iterate does not serialize to JSON: {e}"

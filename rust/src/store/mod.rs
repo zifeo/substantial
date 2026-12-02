@@ -168,8 +168,9 @@ pub(crate) fn digest_etag(bytes: &[u8]) -> String {
 }
 
 /// Opens the adapter a URL names (I-16); the scheme alone picks it, nothing is detected.
+// § x2qrbh9jk@bwv2j
 pub fn open(url: &str, credentials: &Credentials, retry: StoreRetry) -> Result<Arc<dyn Store>> {
-    // § e9ern38bz@04yff
+    // § e9ern38bz@32btz
     retry.validate()?;
     if let Some(ns) = url.strip_prefix("memory://") {
         refuse_query(url, ns)?;

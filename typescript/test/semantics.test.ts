@@ -10,11 +10,12 @@ import {
   InvalidArgument,
   milliseconds,
   RunFailed,
+  Substantial,
   step,
   stepKey,
   workflow,
 } from "../src/mod.ts";
-import { blockedBy, eachAdapter, eventually, LONG, script } from "./helpers.ts";
+import { blockedBy, eachAdapter, eventually, LONG, script, token } from "./helpers.ts";
 
 eachAdapter("now, sleepUntil and step keys", async (store) => {
   const timed = workflow("timed", async (c: Context) => {
@@ -159,6 +160,33 @@ eachAdapter("published values are read by clients", async (store) => {
   assert.deepEqual(await run.read("progress"), { done: 2 });
   assert.equal(await run.read("other"), undefined);
   await assert.rejects(run.read("Not A Key"), InvalidArgument);
+});
+
+test("a published key is checked as other keys", async () => {
+  const keys = ["Bad Key", "substantial.x", ".."];
+  const publishing = workflow("bad_publisher", async (c: Context) =>
+    keys.map((key) => {
+      try {
+        c.publish(key, 1);
+      } catch (e) {
+        if (e instanceof InvalidArgument) return e.message;
+        throw e;
+      }
+      return "published";
+    }),
+  );
+  const sub = await Substantial.create(`memory://publish-${token()}`);
+  await using _ = script(sub, [publishing]);
+  const messages = await (await sub.start(publishing)).result({ timeout: LONG });
+  // § px8dv58y7.a@ywqjx
+  assert.deepEqual(
+    messages,
+    keys.map(
+      (key) =>
+        `published key ${JSON.stringify(key)} must match [a-z0-9._-]{1,100}, . and .. excepted, and not start with substantial.`,
+    ),
+  );
+  // § end px8dv58y7.a
 });
 
 eachAdapter("a published value is read while its run waits", async (store) => {

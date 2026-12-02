@@ -35,6 +35,7 @@ test("URLs need every part", () => {
   assert.equal(parseS3Url("s3://h:443/b/ns?region=r").host, "h", "the default port is implied");
   assert.equal(parseS3Url("h3://h/b/ns?region=r").wait, true);
   assert.equal(parseS3Url(`s3://h/b/ns?region=${"r".repeat(63)}`).region, "r".repeat(63));
+  assert.equal(parseS3Url("s3://h/b/a.b-c_D/e9?region=r").namespace, "a.b-c_D/e9");
   const refused = [
     "s3://h/b/ns",
     "s3://h/b/ns?region=",
@@ -64,6 +65,12 @@ test("URLs need every part", () => {
     "gs://h/b/ns?region=r",
     "s3://s3express-use1-az4.us-east-1.amazonaws.com/b--use1-az4--x-s3/ns?region=us-east-1",
     "h3://h/b--x-s3/ns?region=r",
+    "s3://h/b/my ns?region=r",
+    "s3://h/b/caf%C3%A9?region=r",
+    "s3://h/b/a/../c?region=r",
+    "s3://h/b/./c?region=r",
+    "s3://h/b/c/.?region=r",
+    "h3://h/b/a b?region=r",
   ];
   for (const url of refused) assert.throws(() => parseS3Url(url), ConfigError, url);
 });
@@ -180,6 +187,35 @@ for (const ambient of AMBIENT) {
     }
   });
 }
+
+test("the AWS environment and files name no app in the user agent", async () => {
+  const config = join(tempDir(), "config");
+  writeFileSync(config, "[default]\nsdk_ua_app_id = fromconfigfile\n");
+  const ambient = { AWS_CONFIG_FILE: config, AWS_PROFILE: "default", AWS_SDK_UA_APP_ID: "fromenv" };
+  const before = Object.fromEntries(Object.keys(ambient).map((name) => [name, process.env[name]]));
+  Object.assign(process.env, ambient);
+  const h3 = await FakeH3.start();
+  const credentials = new Credentials({ accessKeyId: "fake", secretAccessKey: "fake-secret" });
+  const store = await openStore(h3.url("ambient"), credentials);
+  try {
+    await store.create("q/a", new TextEncoder().encode("a"), undefined);
+    await store.list("q/", { maxKeys: 10 });
+    const agents = h3.requests.map((headers) => headers["user-agent"] ?? "");
+    assert.ok(agents.length > 0);
+    // § e9ern38bz@8xvg3
+    assert.ok(
+      agents.every((agent) => !agent.includes("app/")),
+      String(agents),
+    );
+  } finally {
+    await store.close();
+    await h3.close();
+    for (const [name, value] of Object.entries(before)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+});
 
 test("create and open run the probe", async () => {
   const url = await s3Url();

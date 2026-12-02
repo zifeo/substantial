@@ -26,6 +26,22 @@ jobs:
       - run: cargo clippy -p substantial --target wasm32-unknown-unknown --lib --example bounds --example edges --example failures --example receive_with_timeout --example same_source --example sleep_then_step --example verbs -- -D warnings
       - run: cargo package --workspace
 
+  # The gate of the laws: pre-commit runs Silcrow's commit hook, but not its pre-push one, which
+  # reads the refs git writes on stdin. Compares against the target, whose history it reads.
+  silcrow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: zifeo/silcrow@v0.2.2
+        with:
+          version: 0.2.2
+          # Outside the checkout the check reads.
+          out-dir: ${{ runner.temp }}/silcrow-bin
+      - run: silcrow check --all
+
   rust:
     runs-on: ubuntu-latest
     timeout-minutes: 20

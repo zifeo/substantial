@@ -142,6 +142,7 @@ export async function replay(
   }
   let ended: Replay["end"] = "idle";
   if (end.end.case === "dropped") ended = "dropped";
+  else if (end.end.case === "blocked") ended = "blocked";
   else if (committed.kind === run.CommitKind.SUSPEND) ended = "suspended";
   else if (committed.kind === run.CommitKind.END) ended = "ended";
   const delay = dueAt === undefined ? undefined : (now - Number(dueAt.ms)) / 1000;

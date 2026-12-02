@@ -387,9 +387,6 @@ async fn names_outside_the_rules_are_invalid_arguments() {
             "{}: message name",
             ns.name
         );
-        let upper = Workflow::without_input("Upper", |_c| async { Ok(()) });
-        assert!(invalid(sub.start(&upper, ()).await));
-        assert!(invalid(script(&sub, upper).start().map(drop)));
     }
 }
 

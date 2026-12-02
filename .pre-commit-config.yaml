@@ -1,3 +1,6 @@
+default_install_hook_types:
+  - pre-commit
+  - pre-merge-commit
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v5.0.0
@@ -34,8 +37,9 @@ repos:
       - id: protolint
         args:
           - -fix
-  # Silcrow's own hook: `silcrow install` leaves this file's pre-commit hook to pre-commit. Silcrow
-  # is not public yet, so a contributor without it skips the hook rather than being blocked.
+  # Silcrow's own hooks: `silcrow install` leaves this file's hooks to pre-commit. The CI job
+  # `silcrow` is the gate, so a contributor without it skips them rather than being blocked. Its
+  # pre-push hook stays out: it reads the refs git writes on stdin, which pre-commit keeps.
   - repo: local
     hooks:
       - id: silcrow
@@ -44,3 +48,13 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+        stages:
+          - pre-commit
+      - id: silcrow-merge
+        name: silcrow
+        entry: sh -c 'if command -v silcrow >/dev/null; then exec silcrow hook pre-merge-commit; else echo "silcrow is not installed, skipped"; fi'
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages:
+          - pre-merge-commit

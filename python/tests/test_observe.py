@@ -8,7 +8,7 @@ import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from conftest import script
+from conftest import blocked_with, script
 
 import substantial as s
 
@@ -156,6 +156,20 @@ async def test_attempts_that_time_out_or_are_left_behind() -> None:
         ("slow", "abandoned"),
     ]
     assert seen.replays()[-1].end == "dropped", seen.replays()
+
+
+async def test_a_replay_that_blocks_ends_blocked() -> None:
+    seen = Recorder()
+
+    @s.workflow
+    async def buggy(c: s.Context) -> None:
+        raise RuntimeError("a bug")
+
+    url = f"memory://observe-{secrets.token_hex(4)}"
+    async with s.Substantial.create(url, observe=seen) as sub, script(sub, [buggy]):
+        await blocked_with(sub, await sub.start(buggy))
+    # § yp7fv5sa7@20jad
+    assert "blocked" in [r.end for r in seen.replays()], seen.replays()
 
 
 async def test_a_store_operation_retried_reports_its_attempts() -> None:

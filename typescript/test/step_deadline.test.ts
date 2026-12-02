@@ -63,3 +63,34 @@ test("a deadline is a positive duration", () => {
   }
   // § end s0a5x1qed.a
 });
+
+const RULE = /a duration is a whole number of milliseconds, not /;
+
+const fractional = s.workflow("fractional", async (c) => {
+  try {
+    await c.sleep(s.seconds(0.0016));
+  } catch (e) {
+    if (e instanceof s.InvalidArgument) return e.message;
+    throw e;
+  }
+  return "slept";
+});
+
+test(
+  "a duration is a whole number of milliseconds",
+  withEnv(async (env) => {
+    // § b60bm4szk.a@29wd1
+    await using _worker = env.worker([fractional], { preset: "script" });
+    const run = await env.start(fractional);
+    await env.settle();
+    assert.match(await run.result(), RULE);
+    for (const deadline of [() => s.seconds(0.0016), () => s.milliseconds(0.4)]) {
+      assert.throws(
+        () => s.step("refused", () => null, { retry: retry(deadline()) }),
+        (e) => e instanceof s.InvalidArgument && RULE.test(e.message),
+      );
+    }
+    assert.equal(s.seconds(1.1).ms, 1100);
+    // § end b60bm4szk.a
+  }),
+);

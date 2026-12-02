@@ -159,6 +159,18 @@ fn a_workflow_takes_a_context_then_its_input() {
         ),
         "workflow name \"Backup\"",
     );
+    refused(
+        workflow::expand(
+            quote!(name = "substantial.x"),
+            quote!(
+                async fn w(c: Context) -> R {
+                    x
+                }
+            ),
+        ),
+        "workflow name \"substantial.x\" must match [a-z0-9._-]{1,100}, . and .. excepted, and \
+         not start with substantial.",
+    );
     let expanded = workflow::expand(
         quote!(name = "backup", version = 2),
         quote!(

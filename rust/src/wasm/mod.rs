@@ -185,6 +185,10 @@ impl Module {
 
     /// The module's workflow, served under `name`: give it to a worker as any workflow, and set its
     /// version, step timeout, retention or budget on it.
+    ///
+    /// # Panics
+    ///
+    /// As `Workflow::new`, for a name outside the rules.
     pub fn workflow(&self, name: &str) -> Workflow<serde_json::Value> {
         let module = self.clone();
         Workflow::new(name, move |c: Context, input: serde_json::Value| {

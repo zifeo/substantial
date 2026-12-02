@@ -32,6 +32,8 @@ Its keys, and how the workers serving a workflow list them, are in [d9vmk6y6y](l
 
 - (c) On a store whose listings wait, the worker also holds a waiting listing per workflow, which returns as soon as an entry lands, and still lists once per `max_idle`.
 
+- (d) **Retired.**
+
 ## Leases and takeover
 
 A lease keeps two workers from doing the same work, but it is not a lock: the commit point is the write of the chain's head ([Commit](commit.md)), so a paused worker that wakes past its lease loses its commit.

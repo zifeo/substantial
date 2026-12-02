@@ -49,6 +49,7 @@ pub(crate) struct Host {
 impl Host {
     /// Tells the observer; one that panics kills the worker, as a bug of the worker would.
     fn tell(&self, events: &Inbox<Event>, event: impl FnOnce() -> Observed) {
+        // § yp7fv5sa7.b@0znj3
         if let Err(panic) = self.metering.tell(event) {
             events.push(Event::Panicked(panic));
         }

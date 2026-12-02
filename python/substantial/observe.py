@@ -46,8 +46,9 @@ class Attempt:
 @dataclass(frozen=True)
 class Replay:
     """A replay a worker ran, once it ended: `delay` is how late it started after the earliest due
-    entry it serves, `None` when it serves none; `end` is `suspended`, `ended`, `idle` (nothing
-    new) or `dropped` (a lost race, a stop, a shutdown)."""
+    entry it serves, `None` when it serves none; `end` is `suspended`, `ended`, `blocked` by an
+    error of its code that is no end or a divergence (`Blocked`), `idle` (nothing new) or
+    `dropped` (a lost race, a stop, a shutdown)."""
 
     workflow: str
     delay: float | None

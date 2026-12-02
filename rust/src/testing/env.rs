@@ -19,14 +19,15 @@ use crate::cost::Prices;
 use crate::error::{Error, Result};
 use crate::observe::{Metering, Observed};
 use crate::proto::boundary::v1::{self as b, plan_input::Plan};
-use crate::time::millis;
+use crate::time::call_millis;
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().expect("never panics while locked")
 }
 
-fn ms(d: Duration) -> i64 {
-    i64::try_from(millis(d)).expect("a duration fits in i64 ms")
+fn ms(d: Duration) -> Result<i64> {
+    i64::try_from(call_millis(d)?)
+        .map_err(|_| Error::InvalidArgument(format!("a duration of {d:?} is too long")))
 }
 
 /// A `Substantial` for tests: a namespace in memory, on a virtual clock, whose workers run in the
@@ -158,12 +159,16 @@ impl Env {
     /// Settles, then moves the clock forward by `d`, settling at each moment a worker has
     /// something due.
     pub async fn advance(&self, d: Duration) -> Result<()> {
-        self.world.advance(ms(d)).await
+        self.world.advance(ms(d)?).await
     }
 
     /// Every store operation fails for the next `d` of virtual time.
+    ///
+    /// # Panics
+    ///
+    /// If `d` is not a whole number of milliseconds.
     pub fn outage(&self, d: Duration) {
-        let until = self.world.time.now() + ms(d);
+        let until = self.world.time.now() + ms(d).unwrap_or_else(|e| panic!("{e}"));
         self.world.outage_until.store(until, Ordering::SeqCst);
     }
 

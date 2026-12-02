@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from conftest import LONG, blocked_with, script
 
@@ -152,6 +152,99 @@ async def test_a_loop_compresses_at_every_boundary(store: Store) -> None:
     assert keys[0] == "counter-1/tick/0"
     assert len({k.split("/")[0] for k in keys}) == 4, f"a run per iteration: {keys}"
     assert all(k.endswith("/tick/0") for k in keys), keys
+
+
+async def test_a_continuation_starts_the_loop_from_the_carried_state_alone() -> None:
+    @workflow
+    async def dropping(c: Context) -> dict:
+        async for s in c.iterate({"i": 0, "x": 1}):
+            s.pop("x", None)
+            if s["i"] == 3:
+                return s
+            s["i"] += 1
+        raise AssertionError("the loop ended")
+
+    sub = await Substantial.create("memory://iterate-carried-alone")
+    async with script(sub, [dropping], continue_as_new_after=0):
+        result = await (await sub.start(dropping)).result(timeout=LONG)
+    # § hy3f1z5jj@95eh1
+    assert result == {"i": 3}, "never merged with the initial state"
+
+
+async def test_an_initial_state_that_is_not_json_is_an_invalid_argument() -> None:
+    @workflow
+    async def opaque_start(c: Context) -> str:
+        try:
+            async for _ in c.iterate({"at": object()}):
+                break
+        except InvalidArgument as e:
+            return str(e)
+        return "accepted"
+
+    sub = await Substantial.create("memory://iterate-initial-not-json")
+    async with script(sub, [opaque_start]):
+        refused = await (await sub.start(opaque_start)).result(timeout=LONG)
+    assert refused.startswith("the state of iterate is not JSON: "), refused
+
+
+async def test_a_state_whose_types_do_not_resolve_is_an_invalid_argument() -> None:
+    # Declared here, its annotations are strings, under `from __future__ import annotations`,
+    # that name a class the module does not hold.
+    @dataclass
+    class Local:
+        n: int
+
+    @dataclass
+    class Holder:
+        local: Local
+
+    @workflow
+    async def unresolved(c: Context) -> str:
+        try:
+            async for _ in c.iterate(Holder(Local(1))):
+                break
+        except InvalidArgument as e:
+            return str(e)
+        return "accepted"
+
+    sub = await Substantial.create("memory://iterate-unresolved")
+    async with script(sub, [unresolved]):
+        refused = await (await sub.start(unresolved)).result(timeout=LONG)
+    assert refused.startswith(
+        "the state of iterate, a Holder, names a type that does not resolve"
+    ), refused
+
+
+@dataclass
+class Inner:
+    n: int
+
+
+@dataclass
+class Outer:
+    inner: Inner
+    items: list[Inner]
+    maybe: Inner | None = None
+    named: dict[str, Inner] = field(default_factory=dict)
+
+
+async def test_a_dataclass_state_crosses_with_its_nested_dataclasses() -> None:
+    @workflow
+    async def nested(c: Context) -> list[int]:
+        async for s in c.iterate(Outer(inner=Inner(n=1), items=[Inner(n=2)])):
+            if s.inner.n == 3:
+                assert s.maybe is not None
+                return [s.inner.n, s.items[0].n, s.maybe.n, s.named["k"].n]
+            s.inner.n += 1
+            s.maybe = Inner(n=s.inner.n)
+            s.named = {"k": Inner(n=s.items[0].n)}
+        raise AssertionError("the loop ended")
+
+    sub = await Substantial.create("memory://iterate-nested")
+    async with script(sub, [nested], continue_as_new_after=0):
+        result = await (await sub.start(nested)).result(timeout=LONG)
+    # § hy3f1z5jj@2xfpt
+    assert result == [3, 2, 3, 2]
 
 
 @dataclass
