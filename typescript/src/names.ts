@@ -3,8 +3,8 @@ import { InvalidArgument } from "./errors.ts";
 
 /** Run and message ids, workflow names and published keys, which go into store keys. */
 export function checkKey(what: string, value: unknown): string {
-  // § px8dv58y7.a@mj2p5
-  // § one px8dv58y7.b@1hnrn
+  // § px8dv58y7.a@42v4k
+  // § one px8dv58y7.b@7qkq6
   if (
     typeof value === "string" &&
     /^[a-z0-9._-]{1,100}$/.test(value) &&
@@ -21,7 +21,7 @@ export function checkKey(what: string, value: unknown): string {
 
 /** Step and message names. */
 export function checkName(what: string, value: unknown): string {
-  // § px8dv58y7.a@1arv1
+  // § px8dv58y7.a@ksvm2
   if (typeof value === "string" && /^[A-Za-z0-9._-]{1,128}$/.test(value)) return value;
   throw new InvalidArgument(`${what} ${JSON.stringify(value)} must match [A-Za-z0-9._-]{1,128}`);
 }
@@ -29,7 +29,7 @@ export function checkName(what: string, value: unknown): string {
 /** The name of a message sent, by a client or a workflow. */
 export function checkSentName(value: unknown): string {
   const name = checkName("message name", value);
-  // § j69rwh8x9@kkazj
+  // § j69rwh8x9@32rpc
   if (name.startsWith("substantial.")) {
     throw new InvalidArgument(
       `message name ${JSON.stringify(name)} starts with substantial., which is reserved`,
@@ -44,7 +44,7 @@ export const RESERVED_STEP = "schedule.next";
 
 /** A step name of the code: `schedule.next` is `c.schedule()`'s. */
 export function checkStepName(value: unknown): string {
-  // § vnykycs34.b@6k1w2
+  // § vnykycs34.b@j670k
   if (value === RESERVED_STEP) {
     throw new InvalidArgument(
       `the step name ${JSON.stringify(RESERVED_STEP)} is reserved for c.schedule()`,
@@ -52,7 +52,7 @@ export function checkStepName(value: unknown): string {
   }
   // § end vnykycs34.b
   const name = checkName("step name", value);
-  // § px8dv58y7.c@jcbsy
+  // § px8dv58y7.c@07cgk
   if (name.startsWith("substantial.")) {
     throw new InvalidArgument(
       `step name ${JSON.stringify(name)} starts with substantial., which is reserved`,

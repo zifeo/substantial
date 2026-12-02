@@ -58,7 +58,7 @@ class WorkerClock(Clock):
             self.scan_keys.add(key)
 
     def now(self) -> layout.Time:
-        # § x55x5yqy4.c@63zk9
+        # § x55x5yqy4.c@y54vg
         return layout.Time(ms=self.world.time.ms)
 
     def elapsed(self) -> int:
@@ -124,7 +124,7 @@ class WorkerClock(Clock):
         if heartbeat.timeout_ms is None:
             await self.wait({ready}, None if deadline is None else layout.Time(ms=deadline))
             return None if ready.done() else "timeout"
-        # § vvp37rp40@wef52
+        # § vvp37rp40@ap3mz
         while True:
             at = min(t for t in (deadline, heartbeat.silent_at()) if t is not None)
             await self.wait({ready}, layout.Time(ms=at))
@@ -256,7 +256,7 @@ class EnvWorker(Worker):
         world.check_loop()
         if self._crashed:
             raise RuntimeError(f"worker {self._id} crashed")
-        # § cjtegwkna@qm9ca
+        # § cjtegwkna@r7e49
         if self._task is None:
             self._start()
         self._drain_until = world.time.ms + millis(within)

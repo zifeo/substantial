@@ -158,7 +158,7 @@ test("openers at once each probe keys of their own", async () => {
   const store = new Recording(new MemoryStore("probe-own"));
   await createOn(store);
   await Promise.all(Array.from({ length: 4 }, () => openOn(store)));
-  // § mgfgmd25p.e@rn5dg
+  // § mgfgmd25p.e@17byt
   const probes = store.writes.filter(([key]) => key.startsWith("probe/"));
   const ids = new Set(probes.map(([key]) => key.split("/")[1]));
   assert.equal(ids.size, 5, `one id per opener: ${JSON.stringify(probes)}`);
@@ -168,7 +168,7 @@ test("openers at once each probe keys of their own", async () => {
   );
   assert.deepEqual((await store.list("probe/", { maxKeys: 10 })).keys, []);
   // § end mgfgmd25p.e
-  // § mgfgmd25p.g@3m38r
+  // § mgfgmd25p.g@rw8aw
   const unexpiring = probes.filter(([, expiry]) => expiry !== 1);
   assert.deepEqual(unexpiring, []);
   // § end mgfgmd25p.g
@@ -181,7 +181,7 @@ test("a worker checks the rule of the probe keys at start", async () => {
   const run = await sub.start(example);
   assert.equal(await run.result({ timeout: LONG }), 1);
   await worker.shutdown();
-  // § cfdckf61n.c@sdhnf
+  // § cfdckf61n.c@85k8f
   assert.equal(store.checked.length, 1, JSON.stringify(store.checked));
   const [days] = store.checked;
   assert.ok(days?.includes(30) && days.includes(1), JSON.stringify(days));
@@ -243,6 +243,7 @@ test("declarations refuse bad arguments with InvalidArgument", async () => {
 
 test("a worker on a waiting store lists with waits", async () => {
   const waits: ListWait[] = [];
+  const answered = new Set<string>();
   class Waiting extends MemoryStore {
     override readonly capabilities = { wait: true };
     override async list(prefix: string, options: ListOptions): Promise<Listing> {
@@ -254,7 +255,11 @@ test("a worker on a waiting store lists with waits", async () => {
         // A stand-in for an h3 server: answers after a short wait whatever changed.
         await sleep(50);
       }
-      return { keys: listing.keys, etag: "etag" };
+      // As an h3 server's, the etag covers the ETags of the keys listed: a rewrite changes it.
+      const etags = [];
+      for (const key of listing.keys) etags.push([key, (await this.get(key))?.etag]);
+      if (prefix.startsWith("queues/")) answered.add(JSON.stringify(etags));
+      return { keys: listing.keys, etag: JSON.stringify(etags) };
     }
   }
   const sub = await createOn(new Waiting("waiting-store"));
@@ -264,8 +269,12 @@ test("a worker on a waiting store lists with waits", async () => {
     await sleep(500);
   }
   // The core first lists without waiting to learn an etag, then waits on it.
-  const seen = new Set(waits.map((w) => `${w.seconds}/${w.etag}`));
-  assert.deepEqual(seen, new Set(["0/undefined", "3/etag"]));
+  assert.deepEqual(new Set(waits.map((w) => w.seconds)), new Set([0, 3]));
+  assert.ok(waits.every((w) => (w.seconds === 0) === (w.etag === undefined)));
+  assert.ok(
+    waits.every((w) => w.etag === undefined || answered.has(w.etag)),
+    "an etag it was answered",
+  );
 });
 
 test("a worker that dies fails the waits pending on its namespace", async () => {
@@ -458,7 +467,7 @@ test("a worker whose clock is behind a run's last segment leaves it alone", asyn
   await ahead.shutdown();
   const right = script(sub, [waiting]);
   await run.send("go", 1);
-  // § kr6b4hm8k@2h5qg
+  // § kr6b4hm8k@amtpe
   await eventually("the skew told", () => told.length > 0);
   const [skew] = told;
   assert.equal(skew?.run, run.chain);
@@ -487,7 +496,7 @@ test("a message from a sender whose clock is ahead is consumed at once", async (
   const run = await sub.start(waiting);
   const sender = await sub.start(sending, { to: run.chain });
   await sender.result({ timeout: LONG });
-  // § d9vmk6y6y.e@79v7r
+  // § d9vmk6y6y.e@16qky
   assert.equal(await run.result({ timeout: LONG }), 7);
   // § end d9vmk6y6y.e
   await ahead.shutdown();

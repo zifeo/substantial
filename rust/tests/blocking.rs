@@ -6,8 +6,10 @@ use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, TimeZone, Utc};
 use futures::TryStreamExt;
+use prost::Message;
 use serde::Deserialize;
 use serde_json::json;
+use substantial::__internal::layout;
 use substantial::observe::Blocked;
 use substantial::testing::Env;
 use substantial::{
@@ -63,7 +65,7 @@ async fn an_error_of_the_code_blocks_the_run_until_a_fix() {
     let worker = env.worker(&broken).preset(Preset::Script).start().unwrap();
     let run = env.start(&broken, json!({"n": 2})).id("d").await.unwrap();
     env.settle().await.unwrap();
-    // § hzew2nw4v@6praa
+    // § hzew2nw4v@1k12a
     assert_eq!(run.status().await.unwrap(), RunStatus::Blocked);
     let [info] = <[RunInfo; 1]>::try_from(listed(&env, &broken).await).unwrap();
     assert_eq!(info.waiting_on, WaitingOn::Blocked);
@@ -101,10 +103,19 @@ async fn an_error_of_the_code_blocks_the_run_until_a_fix() {
     let worker = env.worker(&fixed).preset(Preset::Script).start().unwrap();
     env.advance(seconds(2)).await.unwrap();
     assert_eq!(run.result().await.unwrap(), 4);
-    // § rbvr70kyv.d@ytenk
-    assert_eq!(env.__keys("runs/d/blocked/"), Vec::<String>::new());
+    // § s8czpwhjh@akmbj
+    let (_, head) = env
+        .__objects()
+        .into_iter()
+        .find(|(k, _)| k == "runs/d")
+        .expect("a head");
+    let head = match layout::Run::decode(head.as_slice()).unwrap().kind {
+        Some(layout::run::Kind::Head(head)) => head,
+        other => panic!("runs/d: {other:?}"),
+    };
+    assert_eq!(head.blocked, None, "the fix cleared the head's block");
     assert_eq!(env.__keys("queues/doubling/blocked/"), Vec::<String>::new());
-    // § end rbvr70kyv.d
+    // § end s8czpwhjh
     worker.shutdown().await.unwrap();
     let doubled = doubled.lock().unwrap().clone();
     assert_eq!(
@@ -210,7 +221,7 @@ async fn a_divergence_the_code_catches_and_fails_on_still_blocks_the_run() {
         .start()
         .unwrap();
     env.settle().await.unwrap();
-    // § rbwstdetg.e@nr5qc
+    // § rbwstdetg.e@fbjne
     assert_eq!(run.status().await.unwrap(), RunStatus::Blocked);
     let [info] = <[RunInfo; 1]>::try_from(listed(&env, &catching(false)).await).unwrap();
     assert_eq!(info.error.unwrap().kind, "NonDeterminism");
@@ -239,7 +250,7 @@ async fn fail_ends_the_run_failed() {
         .start()
         .unwrap();
     let run = env.start(&refusing, ()).await.unwrap();
-    // § dxgjekysz.d@szzdt
+    // § dxgjekysz.d@12tcw
     let Err(Error::RunFailed { error, .. }) = run.result().await else {
         panic!("a Fail ends the run failed");
     };

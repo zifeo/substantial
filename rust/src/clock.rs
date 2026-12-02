@@ -351,7 +351,7 @@ impl Clock {
             return self.watched(body, timeout, heartbeat).await;
         }
         match timeout {
-            // § one aym52h8ch@3bt7h, v4n6ja42e.a@kbjdt
+            // § one aym52h8ch@nrhcz, v4n6ja42e.a@yxsna
             Some(t) => tokio::time::timeout(t, body)
                 .await
                 .map_err(|_| Late::Timeout),
@@ -366,7 +366,7 @@ impl Clock {
         timeout: Option<Duration>,
         heartbeat: Heartbeat,
     ) -> Result<Outcome, Late> {
-        // § vvp37rp40@a7msa
+        // § vvp37rp40@6g7jg
         let deadline = timeout.map(|t| self.elapsed() + ms(t));
         loop {
             let at = heartbeat.silent_at().min(deadline.unwrap_or(i64::MAX));

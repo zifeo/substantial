@@ -215,7 +215,7 @@ async function etag(store: Store, key: string): Promise<string> {
 }
 
 eachAdapter("compare-and-set", async (store) => {
-  // § kkad6aqxp@cjyda
+  // § kkad6aqxp@jwm9q
   await store.create("runs/c", bytes("one"), undefined);
   const first = await etag(store, "runs/c");
   // An ETag no store makes, which RustFS takes as well formed.
@@ -229,7 +229,7 @@ eachAdapter("compare-and-set", async (store) => {
   assert.deepEqual(await value(store, "runs/c"), bytes("two"));
   assert.equal(await store.cas("runs/c", bytes("three"), first, undefined), "mismatch");
   assert.deepEqual(await value(store, "runs/c"), bytes("two"));
-  // § one kkad6aqxp.a@vjad1
+  // § one kkad6aqxp.a@g67mx
   assert.equal(await store.cas("runs/none", bytes("x"), first, undefined), "mismatch");
   assert.equal(await value(store, "runs/none"), undefined);
 });
@@ -238,7 +238,7 @@ eachAdapter("compare-and-set after a delete", async (store) => {
   await store.create("runs/d", bytes("one"), undefined);
   const read = await etag(store, "runs/d");
   await store.delete("runs/d");
-  // § one kkad6aqxp.a@035ss
+  // § one kkad6aqxp.a@w1ynk
   assert.equal(await store.cas("runs/d", bytes("two"), read, undefined), "mismatch");
   assert.equal(await value(store, "runs/d"), undefined);
 });
@@ -304,7 +304,7 @@ eachAdapter("concurrent compare-and-sets of one key", async (store) => {
 });
 
 eachAdapter("expiries in range", async (store, adapter) => {
-  // § r4rsq6spn.c@fsxqd
+  // § r4rsq6spn.c@s6faf
   for (const days of [0, 36_501, 1.5]) {
     await assert.rejects(store.create("runs/x", bytes("x"), days), StoreFailure, `${days}`);
     await assert.rejects(store.checkExpiry([days]), ConfigError, `${days}`);
@@ -530,7 +530,7 @@ test("the memory store expires keys exactly", async () => {
   const store = new MemoryStore(`contract-expiry-${token()}`, () => now);
   await store.create("runs/e", bytes("one"), 1);
   await store.create("runs/kept", bytes("kept"), 1);
-  // § one r4rsq6spn.a@dt31v
+  // § one r4rsq6spn.a@wbqb9
   const kept = await etag(store, "runs/kept");
   assert.notEqual(await store.cas("runs/kept", bytes("kept"), kept, undefined), "mismatch");
   now = T0 + DAY_MS - 1;
@@ -611,7 +611,7 @@ for (const variable of ["SUBSTANTIAL_S3_URL"]) {
       return TagSet.map((t) => `${t.Key}=${t.Value}`);
     };
     try {
-      // § c4fyc3wyk@1vj6w
+      // § c4fyc3wyk@y53ww
       await store.create("runs/t", bytes("one"), 1);
       assert.deepEqual(await tags("runs/t"), ["substantial-retention=1d"]);
       await store.cas("runs/t", bytes("two"), await etag(store, "runs/t"), 30);
@@ -631,7 +631,7 @@ for (const variable of ["SUBSTANTIAL_S3_URL"]) {
     const store = await openStore(url, "env");
     const elsewhere = await openStore(url.replace("/tests/", "/elsewhere-"), "env");
     try {
-      // § cfdckf61n@43abx
+      // § cfdckf61n@gvzys
       await store.checkExpiry([1, 30, 1]);
       const ns = parseS3Url(url).namespace;
       await assert.rejects(store.checkExpiry([30, 7, 365]), (e: unknown) => {

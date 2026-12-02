@@ -14,14 +14,6 @@ Python code that catches that `CancelledError` and goes on gets a `ProtocolError
 
 ## Ends
 
-**§ <a id="g039jvy6k">g039jvy6k</a> ~~The host ends a run with what leaves its workflow function: a value completes it, `Cancelled` cancels it, `ContinuedAsNew` continues it, and any other error fails it with that error's type.~~**
-
-- (a) ~~A value that does not encode as JSON fails the run with `Json`.~~
-
-- (b) ~~In Python, a code task cancelled from outside the code ends the run failed with `CancelledError`.~~
-
-- (c) ~~The `Cancelled` of the run's own `c.cancel` and the `RolledBack` of `c.rollback` record no end: code that catches one ends the run as it then ends it, completed if it returns, while a cancel from outside ends the run cancelled whatever its code does.~~
-
 A run's end is recorded, so every replay must reach it the same way: an error of a Substantial verb is such an outcome, the same at every replay, while any other error is a bug of the code that the next deploy fixes. Failing the run on a bug would end it for good, when a fix could let it finish, so a bug blocks the run instead: nothing is recorded, and the run is tried again until code that runs it is deployed (I-20).
 
 **§ <a id="dxgjekysz">dxgjekysz</a> The host ends a run with what leaves its workflow function: a value completes it, `Cancelled` cancels it, `ContinuedAsNew` continues it, an error that is a recorded outcome fails it with that error, and any other error blocks the run, recording nothing.**
@@ -36,7 +28,7 @@ A run's end is recorded, so every replay must reach it the same way: an error of
 
 - (e) A replay that blocks stops the code and its step attempts as a dropped replay does, and logs a warning naming the run and the error.
 
-An `UndoFailed` the code catches is no different from any error it catches. A result over the size cap fails the run ([h8wg39cct](values.md#h8wg39cct)), and a `StepFailed` the code lets through keeps the core's details ([r3sd261h4](errors.md#r3sd261h4)).
+An `UndoFailed` the code catches is no different from any error it catches. A result over the size cap blocks the run ([h8wg39cct.e](values.md#h8wg39cct)), and a `StepFailed` the code lets through keeps the core's details ([r3sd261h4](errors.md#r3sd261h4)).
 
 ## Cancellation
 
@@ -48,7 +40,7 @@ The run's own `c.cancel(reason)` raises `Cancelled(reason)`, in Rust returns it 
 
 ## Divergence
 
-At the first call the history does not answer, the run blocks with `NonDeterminism` ([rbwstdetg](core/history.md#rbwstdetg)): "the host stops the code and the run is blocked" (I-5), until code that matches its history is deployed or the change gets a new version. The replay is dropped there, so no attempt in flight has its outcome recorded, and every host stops the code and its attempts there as it stops them at a dropped replay ([v4n6ja42e.a](steps.md#v4n6ja42e)): "dropping the future and the attempts in flight stops the code where it is" (`rust/src/worker/replay.rs`). A blocked run's error and its next try are kept in a hint ([nmpjmw8mf.d](core/commit.md#nmpjmw8mf)), and its status reads `blocked` ([hzew2nw4v](clients.md#hzew2nw4v)).
+At the first call the history does not answer, the run blocks with `NonDeterminism` ([rbwstdetg](core/history.md#rbwstdetg)): "the host stops the code and the run is blocked" (I-5), until code that matches its history is deployed or the change gets a new version. The replay is dropped there, so no attempt in flight has its outcome recorded, and every host stops the code and its attempts there as it stops them at a dropped replay ([v4n6ja42e.a](steps.md#v4n6ja42e)): "dropping the future and the attempts in flight stops the code where it is" (`rust/src/worker/replay.rs`). A blocked run's error and its next try are kept in its head and its queue's marker ([s8czpwhjh](core/commit.md#s8czpwhjh)), and its status reads `blocked` ([hzew2nw4v](clients.md#hzew2nw4v)).
 
 ## Versions served
 

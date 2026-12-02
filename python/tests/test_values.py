@@ -128,7 +128,7 @@ async def test_the_core_refuses_a_value_past_the_cap_and_records_nothing(
     async with script(sub, [large]):
         run = await sub.start(large)
         message = await run.result(timeout=LONG)
-    # § w5rs0gck0@36qkw
+    # § w5rs0gck0@cymvh
     assert str(len(LARGE) + 2) in message and str(MAX_VALUE) in message, message
     published = [e.data for e in await run.history() if e.kind == "published"]
     assert [p["value"] for p in published] == ["fits"], published
@@ -164,7 +164,7 @@ async def test_a_run_whose_result_is_past_the_cap_blocks() -> None:
     async with script(sub, [huge]):
         run = await sub.start(huge)
         error = await blocked_with(sub, run)
-    # § h8wg39cct.e@8essm
+    # § h8wg39cct.e@ewrcs
     assert (error.type, error.retryable) == ("ValueTooLarge", False)
     # § end h8wg39cct.e
 
@@ -207,14 +207,14 @@ async def test_a_value_json_cannot_hold_is_refused_never_written_as_another() ->
             await run.send("note", bad)
     async with script(sub, [holding]):
         for i in range(len(NOT_JSON)):
-            # § dxgjekysz.a@gxwwx
+            # § dxgjekysz.a@8kp6d
             error = await blocked_with(sub, await sub.start(holding, {"i": i}))
             assert error.type == "Json", error
             # § end dxgjekysz.a
 
 
 def test_a_duration_past_the_longest_is_refused() -> None:
-    # § b60bm4szk@4cxa1
+    # § b60bm4szk@mf9rt
     assert millis(timedelta(milliseconds=2**53 - 1)) == 2**53 - 1
     with pytest.raises(InvalidArgument, match="longer than the longest"):
         millis(timedelta(milliseconds=2**53))

@@ -33,10 +33,6 @@ A blocked run waits for a deploy, so trying it often buys nothing: a script, whi
 
 **§ <a id="ksmvx2mfk">ksmvx2mfk</a> A blocked run is tried again after a backoff that starts at 1 s in `script` and 10 s in `service` and doubles at each block in a row, up to 1 min in `script` and 10 min in `service`.**
 
-**§ <a id="pn928919v">pn928919v</a> ~~A `retention`, a worker's or a workflow's, is at least `retention_min` and at most 100 years, 36,500 days, and any other raises `ConfigError`.~~**
-
-- (a) ~~A workflow's `retention` overrides the worker's, and versions of one name that give one worker different retentions raise `ConfigError`.~~
-
 The store removes an ended run by the expiry its end writes, in whole days, as S3 lifecycle rules count them, so a retention is whole days, from the least expiry a store keeps to the most every store takes ([r4rsq6spn.c](store.md#r4rsq6spn)). Each retention in use on S3 needs its lifecycle rule ([cfdckf61n](adapters.md#cfdckf61n)), so a handful of values serve best.
 
 **§ <a id="pnctq6tx8">pnctq6tx8</a> A `retention`, a worker's or a workflow's, is a whole number of days from 1 to 36,500, and any other raises `ConfigError`.**

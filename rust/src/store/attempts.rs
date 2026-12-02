@@ -19,7 +19,7 @@ pub(crate) fn sent() {
 /// layer, the memory store or a test's, sends each operation once. An operation measured inside
 /// another, through a store wrapping a store, counts in both.
 pub(crate) async fn measured<T>(op: impl Future<Output = T>) -> (T, u32) {
-    // § zemxe46k3.a@3g27z
+    // § zemxe46k3.a@tmgdg
     let counted = async {
         let out = op.await;
         (out, SENT.with(Cell::get))

@@ -41,7 +41,7 @@ def shipped_files() -> tuple[bytes, str]:
 
 def verify(wasm: bytes, sums: str) -> None:
     """Checks that the sha256 of `wasm` is the one the `substantial.wasm` line of `sums` names."""
-    # § hs5x9cc61@ez33j
+    # § hs5x9cc61@dxrew
     expected = None
     for line in sums.splitlines():
         parts = line.split(maxsplit=1)
@@ -59,23 +59,23 @@ class CoreModule:
     """The compiled core module, shared by every instance of the process."""
 
     def __init__(self, wasm: bytes, sums: str) -> None:
-        # § one hs5x9cc61@s0c2t
+        # § one hs5x9cc61@e5q4d
         # silcrow:follow
         verify(wasm, sums)
         self._engine = wasmtime.Engine()
         try:
             self._module = wasmtime.Module(self._engine, wasm)
         except wasmtime.WasmtimeError as e:
-            # § hs5x9cc61@610xf
+            # § hs5x9cc61@fssph
             raise ModuleError(str(e)) from e
         if self._module.imports:
-            # § gpzydmca3@42de3
+            # § gpzydmca3@ysgkq
             raise ModuleError("the core must import nothing")
 
     @staticmethod
     @functools.cache
     def shipped() -> CoreModule:
-        # § fsvns3j6x@pz291
+        # § fsvns3j6x@eq9xc
         return CoreModule(*shipped_files())
 
     def instantiate(self) -> Core:
@@ -105,7 +105,7 @@ class Core:
         def export(name: str, kind: type) -> object:
             item = exports.get(name)
             if not isinstance(item, kind):
-                # § hs5x9cc61@xfxwy
+                # § hs5x9cc61@78mza
                 raise ModuleError(f"missing export {name}")
             return item
 
@@ -123,7 +123,7 @@ class Core:
         return CoreModule.shipped().instantiate()
 
     def _guard(self, func: object, *args: int) -> int:
-        # § b80k2s0e4@4d060
+        # § b80k2s0e4@cpwp6
         if self._trapped is not None:
             raise Trap(self._trapped)
         try:

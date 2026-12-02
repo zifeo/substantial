@@ -12,14 +12,6 @@ Every value between a Wasm workflow and the runner is JSON text rather than WIT 
 
 A Rust panic stops the worker, as a bug of the worker ([pgv9r1j12](../workers.md#pgv9r1j12)). A Wasm workflow's trap is a bug of that workflow, and a worker of a control plane serves the Wasm workflows of many owners, so a trap stops what it was running and the worker goes on. A trap of the code blocks its run, as any bug of a workflow's code does ([dxgjekysz](../workflows.md#dxgjekysz)), so a fixed module finishes it. The cost is that a step's trap that would pass, such as one from memory exhausted, is not retried.
 
-**§ <a id="cy53pm5cn">cy53pm5cn</a> ~~A trap of a Wasm workflow fails what it was running with the failure type `WasmTrap`, and the worker goes on serving its other runs.~~**
-
-- (a) ~~A trap of the workflow code fails its run.~~
-
-- (b) ~~A trap of a step attempt fails the attempt, not retryable.~~
-
-- (c) ~~An error that a host function of the embedder returns traps the attempt that called it, so an effect that may pass gives its failure as a value of the embedder's interface.~~
-
 **§ <a id="jy9pjegjy">jy9pjegjy</a> A trap of a Wasm workflow stops what it was running with the failure type `WasmTrap`, and the worker goes on serving its other runs.**
 
 - (a) A trap of the workflow code blocks its run.

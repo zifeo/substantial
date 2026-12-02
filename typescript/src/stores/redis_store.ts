@@ -68,7 +68,7 @@ async function shipped(name: string): Promise<Script> {
 
 /** The expiry of a write in ms for the scripts, 0 for none. */
 function expiryMs(expiry: number | undefined): string {
-  // § hxvcx7f2a@z527k
+  // § hxvcx7f2a@n174p
   return String(expiry === undefined ? 0 : expiry * DAY_MS);
 }
 
@@ -199,7 +199,7 @@ class Pool {
 
   async execute<T>(fn: (conn: Connection) => Promise<T>): Promise<T> {
     if (this.#destroyed) throw new Transient("the connections to the primary were closed");
-    // § x2qrbh9jk.a@b1hex
+    // § x2qrbh9jk.a@cwj3c
     let client = this.#idle.pop();
     if (client === undefined) {
       client = this.#open();
@@ -359,7 +359,7 @@ class Connector {
       await within(ATTEMPT_MS, `connect ${where}`, () => pool.connect());
       info = parseInfo(await pool.sendCommand(INFO));
       this.#check(where, info);
-      // § htbc4k715.b@vbgvp
+      // § htbc4k715.b@t0jg3
       try {
         await pool.sendCommand(["WAITAOF", "1", "0", String(WAITAOF_MS)]);
       } catch (e) {
@@ -386,7 +386,7 @@ class Connector {
   /** The checks at open (I-26): a server that loses or evicts keys is not a store. */
   #check(where: string, info: Map<string, unknown>): void {
     const { topology } = this.#location;
-    // § htbc4k715.b@zsm5c
+    // § htbc4k715.b@7c87n
     if (info.get("aof_enabled") !== "1") {
       throw new ConfigError(`${where} has no AOF: set appendonly yes and appendfsync always`);
     }
@@ -777,7 +777,7 @@ export class RedisStore implements Store {
    * A separate round trip: with the write in the same pipeline, replicas acknowledge their fsync
    * only at their next second. */
   async #durable(primary: Primary, conn: Connection, what: string, created: boolean) {
-    // § htbc4k715@3pd85
+    // § htbc4k715@d4ktb
     const fault = (message: string) => (created ? new Ambiguous(message) : new Transient(message));
     let replicas: number;
     try {
@@ -794,7 +794,7 @@ export class RedisStore implements Store {
         String(replicas),
         String(this.#waitaofMs),
       ])) as [number, number];
-      // § one dfd6vt90h.e@9phzv
+      // § one dfd6vt90h.e@re7yd
       if (local >= 1 && remote >= replicas) return;
       waited = `[${local}, ${remote}]`;
     } catch (e) {
@@ -815,7 +815,7 @@ export class RedisStore implements Store {
     if (replicas !== "all") return replicas;
     if (performance.now() - primary.countedAt >= RECOUNT_EVERY_MS) await this.#count(primary);
     if (primary.replicas === 0 && topology !== "standalone") {
-      // § htbc4k715.c@vc64z
+      // § htbc4k715.c@g2my1
       throw new Transient(`${primary.where} has no replica online`);
     }
     return primary.replicas;
@@ -867,7 +867,7 @@ export class RedisStore implements Store {
     etag: string,
     expiry: number | undefined,
   ): Promise<Cas> {
-    // § rz3se15bd@4wwgf
+    // § rz3se15bd@78my4
     await this.#replicas(primary);
     return primary.pool.execute(async (conn: Connection) => {
       const written = await conn.sendCommand([
@@ -886,7 +886,7 @@ export class RedisStore implements Store {
         this.#channel,
         this.#publish,
       ]);
-      // § htbc4k715.g@9nxrc
+      // § htbc4k715.g@fh185
       const outcome: Cas = written === 1 ? { etag: sha1Etag(data) } : "mismatch";
       await this.#durable(primary, conn, `cas ${key}`, outcome !== "mismatch");
       return outcome;
@@ -1037,7 +1037,7 @@ export class RedisStore implements Store {
             this.#channel,
             this.#publish,
           ]);
-          // § htbc4k715.a@b5j0w
+          // § htbc4k715.a@23sse
           await this.#durable(p, conn, `delete ${key}`, false);
         }),
       ),

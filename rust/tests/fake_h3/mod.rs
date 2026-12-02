@@ -1,15 +1,17 @@
 //! A fake h3 server on 127.0.0.1: the S3 calls of the store contract on one in-memory bucket, its
-//! listings held on the wait headers, the headers of every listing recorded, and lifecycle rules
-//! that expire the keys tagged with each retention the tests use.
+//! listings held on the wait headers and carrying the bodies `x-herald-inline-bytes` asks for, the
+//! headers of every listing recorded, and lifecycle rules that expire the keys tagged with each
+//! retention the tests use.
 
 use std::collections::BTreeMap;
 use std::convert::Infallible;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use base64::Engine;
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
 use hyper::body::Incoming;
@@ -32,6 +34,26 @@ pub struct Listed {
     pub headers: HeaderMap,
     /// Held on its wait etag, then answered with another page: a change ended the wait.
     pub woken: bool,
+    /// The bodies it carried.
+    pub inlined: usize,
+    /// The listing etag it answered.
+    pub etag: String,
+}
+
+/// How the fake answers a listing asking for bodies.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Inline {
+    /// With the bodies that fit in the budget.
+    Answered,
+    /// 501, as a server whose settings state no budget.
+    Refused,
+    /// As a listing without the header, as a server without the extension.
+    Unknown,
+    /// With the bodies, and a count one more than them.
+    Miscounted,
+    /// With the bodies, an empty one written `<HeraldBody/>`.
+    SelfClosing,
 }
 
 pub struct FakeH3 {
@@ -45,7 +67,15 @@ struct State {
     listed: Mutex<Vec<Listed>>,
     holds: AtomicUsize,
     omit_etag: AtomicBool,
+    inline: AtomicU8,
+    /// The body bytes one answer carries at most, as the server's settings bound them.
+    inline_budget: AtomicUsize,
+    /// The longest a listing is held, in milliseconds, as a server that ends a wait early.
+    max_hold_ms: AtomicU64,
 }
+
+/// The budget of one answer's bodies, 1 MiB.
+const INLINE_BUDGET: usize = 1 << 20;
 
 /// The retentions, in days, the bucket's lifecycle rules expire, as the dev bucket's
 /// (`dev/compose.yaml`).
@@ -63,6 +93,9 @@ impl FakeH3 {
             listed: Mutex::default(),
             holds: AtomicUsize::new(0),
             omit_etag: AtomicBool::new(false),
+            inline: AtomicU8::new(Inline::Answered as u8),
+            inline_budget: AtomicUsize::new(INLINE_BUDGET),
+            max_hold_ms: AtomicU64::new(20_000),
         });
         let served = state.clone();
         tokio::spawn(async move {
@@ -103,6 +136,21 @@ impl FakeH3 {
     /// Answers waiting listings without their etag, as a server whose listings cannot wait.
     pub fn omit_etag(&self) {
         self.state.omit_etag.store(true, Ordering::SeqCst);
+    }
+
+    pub fn inline(&self, inline: Inline) {
+        self.state.inline.store(inline as u8, Ordering::SeqCst);
+    }
+
+    /// The body bytes one listing carries at most: 0 carries empty bodies alone.
+    pub fn inline_budget(&self, bytes: usize) {
+        self.state.inline_budget.store(bytes, Ordering::SeqCst);
+    }
+
+    /// Ends each held listing after `hold` at most, as a server that ends a wait early.
+    pub fn max_hold(&self, hold: Duration) {
+        let ms = hold.as_millis() as u64;
+        self.state.max_hold_ms.store(ms, Ordering::SeqCst);
     }
 }
 
@@ -182,25 +230,39 @@ impl State {
         let max_keys: usize = query.get("max-keys").map_or(1000, |m| m.parse().unwrap());
         let seconds = header(headers, "x-herald-wait-seconds").map(|s| s.parse::<u64>().unwrap());
         let wait_etag = header(headers, "x-herald-wait-etag");
-        let deadline = Instant::now() + Duration::from_secs(seconds.unwrap_or(0));
+        let asked = header(headers, "x-herald-inline-bytes").map(|n| n.parse::<usize>().unwrap());
+        if asked.is_some() {
+            assert!(signed_headers(headers).contains(&"x-herald-inline-bytes".to_owned()));
+        }
+        let mode = self.inline.load(Ordering::SeqCst);
+        let inline = match mode {
+            i if i == Inline::Refused as u8 && asked.is_some() => {
+                return error(StatusCode::NOT_IMPLEMENTED, "NotImplemented");
+            }
+            i if i == Inline::Unknown as u8 || i == Inline::Refused as u8 => None,
+            _ => asked,
+        };
+        let (miscounted, self_closing) = (
+            mode == Inline::Miscounted as u8,
+            mode == Inline::SelfClosing as u8,
+        );
+        let max_hold = Duration::from_millis(self.max_hold_ms.load(Ordering::SeqCst));
+        let deadline = Instant::now() + Duration::from_secs(seconds.unwrap_or(0)).min(max_hold);
         let mut changes = self.changes.subscribe();
         let mut held = false;
-        let (keys, truncated, etag) = loop {
+        let (entries, truncated, etag) = loop {
             changes.borrow_and_update();
-            let (keys, truncated) = self.page(&prefix, &after, max_keys);
+            // The page and its bodies from one state, as an `h3://` server's.
+            let (entries, truncated) = self.page(&prefix, &after, max_keys);
+            let keys: Vec<&String> = entries.iter().map(|(k, _)| k).collect();
             // Over the keys and their objects' ETags, as an `h3://` server's: a rewrite of a key listed
             // changes it.
-            let etags: Vec<Option<String>> = {
-                let objects = self.objects.lock().unwrap();
-                keys.iter()
-                    .map(|k| objects.get(k).map(|b| etag_of(b.as_ref())))
-                    .collect()
-            };
+            let etags: Vec<String> = entries.iter().map(|(_, b)| etag_of(b)).collect();
             let mut hasher = DefaultHasher::new();
             (&keys, &etags, truncated).hash(&mut hasher);
             let etag = format!("{:016x}", hasher.finish());
             if seconds.is_none() || wait_etag != Some(etag.as_str()) || Instant::now() >= deadline {
-                break (keys, truncated, etag);
+                break (entries, truncated, etag);
             }
             if !held {
                 held = true;
@@ -209,10 +271,30 @@ impl State {
             let _ = tokio::time::timeout_at(deadline, changes.changed()).await;
         };
         let woken = held && wait_etag != Some(etag.as_str());
+        // In page order, while each body fits in what the budget leaves.
+        let mut left = self.inline_budget.load(Ordering::SeqCst);
+        let mut past = false;
+        let bodies: Vec<Option<&Bytes>> = entries
+            .iter()
+            .map(|(_, bytes)| match inline {
+                Some(n) if bytes.len() <= n && !past && bytes.len() <= left => {
+                    left -= bytes.len();
+                    Some(bytes)
+                }
+                Some(n) if bytes.len() <= n => {
+                    past = true;
+                    None
+                }
+                _ => None,
+            })
+            .collect();
+        let inlined = bodies.iter().flatten().count();
         let listed = Listed {
             prefix: prefix.clone(),
             headers: headers.clone(),
             woken,
+            inlined,
+            etag: etag.clone(),
         };
         self.listed.lock().unwrap().push(listed);
         let mut xml = format!(
@@ -221,16 +303,34 @@ impl State {
              <Name>{BUCKET}</Name><Prefix>{}</Prefix><KeyCount>{}</KeyCount>\
              <MaxKeys>{max_keys}</MaxKeys><IsTruncated>{truncated}</IsTruncated>",
             escape(&prefix),
-            keys.len(),
+            entries.len(),
         );
-        for key in &keys {
+        for ((key, bytes), body) in entries.iter().zip(&bodies) {
             xml += &format!(
-                "<Contents><Key>{}</Key><Size>0</Size></Contents>",
-                escape(key)
+                "<Contents><Key>{}</Key><ETag>{}</ETag><Size>{}</Size>",
+                escape(key),
+                escape(&etag_of(bytes)),
+                bytes.len()
             );
+            if let Some(body) = body {
+                let body = base64::engine::general_purpose::STANDARD.encode(body);
+                xml += "<HeraldVersionId>1</HeraldVersionId>";
+                xml += &match body.is_empty() && self_closing {
+                    true => "<HeraldBody/>".to_owned(),
+                    false => format!("<HeraldBody>{body}</HeraldBody>"),
+                };
+            }
+            xml += "</Contents>";
         }
         xml += "</ListBucketResult>";
         let mut answer = reply(StatusCode::OK, &xml);
+        if inline.is_some() {
+            let count = (inlined + usize::from(miscounted))
+                .to_string()
+                .parse()
+                .unwrap();
+            answer.headers_mut().insert("x-herald-inline-count", count);
+        }
         if seconds.is_some() && !self.omit_etag.load(Ordering::SeqCst) {
             let value = etag.parse().unwrap();
             answer.headers_mut().insert("x-herald-listing-etag", value);
@@ -254,17 +354,17 @@ impl State {
         reply(StatusCode::OK, &xml)
     }
 
-    fn page(&self, prefix: &str, after: &str, max_keys: usize) -> (Vec<String>, bool) {
+    fn page(&self, prefix: &str, after: &str, max_keys: usize) -> (Vec<(String, Bytes)>, bool) {
         let objects = self.objects.lock().unwrap();
-        let mut keys: Vec<String> = objects
-            .keys()
-            .filter(|k| k.starts_with(prefix) && k.as_str() > after)
+        let mut entries: Vec<(String, Bytes)> = objects
+            .iter()
+            .filter(|(k, _)| k.starts_with(prefix) && k.as_str() > after)
             .take(max_keys + 1)
-            .cloned()
+            .map(|(k, b)| (k.clone(), b.clone()))
             .collect();
-        let truncated = keys.len() > max_keys;
-        keys.truncate(max_keys);
-        (keys, truncated)
+        let truncated = entries.len() > max_keys;
+        entries.truncate(max_keys);
+        (entries, truncated)
     }
 }
 
@@ -297,6 +397,7 @@ fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 /// Percent-decodes a path, as the SDK encodes keys.

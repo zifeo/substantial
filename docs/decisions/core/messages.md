@@ -6,11 +6,7 @@ A sender retries after a lost answer, so a message is deduplicated by an id the 
 
 ## Delivery
 
-**§ <a id="vcgwgaf4n">vcgwgaf4n</a> ~~A message is an inbox key of the chain's last run, `runs/<run>/inbox/<ord>-<id>`, and a replay consumes every message waiting there, in key order, whether the code asks for it yet or not, and records it, so on every replay the code sees the same messages at the same place.~~**
-
 A message sent while its run ends may be accepted and left unconsumed ([Architecture](../../architecture.md#when-something-goes-wrong), "a client send races the run's end").
-
-- (a) ~~A message that reaches a run as it continues as new is forwarded to the next run of the chain, none lost, and may be consumed there after a message sent later.~~
 
 A message is its own wakeup: its entry sits in the queue of the chain's workflow, holding its body, so a send is one create, and a worker that lists the queue finds it. Its key is the sender's time first, so a chain's messages sort in send order, and its entry is due at the epoch, so no sender's clock delays it. A message a run was handed and did not consume moves into the chain's head, so an entry wakes its chain once.
 
@@ -24,9 +20,9 @@ A message sent to a chain its retention removed raises `RunNotFound`, and while 
 
 - (a) ~~A client's `send` or `cancel` returns once the message's inbox key and the run's due entry exist in the store.~~
 
-- (c) A client's `send` or `cancel` returns once the message's entry, which is also its chain's wakeup, exists in the store.
-
 - (b) A workflow's send the core refused leaves the store as it was.
+
+- (c) A client's `send` or `cancel` returns once the message's entry, which is also its chain's wakeup, exists in the store.
 
 **§ <a id="r1nrgn5h8">r1nrgn5h8</a> A chain consumes a message id once within the dedup window from its consumption, across continuations, so a resend with the same id is delivered once.**
 
@@ -34,7 +30,7 @@ A message sent to a chain its retention removed raises `RunNotFound`, and while 
 
 **§ <a id="b7g8bsqaq">b7g8bsqaq</a> A workflow's send is delivered once, its run crashing after it or not, while workers serve due runs within the dedup window, and its outcome is recorded, so every replay gives the code the same one.**
 
-- (a) Before its commit the replay reads the chain up to its last run, with no write, and records `RunNotFound`, `RunEnded` or the run the message goes to.
+- (a) **Retired.**
 
 - (b) A child the run started is accepted before its start exists.
 

@@ -115,7 +115,7 @@ impl World {
             time,
             chaos,
             seed,
-            // § hz0ve24df@f2qqg
+            // § hz0ve24df@7qqqw
             core_seed: derive(seed, &[&"core"]),
             ulids: Ulids::seeded(seed),
             // § end hz0ve24df
@@ -191,13 +191,13 @@ impl World {
     }
 
     pub(super) fn worker_id(&self, place: usize, replaced: u32) -> String {
-        // § hz0ve24df@zsbnx
+        // § hz0ve24df@t1g8y
         hex::encode(&derive(self.seed, &[&"worker", &place, &replaced])[..8])
     }
 
     /// The try number when Chaos faults this try of `kind` on `key` by `inc`.
     pub(super) fn draw(&self, kind: &str, key: &str, inc: &Incarnation) -> Option<u32> {
-        // § hz0ve24df.a@jsdth
+        // § hz0ve24df.a@6h1j5
         let chaos = self.chaos?;
         let n = inc.tries(kind, key, 1);
         (unit(self.seed, &[&kind, &key, &inc.id, &n]) < chaos.rate).then_some(n)

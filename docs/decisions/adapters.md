@@ -78,6 +78,14 @@ A tombstone only refuses a stale write until the key is created again or its dir
 
 - (d) On `h3://` a waiting listing sends `x-herald-wait-seconds` and the previous etag in `x-herald-wait-etag`, and an answer without `x-herald-listing-etag` is a store failure.
 
+A listing followed by a get of each key it lists costs a round trip per key, and each get reads a state the listing did not see. An h3 server answers a listing that asks for them with the bodies of its objects of at most the asked size, read from the state of its page, each with the version the entry names, so the ETag the entry lists is the one a GetObject of it answers and a later cas can name it. It leaves an entry without a body when the object is larger, its caller may not read it, its version is gone, or the answer's budget is spent, so a reader still gets each key it found no body for. The asked size is the largest a server inlines, 64 KiB: a smaller one would only send more gets. A server whose settings predate the extension answers 501, and one that does not know it answers the listing alone, without its count.
+
+**§ <a id="yqchtxhbj">yqchtxhbj</a> On `h3://` a waiting listing that asks for its keys' values sends `x-herald-inline-bytes: 65536`, signed, and takes each body its page carries as the value of its entry's key, with the ETag the entry lists.**
+
+- (a) An answer without `x-herald-inline-count` carries no value, and one whose count differs from the bodies its document holds is a store failure.
+
+- (b) A 501 to a listing that asks for values is sent again without asking, and the store asks no more while it is open.
+
 A head is rewritten at every commit, and only if it is still the value its writer read, so S3 replaces it with a conditional write. The tag rides on the same request, so setting the expiry costs nothing more.
 
 **§ <a id="c4fyc3wyk">c4fyc3wyk</a> The S3 adapter replaces a key with a `PutObject` carrying `If-Match: <etag>`, and carries a write's expiry of D days as the tag `substantial-retention=<D>d` on the same request.**

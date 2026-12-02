@@ -10,9 +10,11 @@ The protocol lives in a core compiled to WebAssembly, with no I/O, clock or rand
 
 **§ <a id="gpzydmca3">gpzydmca3</a> The core has no I/O, no clock and no randomness of its own and imports nothing: the host passes it the time, random bytes and the answers of the store.**
 
-- (a) A worker seeds its agent from its OS CSPRNG, from which each replay gets a seed of its own and the worker its phase.
+- (a) **Retired.**
 
 - (b) The ULIDs of `start` and `send` come from the host.
+
+- (c) A worker seeds its agent from its operating system's CSPRNG.
 
 The checksum is checked before the module is loaded (I-25).
 

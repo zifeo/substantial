@@ -31,7 +31,7 @@ use crate::plan;
 use crate::proto::boundary::v1::{self as b, plan_input::Plan, plan_step::Step, started};
 use crate::proto::layout::v1::Time;
 use crate::settings::{self, Preset, Settings};
-use crate::store::Store;
+use crate::store::{Object, Store};
 use crate::worker::{OnDeath, Wakes, Worker};
 use crate::workflow::schedule::{self, Cron};
 use crate::workflow::{AsWorkflow, IntoWorkflows, Workflow, input_object, json};
@@ -79,7 +79,7 @@ impl Substantial {
 
     /// Starts a run of `workflow`, idempotently under `.id(..)`, a ULID when none is given.
     pub fn start<W: AsWorkflow>(&self, workflow: W, input: impl Serialize) -> StartRun<W::Output> {
-        // § bxb0ygj7m@4fma4
+        // § bxb0ygj7m@ystfm
         let workflow = workflow.workflow();
         StartRun {
             sub: self.clone(),
@@ -160,8 +160,13 @@ impl Substantial {
     }
 
     async fn plan(&self, plan: Plan) -> Result<Step> {
+        self.plan_reading(plan, None).await
+    }
+
+    /// `plan`, its first get of `read`'s key answered by `read`'s value.
+    async fn plan_reading(&self, plan: Plan, read: Option<(String, Object)>) -> Result<Step> {
         self.check_runtime()?;
-        plan::run(&self.0.core, &*self.0.store, plan)
+        plan::run_reading(&self.0.core, &*self.0.store, plan, read)
             .await
             .map_err(plan::caller_invalid)
     }
@@ -169,7 +174,7 @@ impl Substantial {
     /// Wakes the workers of this process serving `workflow`, which then list its due entries at
     /// once instead of after `max_idle`.
     fn wake_workers(&self, workflow: &str) {
-        // § c46hgkfse@vmswe
+        // § c46hgkfse@042pj
         let workers = self.0.workers.lock().expect("never poisoned");
         for worker in workers.iter().filter_map(Weak::upgrade) {
             worker.wake_workflow(workflow);
@@ -251,7 +256,7 @@ impl<O: 'static> IntoFuture for StartRun<O> {
                 check_key("run id", id)?;
             }
             let budget = self.budget.as_ref().map(Budget::to_proto).transpose()?;
-            // § cq034wpjp@17sbc
+            // § cq034wpjp@t4hrn
             let now = self.sub.now();
             let id = self.id.unwrap_or_else(|| self.sub.ulid(now.ms));
             // § end cq034wpjp
@@ -271,7 +276,7 @@ impl<O: 'static> IntoFuture for StartRun<O> {
                 }
                 None => None,
             };
-            // § h8wg39cct.a@nxa3x
+            // § h8wg39cct.a@rmt3y
             let start = b::StartPlan {
                 prefix: String::new(),
                 workflow: self.workflow.name().to_owned(),
@@ -290,7 +295,7 @@ impl<O: 'static> IntoFuture for StartRun<O> {
                     sent,
                 }) => match outcome {
                     started::Started::Created(_) | started::Started::Existing(_) => sent,
-                    // § sfzkmddwj@1m35f
+                    // § sfzkmddwj@70v0k
                     started::Started::Versioned(v) => {
                         let running = v.version.map_or("none".into(), |v| v.to_string());
                         let new = self
@@ -349,7 +354,7 @@ impl<O: 'static> IntoFuture for ScheduleRun<O> {
             schedule::check_config(revision, self.backfill)?;
             let wanted = schedule::config(revision, self.cron.as_ref(), self.backfill);
             let run = self.sub.run(&self.workflow, id);
-            // § ey8zhz0kq.b@b17vm
+            // § ey8zhz0kq.b@ac77k
             let published: Option<serde_json::Value> = run.read(schedule::MESSAGE).await?;
             if let Some(published) = published {
                 let applied: serde_json::Map<_, _> = ["revision", "cron", "tz", "backfill"]
@@ -376,7 +381,7 @@ impl<O: 'static> IntoFuture for ScheduleRun<O> {
                 }
             }
             // § end ey8zhz0kq.b
-            // § ey8zhz0kq.a@xawmt
+            // § ey8zhz0kq.a@ja2y8
             let mut start = self.sub.start(&self.workflow, ()).id(id);
             start.upgrade = true;
             let run = start.await?;
@@ -432,11 +437,11 @@ impl WorkerBuilder {
     }
 
     fn settings(&self) -> Result<Settings> {
-        // § yxy5pzfkp.a@g7tye
+        // § yxy5pzfkp.a@tkwjt
         let preset = self.preset.ok_or_else(|| {
             Error::ConfigError("a worker needs a preset, Script or Service".into())
         })?;
-        // § yxy5pzfkp.b@t10r2
+        // § yxy5pzfkp.b@by7wk
         let unknown: Vec<&str> = self
             .overrides
             .iter()

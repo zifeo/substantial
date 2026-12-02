@@ -36,7 +36,7 @@ async fn no_attempt_starts_past_the_deadline() {
     let worker = env.worker(&calling).preset(Preset::Script).start().unwrap();
     let run = env.start(&calling, ()).await.unwrap();
     env.advance(seconds(10)).await.unwrap();
-    // § s0a5x1qed@7p4wq
+    // § s0a5x1qed@7vjnm
     let message = run.result().await.unwrap();
     assert!(message.contains("after 3 attempts"), "{message}");
     let retries: Vec<serde_json::Value> = (run.history().await.unwrap().into_iter())
@@ -66,7 +66,7 @@ async fn a_deadline_is_a_positive_duration() {
     let worker = env.worker(&zero).preset(Preset::Script).start().unwrap();
     let run = env.start(&zero, ()).await.unwrap();
     let refused = run.result().await.unwrap();
-    // § s0a5x1qed.a@0md8k
+    // § s0a5x1qed.a@s4n5b
     assert!(refused.contains("deadline must be positive"), "{refused}");
     // § end s0a5x1qed.a
     worker.shutdown().await.unwrap();

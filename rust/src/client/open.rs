@@ -188,7 +188,7 @@ pub(crate) async fn attached(
             opened::Opened::Open(_) => {}
             opened::Opened::LayoutError(e) => return Err(Error::LayoutError(e)),
             opened::Opened::ConfigError(e) => return Err(Error::ConfigError(e)),
-            // § one zemxe46k3.b@53t47
+            // § one zemxe46k3.b@wnq76
             opened::Opened::Failed(f) => return Err(Error::StoreError(f.message)),
         },
         other => return Err(plan::unexpected("open", other)),

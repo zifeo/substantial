@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import type { S3Client, S3ClientConfig, S3ServiceException } from "@aws-sdk/client-s3";
 import { ConfigError, messageOf } from "../errors.ts";
 import type { StoreRetry } from "../settings.ts";
@@ -29,7 +30,11 @@ const ATTEMPT_MS = 60_000;
 export const WAIT_SECONDS = "x-herald-wait-seconds";
 export const WAIT_ETAG = "x-herald-wait-etag";
 export const LISTING_ETAG = "x-herald-listing-etag";
+export const INLINE_BYTES = "x-herald-inline-bytes";
+const INLINE_COUNT = "x-herald-inline-count";
 const MAX_WAIT_SECONDS = 20;
+/** The largest object an h3 server inlines in a listing. */
+const MAX_INLINE_BYTES = 65_536;
 /** A region as AWS names them, a DNS label of lowercase letters, digits and hyphens. */
 const REGION = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const REGION_RULE =
@@ -57,7 +62,7 @@ export interface S3Location {
 }
 
 export function parseS3Url(url: string): S3Location {
-  // § e9ern38bz.b@7v1pe
+  // § e9ern38bz.b@3wcym
   const invalid = (why: string) => new ConfigError(`${url}: ${why}`);
   let parsed: URL;
   try {
@@ -77,7 +82,7 @@ export function parseS3Url(url: string): S3Location {
   const host = `${parsed.hostname}${port}`;
   const [bucket = "", ...rest] = parsed.pathname.replace(/^\//, "").split("/");
   if (bucket === "") throw invalid("names no bucket");
-  // § h1b3afst6@m7g81
+  // § h1b3afst6@1eag3
   if (bucket.endsWith(DIRECTORY_BUCKET)) throw invalid(DIRECTORY_REFUSED);
   // § end h1b3afst6
   if (rest.length === 0 || rest.some((c) => c === "")) {
@@ -107,8 +112,13 @@ export function parseS3Url(url: string): S3Location {
   };
 }
 
-/** The headers of a waiting listing, signed with the request. */
-export function waitHeaders(wait: ListWait | undefined, maxKeys: number): Record<string, string> {
+/** The headers of a waiting listing, signed with the request, asking for the bodies of its
+ * objects of at most `MAX_INLINE_BYTES` when `inline`. */
+export function waitHeaders(
+  wait: ListWait | undefined,
+  maxKeys: number,
+  inline: boolean,
+): Record<string, string> {
   if (wait === undefined) return {};
   // The listing etag covers one page, so a waiting listing is never continued.
   if (maxKeys > PAGE) throw new Refused(`a waiting listing takes at most ${PAGE} keys`);
@@ -118,9 +128,11 @@ export function waitHeaders(wait: ListWait | undefined, maxKeys: number): Record
   if (wait.etag !== undefined && !/^[\x21-\x7e]+$/.test(wait.etag)) {
     throw new Refused(`the listing etag ${JSON.stringify(wait.etag)} cannot be sent`);
   }
-  // § gvqb04830.d@ypd1f
+  // § gvqb04830.d@x85tk
   const headers: Record<string, string> = { [WAIT_SECONDS]: String(wait.seconds) };
   if (wait.etag !== undefined) headers[WAIT_ETAG] = wait.etag;
+  // § one yqchtxhbj@k9b0c
+  if (inline) headers[INLINE_BYTES] = String(MAX_INLINE_BYTES);
   return headers;
 }
 
@@ -152,7 +164,7 @@ interface Rule {
 
 /** Whether `rule` expires, after `days`, the keys under `prefix` tagged with that expiry. */
 function expires(rule: Rule, prefix: string, days: number): boolean {
-  // § cfdckf61n@fkyxw
+  // § cfdckf61n@zwd75
   const value = `${days}d`;
   const tagged = (tags: { Key?: string; Value?: string }[]) =>
     tags.length === 1 && tags[0]?.Key === RETENTION_TAG && tags[0]?.Value === value;
@@ -228,8 +240,46 @@ interface Http {
   readonly request: { headers: Record<string, string> };
 }
 interface Answered {
-  readonly response: { headers: Record<string, string | undefined> };
+  readonly response: {
+    statusCode?: number;
+    headers: Record<string, string | undefined>;
+    body?: unknown;
+  };
 }
+
+/** The text of each body element of a listing's `entries` `<Contents>`, in their order, an empty
+ * element written either way. A key is escaped in the document, so `</Contents>` closes an entry
+ * and nothing else. */
+function bodies(document: string, entries: number): (string | undefined)[] {
+  const parts = document.split("</Contents>");
+  parts.pop();
+  if (parts.length !== entries) {
+    throw new Refused(`a listing's document holds ${parts.length} entries, its page ${entries}`);
+  }
+  return parts.map((entry) => {
+    const open = entry.indexOf("<HeraldBody");
+    if (open < 0) return undefined;
+    const tag = entry.slice(open + "<HeraldBody".length);
+    const gt = tag.indexOf(">");
+    if (gt < 0) throw new Refused("a listing's document holds an unclosed body");
+    if (tag.slice(0, gt).endsWith("/")) return "";
+    const body = tag.slice(gt + 1);
+    const close = body.indexOf("</HeraldBody>");
+    if (close < 0) throw new Refused("a listing's document holds an unclosed body");
+    return body.slice(0, close);
+  });
+}
+
+/** An answer's body read whole: a stream as the HTTP handler gives it, or bytes another
+ * middleware already read. */
+async function whole(body: unknown): Promise<Uint8Array> {
+  if (body instanceof Uint8Array) return body;
+  const chunks: Uint8Array[] = [];
+  for await (const chunk of body as AsyncIterable<Uint8Array>) chunks.push(chunk);
+  return Buffer.concat(chunks);
+}
+
+const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 
 /** `s3://<endpoint>/<bucket>/<ns>?region=<r>`: one object per key under the prefix `<ns>/`,
  * created with `If-None-Match: *`. `h3://` is the same adapter, its listings declared able to
@@ -244,6 +294,8 @@ export class S3Store implements Store {
   readonly #prefix: string;
   readonly #retry: StoreRetry;
   readonly #closing = new AbortController();
+  /** The server answered 501 to a listing asking for bodies: its listings carry none. */
+  #inlineRefused = false;
 
   constructor(location: S3Location, credentials: CredentialsArg, storeRetry: StoreRetry, sdk: Sdk) {
     this.#sdk = sdk;
@@ -268,7 +320,7 @@ export class S3Store implements Store {
         // No cap, as in every host: a waiting listing holds its socket up to 20 s, one per
         // workflow served and per `result` waiter, and the SDK's cap of 50 would
         // queue every other request behind them.
-        // § x2qrbh9jk.a@72sc0
+        // § x2qrbh9jk.a@d23qn
         httpAgent: { maxSockets: Number.POSITIVE_INFINITY },
         httpsAgent: { maxSockets: Number.POSITIVE_INFINITY },
         // § end x2qrbh9jk.a
@@ -316,7 +368,7 @@ export class S3Store implements Store {
   }
 
   async #put(key: string, data: Uint8Array, expiry: number | undefined): Promise<Create> {
-    // § gvqb04830@mqpeq
+    // § gvqb04830@pwa3e
     const what = `create ${key}`;
     const command = new this.#sdk.PutObjectCommand({
       Bucket: this.#bucket,
@@ -352,7 +404,7 @@ export class S3Store implements Store {
     etag: string,
     expiry: number | undefined,
   ): Promise<Cas> {
-    // § c4fyc3wyk@px2rs
+    // § c4fyc3wyk@sns7s
     const what = `cas ${key}`;
     const command = new this.#sdk.PutObjectCommand({
       Bucket: this.#bucket,
@@ -370,14 +422,14 @@ export class S3Store implements Store {
       ));
     } catch (e) {
       const r = refusal(what, e);
-      // § c4fyc3wyk.a@76mf2
+      // § c4fyc3wyk.a@n094b
       if (r.status === 412 || (r.status === 404 && r.code === "NoSuchKey")) return "mismatch";
       if (r.status === 409 || r.status === 429) throw new Transient(r.message);
       if (r.status >= 500 || r.status === 408) throw new Ambiguous(r.message);
       throw new Refused(r.message);
       // § end c4fyc3wyk.a
     }
-    // § one c4fyc3wyk.b@9wxxt
+    // § one c4fyc3wyk.b@wgm8x
     if (written === undefined)
       throw new Ambiguous(`${what}: written without an ETag in the answer`);
     return { etag: written };
@@ -419,7 +471,7 @@ export class S3Store implements Store {
     } catch (e) {
       const r = refusal(what, e);
       if (r.code === "NoSuchLifecycleConfiguration") return [];
-      // § cfdckf61n.a@ctkz4
+      // § cfdckf61n.a@edavz
       if (r.status === 403) {
         throw new Refused(
           `reading the lifecycle rules of the bucket ${JSON.stringify(this.#bucket)} needs the ` +
@@ -432,13 +484,17 @@ export class S3Store implements Store {
   }
 
   async #listOnce(prefix: string, options: ListOptions): Promise<Listing> {
-    // § dfd6vt90h.c@8m2y9
+    // § dfd6vt90h.c@86hye
     const { startAfter, maxKeys, wait } = options;
     const keys: string[] = [];
+    const inlined = new Map<string, StoreObject>();
     let etag: string | undefined;
     let after = startAfter === undefined ? undefined : this.#full(startAfter);
-    const headers = waitHeaders(wait, maxKeys);
+    let inline = wait?.inline === true && !this.#inlineRefused;
+    let headers = waitHeaders(wait, maxKeys, inline);
     while (keys.length < maxKeys) {
+      let count: string | undefined;
+      let document: Uint8Array | undefined;
       const command = new this.#sdk.ListObjectsV2Command({
         Bucket: this.#bucket,
         Prefix: this.#full(prefix),
@@ -452,13 +508,35 @@ export class S3Store implements Store {
             Object.assign((args as unknown as Http).request.headers, headers);
             const result = await next(args);
             etag = (result as unknown as Answered).response.headers[LISTING_ETAG];
+            // A server without the extension answers the listing alone.
+            // § one yqchtxhbj.a@hmt9x
+            if (inline) count = (result as unknown as Answered).response.headers[INLINE_COUNT];
             return result;
           },
           { step: "build", name: "substantialWait" },
         );
       }
+      if (inline) {
+        // Below the deserializer's priority, so inside it: the document is read whole before the
+        // SDK parses it, since its output drops the bodies.
+        command.middlewareStack.add(
+          (next) => async (args) => {
+            const result = await next(args);
+            const { response } = result as unknown as Answered;
+            if (response.statusCode === 200 && response.headers[INLINE_COUNT] !== undefined) {
+              document = await whole(response.body);
+              response.body = document;
+            }
+            return result;
+          },
+          { step: "deserialize", priority: "low", name: "substantialInline" },
+        );
+      }
       const what = `list ${prefix}`;
-      let page: { Contents?: { Key?: string }[]; IsTruncated?: boolean | undefined };
+      let page: {
+        Contents?: { Key?: string; ETag?: string }[];
+        IsTruncated?: boolean | undefined;
+      };
       try {
         page = await this.#send(
           what,
@@ -467,13 +545,42 @@ export class S3Store implements Store {
           options.signal,
         );
       } catch (e) {
-        throw statusFault(refusal(what, e));
+        const r = refusal(what, e);
+        // § yqchtxhbj.b@za3dt
+        if (!(inline && r.status === 501)) throw statusFault(r);
+        this.#inlineRefused = true;
+        inline = false;
+        // The retry layer counted the refused request.
+        sent();
+        headers = waitHeaders(wait, maxKeys, inline);
+        // § end yqchtxhbj.b
+        continue;
       }
-      for (const { Key: full = "" } of page.Contents ?? []) {
+      const contents = page.Contents ?? [];
+      const carried =
+        count === undefined ? [] : bodies(new TextDecoder().decode(document), contents.length);
+      for (const [i, { Key: full = "", ETag: listed }] of contents.entries()) {
         if (!full.startsWith(this.#prefix)) {
           throw new Refused(`listed ${JSON.stringify(full)} outside the namespace`);
         }
-        keys.push(full.slice(this.#prefix.length));
+        const key = full.slice(this.#prefix.length);
+        keys.push(key);
+        // § yqchtxhbj@s43g5
+        const body = carried[i];
+        if (body === undefined) continue;
+        if (listed === undefined) {
+          throw new Refused(`listed ${JSON.stringify(key)} with a body and no ETag`);
+        }
+        if (!BASE64.test(body)) {
+          throw new Refused(`the body listed of ${JSON.stringify(key)} is not base64`);
+        }
+        inlined.set(key, { data: new Uint8Array(Buffer.from(body, "base64")), etag: listed });
+      }
+      if (count !== undefined && count !== String(inlined.size)) {
+        // § yqchtxhbj.a@vtzkz
+        throw new Refused(
+          `a listing answered ${INLINE_COUNT} ${count} with ${inlined.size} bodies`,
+        );
       }
       if (wait !== undefined || !(page.IsTruncated && keys.length > 0) || keys.length >= maxKeys) {
         break;
@@ -483,12 +590,14 @@ export class S3Store implements Store {
       after = this.#full(keys[keys.length - 1] as string);
     }
     if (wait !== undefined && !etag) {
-      // § gvqb04830.d@e2pq4
+      // § gvqb04830.d@vca06
       throw new Refused(`a waiting listing of ${prefix} answered without ${LISTING_ETAG}`);
     }
-    return etag === undefined
-      ? { keys: keys.slice(0, maxKeys) }
-      : { keys: keys.slice(0, maxKeys), etag };
+    return {
+      keys: keys.slice(0, maxKeys),
+      ...(etag === undefined ? {} : { etag }),
+      ...(inlined.size === 0 ? {} : { inline: inlined }),
+    };
   }
 
   async #remove(key: string): Promise<void> {
@@ -569,20 +678,31 @@ export class S3Store implements Store {
   }
 }
 
+/** What a listing of a key alone answered: its etag, and the key's value when the answer
+ * carried it. */
+export interface Changed {
+  readonly etag: string;
+  readonly value: StoreObject | undefined;
+}
+
 /** The etag of a listing of `key` alone, waited on until it differs from `etag` or for
- * `MAX_WAIT_SECONDS`, and answered at once without one. A rewrite of the key changes the etag, so
- * a wait on a chain's head sees each commit as it lands, in one request per `MAX_WAIT_SECONDS`
- * meanwhile. `signal` aborts the listing in flight. */
+ * `MAX_WAIT_SECONDS`, and answered at once without one, with the key's value when the store
+ * inlined it. A rewrite of the key changes the etag, so a wait on a chain's head sees each commit
+ * as it lands, in one request per `MAX_WAIT_SECONDS` meanwhile. `signal` aborts the listing in
+ * flight. */
 export async function listingChanged(
   store: Store,
   key: string,
   etag: string | undefined,
   signal: AbortSignal,
-): Promise<string> {
-  const wait: ListWait = etag === undefined ? { seconds: 0 } : { seconds: MAX_WAIT_SECONDS, etag };
+): Promise<Changed> {
+  const wait: ListWait =
+    etag === undefined
+      ? { seconds: 0, inline: true }
+      : { seconds: MAX_WAIT_SECONDS, etag, inline: true };
   const page = await store.list(key, { maxKeys: 1, wait, signal });
   if (page.etag === undefined) {
     throw new StoreFailure(`a waiting listing answered without ${LISTING_ETAG}`);
   }
-  return page.etag;
+  return { etag: page.etag, value: page.inline?.get(key) };
 }

@@ -15,7 +15,7 @@ import {
 } from "./errors.ts";
 import { checkKey, checkSentName } from "./names.ts";
 import { Metering, type Observed } from "./observe.ts";
-import { outcomeOf, planOutcomes, runPlan, ulid } from "./plan.ts";
+import { outcomeOf, planOutcomes, type Read, runPlan, ulid } from "./plan.ts";
 import { encodeJson, failureFrom, jsonValue, type layout, plan, time } from "./proto.ts";
 import { type Namespace, Run, sentOutcome } from "./run.ts";
 import { type Config, type Cron, checkConfig, config, MESSAGE, messageId } from "./schedule.ts";
@@ -148,7 +148,7 @@ const REAL_HOST: Host = {
 /** An id of this opener's own, so that two processes opening one namespace at once never share a
  * probe key. */
 function probe(): string {
-  // § mgfgmd25p.e@70yfx
+  // § mgfgmd25p.e@xxnd4
   return ulid(Date.now());
 }
 
@@ -176,7 +176,7 @@ export async function opening(store: Store, input: plan.PlanInput): Promise<Core
   const opened = outcome.opened;
   if (opened.case === "layoutError") throw new LayoutError(opened.value);
   if (opened.case === "configError") throw new ConfigError(opened.value);
-  // § one zemxe46k3.b@9ssv3
+  // § one zemxe46k3.b@srvzz
   if (opened.case === "failed") throw new StoreError(opened.value.message);
   if (opened.case !== "open") throw new LayoutError("empty open outcome");
   return module;
@@ -321,17 +321,17 @@ export class Substantial {
     options: StartOptions,
     upgrade: boolean,
   ): Promise<{ run: Run<O>; versioned?: plan.Started_Versioned }> {
-    // § bxb0ygj7m@528ra
+    // § bxb0ygj7m@a8syn
     if (!(workflow instanceof Workflow)) {
       throw new InvalidArgument(`start takes a workflow, not ${workflow}`);
     }
-    // § one h8wg39cct.a@4zwa6
+    // § one h8wg39cct.a@q6bw5
     const json = inputObject(input);
     onlyOptions(options, ["id", "budget", "message"], "start");
     checkKey("workflow name", workflow.name);
     const budget = effectiveBudget(options.budget, workflow.budget);
     const at = time(this.#host.now());
-    // § one cq034wpjp@33heg
+    // § one cq034wpjp@bfbs4
     const chain =
       options.id === undefined ? this.#host.ulid(Number(at.ms)) : checkKey("run id", options.id);
     const message = options.message === undefined ? undefined : this.#message(options.message, at);
@@ -408,7 +408,7 @@ export class Substantial {
     checkConfig(revision, cron, backfill);
     const wanted = config(revision, cron, backfill);
     const published = await this.run(workflow, id).read<Record<string, unknown>>("schedule");
-    // § ey8zhz0kq.b@yvntz
+    // § ey8zhz0kq.b@6gyrp
     if (published !== undefined) {
       const applied = {
         revision: published.revision ?? null,
@@ -433,9 +433,9 @@ export class Substantial {
       }
     }
     // § end ey8zhz0kq.b
-    // § ey8zhz0kq.a@5358n
+    // § ey8zhz0kq.a@xfwcs
     const { run, versioned } = await this.#start(workflow, undefined, { id }, true);
-    // § sfzkmddwj@yc956
+    // § sfzkmddwj@0c8b5
     if (versioned !== undefined) {
       console.info(
         `substantial: schedule ${id} runs version ${versioned.version ?? "none"}: it moves to ` +
@@ -452,7 +452,7 @@ export class Substantial {
   run<I, O>(workflow: Workflow<I, O>, id: string): Run<O> {
     const namespace = {
       store: this.#store,
-      plan: (input: plan.PlanInput) => this.#plan(input),
+      plan: (input: plan.PlanInput, read?: Read) => this.#plan(input, read),
       wake: (workflow: string) => this.#wake(workflow),
       died: () => this.#death.promise,
       now: () => time(this.#host.now()),
@@ -461,14 +461,14 @@ export class Substantial {
     return this.#host.handle<O>(namespace, workflow, id);
   }
 
-  #plan(input: plan.PlanInput): ReturnType<typeof runPlan> {
-    return runPlan(this.#core, this.#store, input);
+  #plan(input: plan.PlanInput, read?: Read): ReturnType<typeof runPlan> {
+    return runPlan(this.#core, this.#store, input, read);
   }
 
   /** Wakes the workers of this process serving `workflow`, which then list its due entries at
    * once instead of after `maxIdle`. */
   #wake(workflow: string): void {
-    // § c46hgkfse@4qm43
+    // § c46hgkfse@ecq4p
     for (const worker of this.#workers) wakeOn(worker, workflow);
   }
 }

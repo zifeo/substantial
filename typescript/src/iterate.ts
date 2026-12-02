@@ -71,9 +71,9 @@ export class Iteration<S extends object> implements AsyncIterableIterator<S> {
       return { value: this.#state, done: false };
     }
     if (shouldContinueAsNew(shared, this.#upgrade)) {
-      // § hy3f1z5jj.c@3rngk
+      // § hy3f1z5jj.c@8mgc6
       const state = encodeState(this.#state, (m) => new NotCompressible(m));
-      // § one hy3f1z5jj.b@jaa20
+      // § one hy3f1z5jj.b@pbc7v
       throw new ContinuedAsNew(undefined, undefined, chainInput(shared), state, this.#upgrade);
     }
     return { value: this.#state, done: false };

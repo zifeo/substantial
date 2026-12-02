@@ -4,15 +4,11 @@ Substantial has no broker and no server: workers and clients coordinate through 
 
 ## The model
 
-**§ <a id="w89qkqkaj">w89qkqkaj</a> ~~The store is the only thing clients and workers share, and every part of Substantial uses four operations on it: an exclusive create, a get, a list and a delete.~~**
-
 The head layout keeps each chain in one object rewritten at every commit, so the store gains a compare-and-set, and an ended run is removed by the store itself once its retention passed, so every write carries an expiry. Six operations are still few enough for any store with a conditional write: `s3://` and `h3://`, Redis, a directory, memory.
 
 **§ <a id="karttrcdb">karttrcdb</a> The store is the only thing clients and workers share, and every part of Substantial uses six operations on it: an exclusive create, a compare-and-set naming an ETag, a get answering the ETag, a list, a delete, and an expiry in whole days that every write carries.**
 
 An adapter may keep bookkeeping of its own beside the namespace's objects, as the Redis adapter's fence counter and key index ([htbc4k715](adapters.md#htbc4k715)); what the core reads and writes is objects.
-
-**§ <a id="kwvhb7ehw">kwvhb7ehw</a> ~~No object of a namespace is ever overwritten: the only write the store offers is an exclusive create, so every object is created once and read as it was created.~~**
 
 An object is replaced only when its writer read it last: two workers that read one head and each write their commit must not both win, or a run has two histories.
 

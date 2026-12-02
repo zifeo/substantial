@@ -37,7 +37,7 @@ impl Script {
 
 // `redis` is a symlink to the repository's single copy: cargo package follows it, so the
 // published crate carries the scripts themselves.
-// § htbc4k715.f@y6501
+// § htbc4k715.f@ccdst
 pub(super) static CREATE: LazyLock<Script> = LazyLock::new(|| {
     Script::shipped(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -335,7 +335,7 @@ impl Connector {
                 // A primary demoted between INFO and WAITAOF refuses WAITAOF as a replica: a
                 // failover in progress, not a Redis too old, so the node is checked again first.
                 self.check(&at, &InfoDict::new(&node_info(&mut conn).await?))?;
-                // § htbc4k715.b@rwmg8
+                // § htbc4k715.b@59mck
                 return Err(Failure::Config(format!(
                     "{at} has no WAITAOF, which needs Redis 7.2: {e}"
                 )));
@@ -372,7 +372,7 @@ impl Connector {
 
     /// The checks at open (I-26): a server that loses or evicts keys is not a store.
     fn check(&self, at: &str, info: &InfoDict) -> Result<(), Failure> {
-        // § htbc4k715.b@e643g
+        // § htbc4k715.b@x19cb
         let topology = self.location.topology;
         if info.get::<i64>("aof_enabled") != Some(1) {
             return Err(Failure::Config(format!(

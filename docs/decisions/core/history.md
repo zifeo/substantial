@@ -4,23 +4,13 @@ A namespace can be shared by workers and clients in all three languages, as ever
 
 ## Replay
 
-**§ <a id="twravbm6m">twravbm6m</a> ~~Every call of the code the history already answers returns its recorded outcome, in the order the code makes it, and a call the history does not answer fails the run with `NonDeterminism`.~~**
-
-- (a) ~~A step is identified by its name and its occurrence, the count of earlier calls of that name in the run, and the core gives the host that occurrence with the call.~~
-
-- (b) ~~`now`, `random` and `uuid` are calls the core records: `random` and `uuid` draw from a ChaCha20 generator seeded for each replay from the worker's seed, its run and its segment, live only, and a uuid is a version 4 UUID.~~
-
-- (c) ~~Every answer says whether the replay is live, having walked the whole recorded history.~~
-
-- (d) ~~The order in which the outcomes of parallel branches reach the code is recorded, so every replay gives them in the same order.~~
-
 A divergence is a change of the code that its runs' histories do not match: failing those runs would end them for good, when rolling the change back or giving it a new version lets them finish, so a divergence blocks the run until then.
 
 **§ <a id="rbwstdetg">rbwstdetg</a> Every call of the code the history already answers returns its recorded outcome, in the order the code makes it, and a call the history does not answer blocks the run with `NonDeterminism`: nothing is recorded, and the run is tried again after a backoff.**
 
 - (a) A step is identified by its name and its occurrence, the count of earlier calls of that name in the run, and the core gives the host that occurrence with the call.
 
-- (b) `now`, `random` and `uuid` are calls the core records: `random` and `uuid` draw from a ChaCha20 generator seeded for each replay from the worker's seed, its run and its segment, live only, and a uuid is a version 4 UUID.
+- (b) **Retired.**
 
 - (c) Every answer says whether the replay is live, having walked the whole recorded history.
 
@@ -29,6 +19,8 @@ A divergence is a change of the code that its runs' histories do not match: fail
 Code that catches every error, as an `except Exception` around a whole workflow does, would otherwise turn a divergence into a failure it raises on purpose, ending the run for good when a rollback would have let it finish.
 
 - (e) A divergence blocks the run whatever the code does with it, caught or not: once the code is told, every later call of that replay fails the same way, its end and a `Fail` included, so nothing is recorded.
+
+- (f) `now`, `random` and `uuid` are calls the core records: `random` and `uuid` draw from a generator seeded for each replay from the worker's seed, its run and its segment, live only, and a uuid is a version 4 UUID.
 
 ## The stored format
 

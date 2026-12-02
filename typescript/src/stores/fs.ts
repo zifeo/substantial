@@ -94,7 +94,7 @@ async function isDir(path: string): Promise<boolean> {
 /** Creates the missing directories between `root` and `directory`, each fsynced in its parent;
  * false when a sweep removed one of them meanwhile, for the caller to try again. */
 async function ensureDirs(root: string, directory: string): Promise<boolean> {
-  // § c7pz5rk26.b@76drq
+  // § c7pz5rk26.b@my621
   const missing: string[] = [];
   for (let at = directory; at !== root && !(await isDir(at)); at = dirname(at)) {
     missing.push(at);
@@ -170,7 +170,7 @@ interface Version {
 
 /** A version, `undefined` when it is missing. */
 async function readVersion(path: string): Promise<Version | undefined> {
-  // § qf98sbvzj@ctyep
+  // § qf98sbvzj@n56mc
   let file: Uint8Array;
   try {
     file = new Uint8Array(await readFile(path));
@@ -212,7 +212,7 @@ interface Latest {
  * start, and the next ones are found by name. A version gone when read was superseded, and is
  * listed again. */
 async function latest(directory: string): Promise<Latest | undefined> {
-  // § j4b9rkhg8.c@1dstr
+  // § j4b9rkhg8.c@hb352
   for (;;) {
     const started = performance.now();
     const listed = await versions(directory);
@@ -264,7 +264,7 @@ type Linked = "linked" | "taken" | "no directory";
 /** Writes version `n` of the key directory by linking `tmp` to it, which fails if the version
  * exists. */
 async function linkVersion(tmp: string, directory: string, n: number): Promise<Linked> {
-  // § j4b9rkhg8@x8k9g
+  // § j4b9rkhg8@n0hz8
   const path = join(directory, version(n));
   try {
     await link(tmp, path);
@@ -298,7 +298,7 @@ async function linkedAt(path: string): Promise<number | undefined> {
 /** Removes the versions below the latest whose successor is `SUPERSEDED_KEPT_MS` old at `now`,
  * the store's clock, the lowest first, so a version is gone only once every version below it is. */
 async function clean(directory: string, now: number): Promise<void> {
-  // § j4b9rkhg8.b@prs85
+  // § j4b9rkhg8.b@rgs29
   const listed = await versions(directory);
   for (let i = 0; i + 1 < listed.length; i += 1) {
     const [low, high] = [listed[i] as number, listed[i + 1] as number];
@@ -341,7 +341,7 @@ async function createKey(
   at: number,
   now: number,
 ): Promise<Create> {
-  // § c7pz5rk26@xwfrc
+  // § c7pz5rk26@cjvxn
   checkKey(key);
   const directory = join(root, ...key.split("/"));
   // § one j4b9rkhg8.d@3p6hf
@@ -366,7 +366,7 @@ async function casKey(
   at: number,
   now: number,
 ): Promise<Cas> {
-  // § j4b9rkhg8@9ekyz
+  // § j4b9rkhg8@16sda
   checkKey(key);
   const directory = join(root, ...key.split("/"));
   const parsed = parseEtag(etag);
@@ -393,7 +393,7 @@ async function casKey(
 }
 
 async function getKey(root: string, key: string, now: number): Promise<StoreObject | undefined> {
-  // § dfd6vt90h.a@srwhx
+  // § dfd6vt90h.a@bgn8j
   checkKey(key);
   const found = await latest(join(root, ...key.split("/")));
   if (found === undefined || gone(found.version.at, now)) return undefined;
@@ -409,7 +409,7 @@ async function bury(
   now: number,
   onlyExpired: boolean,
 ): Promise<boolean> {
-  // § j4b9rkhg8.a@9fc2f
+  // § j4b9rkhg8.a@96d1g
   let tmp: string | undefined;
   try {
     for (;;) {
@@ -433,7 +433,7 @@ async function bury(
 }
 
 async function deleteKey(root: string, key: string, now: number): Promise<void> {
-  // § dfd6vt90h.d@2fmja
+  // § dfd6vt90h.d@cbm3e
   checkKey(key);
   await bury(root, join(root, ...key.split("/")), now, false);
 }
@@ -445,7 +445,7 @@ async function deleteKey(root: string, key: string, now: number): Promise<void> 
  * directory goes only by `rmdir`, which fails while it holds anything, so it never takes a
  * version linked into it; a link that finds its directory gone makes it again. */
 async function reclaim(root: string, directory: string, now: number): Promise<void> {
-  // § w8a4smsae@ynfyx
+  // § w8a4smsae@0k8tg
   const listed = await versions(directory);
   if (listed.length === 1) {
     const path = join(directory, version(listed[0] as number));
@@ -460,7 +460,7 @@ async function reclaim(root: string, directory: string, now: number): Promise<vo
     if (!(buried && linked !== undefined && linked <= now - SUPERSEDED_KEPT_MS)) return;
     await unlink(path).catch(() => {});
   }
-  // § one w8a4smsae.a@vhh6e
+  // § one w8a4smsae.a@8kpm7
   for (let at = directory; at !== root; at = dirname(at)) {
     try {
       await rmdir(at);
@@ -495,7 +495,7 @@ async function keyDirs(directory: string, top: boolean, out: string[]): Promise<
  * buried long enough with their empty parents; how many keys it buried. Every step is a link
  * that may fail or a removal that may find nothing, so sweeps of several processes may overlap. */
 async function sweep(root: string, now: number): Promise<number> {
-  // § qf98sbvzj.a@4g7q3
+  // § qf98sbvzj.a@w1ksf
   const directories: string[] = [];
   await keyDirs(root, true, directories);
   let buried = 0;
@@ -606,7 +606,7 @@ export class FsStore implements Store {
 
   /** Starts a sweep at open and then daily, in the background. */
   #sweepWhenDue(): void {
-    // § qf98sbvzj.a@b0ng0
+    // § qf98sbvzj.a@ffaye
     const now = this.#clock();
     if (this.#swept !== undefined && now - this.#swept < DAY_MS) return;
     this.#swept = now;

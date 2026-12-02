@@ -15,14 +15,14 @@ test(
   "a start with a message sends it once the run is created or found",
   withEnv(async (env) => {
     await using _worker = env.worker([collecting], { preset: "script" });
-    // § fqv5ts8vg@xv1ft
+    // § fqv5ts8vg@vxnh3
     const first: s.Message = { name: "add", value: "a", id: "m-a" };
     const run = await env.start(collecting, { n: 2 }, { id: "cart", message: first });
     await env.start(collecting, { n: 2 }, { id: "cart", message: first });
     await env.start(collecting, { n: 2 }, { id: "cart", message: { name: "add", value: "b" } });
     assert.deepEqual(await run.result(), ["a", "b"], "the same id delivered once");
     // § end fqv5ts8vg
-    // § fqv5ts8vg.a@8b0h4
+    // § fqv5ts8vg.a@4qyfq
     const late = env.start(
       collecting,
       { n: 2 },
@@ -36,7 +36,7 @@ test(
 test(
   "a start refuses a message outside the rules",
   withEnv(async (env) => {
-    // § fqv5ts8vg.a@nzfw7
+    // § fqv5ts8vg.a@sspr8
     for (const message of [{ name: "substantial.x" }, { name: "add", id: "Upper" }, "add"]) {
       await assert.rejects(
         env.start(collecting, { n: 1 }, { message: message as s.Message }),

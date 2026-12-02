@@ -41,7 +41,7 @@ def millis(d: timedelta) -> int:
     if d < timedelta(0):
         raise InvalidArgument(f"a duration is not negative: {d}")
     ms = d // timedelta(milliseconds=1)
-    # § b60bm4szk@qtaft
+    # § b60bm4szk@acrq8
     if ms > _LONGEST_MS:
         raise InvalidArgument(f"a duration of {ms} ms is longer than the longest, {_LONGEST_MS} ms")
     return ms

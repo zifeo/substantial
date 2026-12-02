@@ -31,12 +31,12 @@ test("a run past a limit of its history ends failed", async () => {
       () => undefined,
       (e: unknown) => e,
     );
-    // § vkpvtd54g@1vk7z
+    // § vkpvtd54g@et4d1
     assert.ok(ended instanceof s.RunFailed, String(ended));
     const error = ended.error;
     assert.equal(error.type, "HistoryTooLarge", JSON.stringify(error));
     // § end vkpvtd54g
-    // § vkpvtd54g.b@48fmp
+    // § vkpvtd54g.b@t45vz
     const details = error.details;
     assert.deepEqual(details, { limit: "history_events", used: "11", max: "10" });
     assert.equal(error.retryable, false);

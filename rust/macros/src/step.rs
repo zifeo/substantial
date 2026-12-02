@@ -118,7 +118,7 @@ pub fn expand(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
     // The undo gets the arguments too: its closure keeps copies of its own.
     let (undo_args, undo) = match o.undo {
         Some(undo) => {
-            // § a5c1mfs8d@9wwy8
+            // § a5c1mfs8d@3arph
             let copies: Vec<Ident> = (0..types.len())
                 .map(|i| format_ident!("__undo{i}"))
                 .collect();

@@ -96,7 +96,7 @@ impl MemoryStore {
     }
 
     fn entry(&self, bytes: Bytes, expiry: Option<u32>) -> Entry {
-        // § r4rsq6spn.a@vpmv6
+        // § r4rsq6spn.a@sf40v
         let expires = expiry.map(|d| (self.clock)() + (u64::from(d) * DAY_MS) as i64);
         Entry { bytes, expires }
     }
@@ -129,7 +129,7 @@ impl Store for MemoryStore {
             check_days(expiry).map_err(StoreFailure::new)?;
             let entry = self.entry(bytes, expiry);
             let now = (self.clock)();
-            // § dfd6vt90h@zhden
+            // § dfd6vt90h@s3whs
             let mut objects = self.objects();
             if live(&objects, key, now).is_some() {
                 return Ok(Create::Exists);
@@ -151,7 +151,7 @@ impl Store for MemoryStore {
             check_days(expiry).map_err(StoreFailure::new)?;
             let entry = self.entry(bytes, expiry);
             let now = (self.clock)();
-            // § kkad6aqxp@v0je5
+            // § kkad6aqxp@a65yp
             let mut objects = self.objects();
             match live(&objects, key, now) {
                 Some(current) if digest_etag(&current.bytes) == etag => {
@@ -159,7 +159,7 @@ impl Store for MemoryStore {
                     objects.insert(key.to_owned(), entry);
                     Ok(Cas::Written { etag })
                 }
-                // § one kkad6aqxp.a@3pb7j
+                // § one kkad6aqxp.a@ze7r7
                 _ => Ok(Cas::Mismatch),
             }
         })
@@ -195,7 +195,10 @@ impl Store for MemoryStore {
                 .map(|(k, _)| k)
                 .take_while(|k| k.starts_with(prefix));
             let keys = super::in_range(under, prefix, start_after, max_keys);
-            Ok(Listing { keys, etag: None })
+            Ok(Listing {
+                keys,
+                ..Listing::default()
+            })
         })
     }
 

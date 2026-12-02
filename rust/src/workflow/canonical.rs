@@ -21,7 +21,7 @@ pub(crate) fn to_json<T: ?Sized + Serialize>(value: &T) -> serde_json::Result<Ve
 /// As [`to_json`], for a value given to a call: a message, a published value. A refused one
 /// raises `InvalidArgument`, as in every host.
 pub(crate) fn argument_json<T: ?Sized + Serialize>(value: &T, what: &str) -> Result<Vec<u8>> {
-    // § one z6zyx22ss.c@qksg6
+    // § one z6zyx22ss.c@x1bg0
     to_json(value).map_err(|e| Error::InvalidArgument(format!("{what} is not JSON: {e}")))
 }
 
@@ -34,7 +34,7 @@ pub(crate) fn input_object(input: impl Serialize) -> Result<Vec<u8>> {
     let bytes = serde_jcs::to_vec(&input).map_err(|e| not_json(&e))?;
     // § end aaev3rs1q
     match bytes.as_slice() {
-        // § e1dc4dar4.a@fkdvv
+        // § e1dc4dar4.a@jescm
         b"null" => Ok(b"{}".to_vec()),
         [b'{', ..] => Ok(bytes),
         other => Err(Error::InvalidArgument(format!(
@@ -66,7 +66,7 @@ type Checked = std::result::Result<(), Refused>;
 const SAFE: u128 = (1 << 53) - 1;
 
 fn integer(magnitude: u128, shown: impl fmt::Display) -> Checked {
-    // § one aaev3rs1q.a@qj264, z6zyx22ss.e@qf6e9
+    // § one aaev3rs1q.a@drxmz, z6zyx22ss.e@bpk83
     if magnitude > SAFE {
         return Err(Refused(format!(
             "{shown} is past 2^53 - 1, the largest integer a JSON number holds exactly"

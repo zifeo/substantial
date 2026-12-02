@@ -189,7 +189,7 @@ test("create and open run the probe", async () => {
   await created.close();
   await opened.close();
   const store = await openStore(url, "env");
-  // § mgfgmd25p.e@c16r5
+  // § mgfgmd25p.e@t5dw0
   assert.deepEqual(
     (await store.list("probe/", { maxKeys: 10 })).keys,
     [],

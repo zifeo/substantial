@@ -40,7 +40,7 @@ test(
     await using _worker = env.worker([calling], { preset: "script" });
     const run = await env.start(calling);
     await env.advance(s.seconds(10));
-    // § s0a5x1qed@naqxp
+    // § s0a5x1qed@xg65r
     assert.match(await run.result(), /after 3 attempts/);
     const retries = (await run.history()).filter((e) => e.kind === "step_retry").map((e) => e.data);
     assert.equal(retries.length, 2, JSON.stringify(retries));
@@ -53,7 +53,7 @@ test(
 );
 
 test("a deadline is a positive duration", () => {
-  // § s0a5x1qed.a@d6mdg
+  // § s0a5x1qed.a@xjapf
   for (const deadline of [s.milliseconds(0), 5, "1s"]) {
     assert.throws(
       () => s.step("refused", () => null, { retry: retry(deadline) }),

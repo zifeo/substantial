@@ -82,7 +82,7 @@ async fn a_chain_ended_before_the_watch_answers_at_once() {
         .start(watcher(), json!({"chain": target.chain()}))
         .await
         .unwrap();
-    // § e93tpdr4p.a@rz68j
+    // § b671y1g4v.a@m8e8d
     assert_eq!(run.result().await.unwrap(), json!({"value": 1}));
     worker.shutdown().await.unwrap();
     done(env).await;
@@ -157,7 +157,7 @@ async fn a_chain_that_continued_is_awaited_to_its_last_run() {
     env.settle().await.unwrap();
     assert_eq!(run.status().await.unwrap(), RunStatus::Suspended);
     target.send("go", "second").await.unwrap();
-    // § gzga227zz.b@2nfq4
+    // § gzga227zz.b@wsjkv
     assert_eq!(run.result().await.unwrap(), json!({"value": "second"}));
     worker.shutdown().await.unwrap();
     done(env).await;
@@ -198,7 +198,7 @@ async fn a_missing_chain_raises_run_not_found() {
 /// Rust's `WaitTimeout` carries no message, as for its other timeouts.
 fn patient() -> Workflow<Value> {
     Workflow::new("patient", |c: Context, input: Watched| async move {
-        // § gzga227zz.a@p812n
+        // § gzga227zz.a@t9h3x
         match c.result::<String>(&input.chain).timeout(minutes(5)).await {
             Err(e @ Error::WaitTimeout) => {
                 let at = c.now().await?.to_rfc3339();
@@ -248,8 +248,8 @@ async fn two_watchers_of_one_chain_both_get_its_end() {
     }
     env.settle().await.unwrap();
     target.send("go", "both").await.unwrap();
-    // § e93tpdr4p@pf53r
-    // § one gzga227zz.d@60h60
+    // § b671y1g4v@gsq24
+    // § one gzga227zz.d@xy72t
     for run in runs {
         assert_eq!(run.result().await.unwrap(), json!({"value": "both"}));
     }

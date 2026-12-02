@@ -22,7 +22,7 @@ export function makeFailure(
   return { type, message, retryable, details: details as Record<string, unknown> };
 }
 
-// § rabbgjpb2@z2tc8
+// § rabbgjpb2@wan8y
 /** The base of every error Substantial raises, control flow excepted. */
 export class SubstantialError extends Error {
   constructor(message: string) {
@@ -195,7 +195,7 @@ export function wrappedFailure(stepDetails: unknown): Failure | undefined {
 
 /** The cause of a run failed with `type`: a `StepFailed`'s wraps it in its details. */
 export function runFailedCause(type: string, details: unknown): Failure | undefined {
-  // § r3sd261h4.a@sx2cf
+  // § r3sd261h4.a@9pby5
   if (type !== "StepFailed") return undefined;
   const cause = wrappedFailure(details);
   if (cause === undefined) {
@@ -261,7 +261,7 @@ export function onlyOptions(
 
 /** The type name of a thrown value, as a failure records it. */
 export function typeName(e: unknown): string {
-  // § r3sd261h4.c@e31hh
+  // § r3sd261h4.c@9ehkw
   if (e instanceof Error) {
     return e.constructor.name || e.name;
   }
@@ -278,14 +278,14 @@ export function failureOf(e: unknown): Failure {
     return e.failure;
   }
   if (e instanceof RolledBack) return { type: "RolledBack", message: e.reason, retryable: false };
-  // § one r3sd261h4.c@4349e
+  // § one r3sd261h4.c@s7c4m
   return { type: typeName(e), message: messageOf(e), retryable: false };
 }
 
 /** Whether an error the code lets out ends its run failed: a recorded outcome of a verb, the same
  * at every replay. Any other error blocks the run. */
 export function endsRun(e: unknown): boolean {
-  // § dxgjekysz.d@mpdas
+  // § dxgjekysz.d@ssp3n
   return (
     e instanceof Fail ||
     e instanceof StepFailed ||

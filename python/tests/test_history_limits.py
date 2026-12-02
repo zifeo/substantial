@@ -33,13 +33,13 @@ async def test_a_run_past_a_limit_of_its_history_ends_failed(
     sub = await s.Substantial._create(store, observe=told.append)
     async with script(sub, [clocking], max_history_events=10, history_warn_percent=50):
         run = await sub.start(clocking, id="clock")
-        # § vkpvtd54g@xn639
+        # § vkpvtd54g@kacyh
         with pytest.raises(s.RunFailed) as failed:
             await run.result(timeout=LONG)
         error = failed.value.error
         assert error.type == "HistoryTooLarge", error
         # § end vkpvtd54g
-        # § vkpvtd54g.b@98nxs
+        # § vkpvtd54g.b@fets0
         assert error.details == {"limit": "history_events", "used": "11", "max": "10"}
         assert not error.retryable
         # § end vkpvtd54g.b

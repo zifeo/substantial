@@ -45,12 +45,12 @@ async fn a_run_past_a_limit_of_its_history_ends_failed() {
         .start()
         .unwrap();
     let run = env.start(&clocking, ()).id("clock").await.unwrap();
-    // § vkpvtd54g@f9tqz
+    // § vkpvtd54g@5qrpe
     let Err(Error::RunFailed { error, .. }) = run.result().await else {
         panic!("a run past a limit of its history ends failed");
     };
     assert_eq!(error.kind, "HistoryTooLarge", "{error:?}");
-    // § vkpvtd54g.b@kf0wb
+    // § vkpvtd54g.b@my70j
     assert!(!error.retryable);
     let details = json!({"limit": "history_events", "used": "11", "max": "10"});
     assert_eq!(error.details, Some(details));

@@ -11,7 +11,7 @@ export class Duration {
       );
     }
     this.ms = Math.round(ms);
-    // § b60bm4szk@tvmc6
+    // § b60bm4szk@4m43h
     if (!Number.isSafeInteger(this.ms)) {
       throw new InvalidArgument(`a duration of ${ms} ms is too long`);
     }

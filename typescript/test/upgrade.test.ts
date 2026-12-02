@@ -46,7 +46,7 @@ async function versionsOf(upgrade: boolean): Promise<number[]> {
 }
 
 test("a loop that upgrades continues into the highest version served", async () => {
-  // § zsyv7772c@e6nmf
+  // § zsyv7772c@g1975
   assert.deepEqual(await versionsOf(true), [2, 1, 2, 2]);
   // § end zsyv7772c
   assert.deepEqual(await versionsOf(false), [1, 1, 1, 1]);
@@ -75,7 +75,7 @@ test(
       await env.settle();
     }
     await using _worker = env.worker([ticking(1), ticking(2)], service);
-    // § sfzkmddwj@fszcz
+    // § sfzkmddwj@c22gq
     const moved = await env.schedule(ticking(2), "tick", hourly, { revision: 2 });
     assert.equal(moved.chain, run.chain);
     await env.advance(s.hours(1));

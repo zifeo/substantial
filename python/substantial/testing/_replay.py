@@ -51,7 +51,7 @@ async def replay(
     copied into an environment's namespace in memory, by get alone, and replayed there
     up to the end of its history, with no step run, and nothing is written to the source. `runs`
     are run ids: for a chain that continued, its run that is live (`RunInfo.run`)."""
-    # § awhhtbr5n@1ek42
+    # § awhhtbr5n@xdapb
     if isinstance(runs, str) or not runs:
         raise InvalidArgument("a replay names at least one run")
     store = open_store(source, credentials)
@@ -77,7 +77,7 @@ async def _replay_one(
     run: str,
     ms: int,
 ) -> Replayed:
-    # § awhhtbr5n.c@qvtxt
+    # § awhhtbr5n.c@pqr39
     head = await _head(source, run)
     if head is None:
         raise RunNotFound(run)
@@ -92,11 +92,12 @@ async def _replay_one(
     # A run its chain continued, retried or reset past, or one that ended.
     if head.run != run or ended(head):
         return Replayed(run, "ended", None)
-    # § awhhtbr5n.d@k6w79
+    # § awhhtbr5n.d@tr3wx
     # Without its lease, which would hold it for its worker, and its block, which would hold it
     # until its backoff.
     held = layout.Head()
     held.CopyFrom(head)
+    # § one bwqm3kjas@dkz2s
     held.ClearField("lease")
     held.ClearField("blocked")
     chain = start.chain
@@ -130,7 +131,7 @@ async def _replay_one(
 
 async def _same_layout(source: Store, target: Store) -> None:
     """Refuses a source of another layout than the environment's."""
-    # § awhhtbr5n.c@4dn01
+    # § awhhtbr5n.c@j3hb9
     theirs = await _value(source, _MARKER)
     ours = await _value(target, _MARKER)
     if theirs is None:

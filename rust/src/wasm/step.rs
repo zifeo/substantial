@@ -70,7 +70,7 @@ pub(super) fn linker(engine: &Engine) -> wasmtime::Result<Linker<StepState>> {
     let mut context = linker.instance(CONTEXT)?;
     // A call of the context cannot exist in a step: its resource is never made there.
     context.resource("call", ResourceType::host::<()>(), |_, _| Ok(()))?;
-    // § mry4d64zv.a@98765
+    // § mry4d64zv.a@z58q0
     for verb in VERBS {
         context.func_new(verb, move |_, _, _, _| {
             wasmtime::bail!("a step called {verb}, a verb of the workflow code")
@@ -91,7 +91,7 @@ impl Module {
     }
 
     async fn attempt(&self, name: String, args: String) -> Result<Vec<u8>, Failure> {
-        // § ztt9a58wy.b@aww6a
+        // § ztt9a58wy.b@jgftn
         // The store and its instance are this future's: an abandoned attempt drops them.
         let state = StepState {
             table: ResourceTable::new(),
@@ -109,7 +109,7 @@ impl Module {
         // § s3vk5gvsj@x1ckk
         let instance = self.0.steps.instantiate_async(&mut store).await;
         // § end s3vk5gvsj
-        // § jy9pjegjy.b@qexh7
+        // § jy9pjegjy.b@gcz4v
         let trap = |store: &mut Store<StepState>, e: wasmtime::Error| {
             trapped(store.data_mut().panic.take(), &e)
         };
@@ -123,7 +123,7 @@ impl Module {
             .map_err(|e| trap(&mut store, e))?;
         // § ztt9a58wy@cvtx9
         match step.call_async(&mut store, (name, args)).await {
-            // § ztt9a58wy.c@8f9wc
+            // § ztt9a58wy.c@xskrz
             Ok((Ok(value),)) => module_value(&value)
                 .and_then(|value| crate::workflow::to_json(&value))
                 .map_err(|e| Failure {
@@ -145,7 +145,7 @@ impl Module {
                 details: None,
             }),
             // § end ztt9a58wy.c
-            // § one jy9pjegjy.c@ec8yd
+            // § one jy9pjegjy.c@pcyvn
             Err(e) => Err(trap(&mut store, e)),
         }
         // § end ztt9a58wy

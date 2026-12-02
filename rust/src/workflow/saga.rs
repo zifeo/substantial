@@ -31,14 +31,14 @@ impl Context {
         // Declared steps find their context there, so that they join the saga too.
         let result = with_context(scoped.clone(), f(scoped)).await;
         // Continuing as new is no failure: nothing is undone.
-        // § one ctp0q370t.a@f50bk, ctp0q370t.b@s43d9
+        // § one ctp0q370t.a@gs4fh, ctp0q370t.b@n4mw1
         let failed = matches!(&result, Err(e) if !matches!(e, Error::ContinuedAsNew(_)));
         let ended = self.shared.call(Call::SagaEnd(b::call::SagaEnd {
             saga,
             failed,
             parent: self.saga,
         }))?;
-        // § ctp0q370t@c4akr
+        // § ctp0q370t@986gj
         match (failed, ended) {
             (true, ended) => self.run_undos(undos(ended)?).await?,
             (false, Called::Done(_)) => {}
@@ -51,13 +51,13 @@ impl Context {
     /// Runs the undos of every step so far, most recent first; return the error it gives to end
     /// the run failed with `RolledBack`: `return Err(c.rollback(..).await)`.
     pub async fn rollback(&self, reason: &str) -> Error {
-        // § zjw5cess8@0nckf
+        // § zjw5cess8@tnrds
         let undone = async {
             let undos = undos(self.shared.call(Call::Rollback(b::Empty {}))?)?;
             self.run_undos(undos).await
         };
         match undone.await {
-            // § one dxgjekysz.c@nksq6
+            // § one dxgjekysz.c@q1xtw
             Ok(()) => Error::RolledBack(reason.to_owned()),
             Err(e) => e,
         }
@@ -68,7 +68,7 @@ impl Context {
             let (undo, retry, timeout, heartbeat) = self.shared.undo(u.call).ok_or_else(|| {
                 Error::Protocol(format!("undo of call {} without an undo", u.call))
             })?;
-            // § a5c1mfs8d.a@mwhw0
+            // § a5c1mfs8d.a@69pan
             let options = b::StepOptions {
                 retry,
                 timeout_ms: Some(timeout),
@@ -88,7 +88,7 @@ impl Context {
             match CallFuture::new(self.shared.clone(), call, Some(spec)).await {
                 Ok(_) => {}
                 Err(Error::StepFailed { error, .. }) => {
-                    // § j5gf2r47g@wfazw
+                    // § j5gf2r47g@nea11
                     return Err(Error::UndoFailed {
                         step: u.name,
                         error,

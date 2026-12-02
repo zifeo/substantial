@@ -24,7 +24,7 @@ pub fn key(lit: &LitStr) -> syn::Result<()> {
 /// Step and message names: `[A-Za-z0-9._-]{1,128}`, `substantial.` being reserved.
 pub fn call(lit: &LitStr, what: &str) -> syn::Result<()> {
     let name = lit.value();
-    // § px8dv58y7.c@5zh4k
+    // § px8dv58y7.c@p9mgd
     if name.starts_with("substantial.") {
         return Err(syn::Error::new(
             lit.span(),
@@ -45,7 +45,7 @@ pub fn call(lit: &LitStr, what: &str) -> syn::Result<()> {
 /// `schedule.next` is the step `c.schedule()` records its fires in.
 pub fn not_reserved(lit: &LitStr) -> syn::Result<()> {
     const RESERVED: &str = "schedule.next";
-    // § vnykycs34.b@9wf75
+    // § vnykycs34.b@wgdms
     if lit.value() != RESERVED {
         return Ok(());
     }

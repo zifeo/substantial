@@ -58,10 +58,10 @@ async def test_a_completing_parent_cancels_its_running_child(env: s.testing.Env)
         run = await env.start(leaving, {"fail": False}, id="p")
         assert await run.result() == "kid"
         await env.settle()
-        # § fca4h4ker@1da5b
+        # § fca4h4ker@1j6nv
         assert await env.run(waiter, "kid").status() == "cancelled"
         # § end fca4h4ker
-        # § fca4h4ker.b@hw0jv
+        # § fca4h4ker.b@y3hhv
         assert await cancelled_with(env) == "the parent run p completed"
         # § end fca4h4ker.b
 
@@ -72,9 +72,8 @@ async def test_a_failing_parent_cancels_its_running_child(env: s.testing.Env) ->
         with pytest.raises(s.RunFailed):
             await run.result()
         await env.settle()
-        # § fca4h4ker.a@ch9e3
+        # § one fca4h4ker.b@92ejy
         assert await cancelled_with(env) == "the parent run p failed"
-        # § end fca4h4ker.a
 
 
 async def test_an_abandoned_child_goes_on_and_ends_on_its_own(env: s.testing.Env) -> None:
@@ -83,7 +82,7 @@ async def test_an_abandoned_child_goes_on_and_ends_on_its_own(env: s.testing.Env
         assert await run.result() == "kid"
         await env.settle()
         child = env.run(waiter, "kid")
-        # § fca4h4ker@cf2f8
+        # § fca4h4ker@t75et
         assert await child.status() == "suspended", "its parent's end did not cancel it"
         # § end fca4h4ker
         await child.send("go", "now")
@@ -118,15 +117,11 @@ async def test_a_replay_claims_its_run_only_before_a_step(
     async with env.worker([stepping], preset="service"):
         run = await env.start(stepping, id="r")
         await env.settle()
-        # § j1nq6rqpf@fspmb
         assert leased and not any(leased), "a replay that runs no step"
         await run.send("go", None)
         assert await run.result() == 1
         assert any(leased), "the lease taken before the step"
-        # § end j1nq6rqpf
-        # § j1nq6rqpf.c@ar0wv
         assert not leased[-1], "the end releases it"
-        # § end j1nq6rqpf.c
 
 
 class Ahead(Clock):
@@ -151,7 +146,7 @@ async def test_a_worker_whose_clock_is_behind_a_runs_last_segment_leaves_it_alon
             await eventually("the wait", lambda: _is(run, "suspended"))
         async with script(sub, [waiter]):
             await run.send("go", "now")
-            # § kr6b4hm8k@4yy50
+            # § kr6b4hm8k@ymegt
             await eventually("the skew told", lambda: _told(told), within=LONG.total_seconds())
             [skew] = told[:1]
             assert skew.run == run.chain

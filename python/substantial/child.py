@@ -22,31 +22,33 @@ def encode(value: Any, what: str) -> bytes:
     try:
         data = dumps(value)
     except (TypeError, ValueError) as e:
-        # § z6zyx22ss.c@e22dv
+        # § z6zyx22ss.c@hvbj0
         raise InvalidArgument(f"{what} is not JSON: {e}") from None
-    # § one h8wg39cct.c@ke9f0
+    # § one h8wg39cct.c@w04nr
+    # silcrow:follow
     return checked(data)
 
 
 def input_object(input: dict[str, Any] | None) -> bytes:
     """An input as canonical JSON (RFC 8785), as the core compares a start's input byte for
     byte."""
-    # § e1dc4dar4.a@3952h
+    # § e1dc4dar4.a@40n3v
     if input is None:
         return b"{}"
     if not isinstance(input, dict):
         raise InvalidArgument(f"an input is a JSON object, not {input!r}")
     # § end e1dc4dar4.a
     try:
-        # § aaev3rs1q@wn64x
-        # § one z6zyx22ss.a@tm9wf
+        # § aaev3rs1q@kkjy7
+        # § one z6zyx22ss.a@e95e0
         # silcrow:follow
         check_json(input)
         data = rfc8785.dumps(input)
     except (ValueError, rfc8785.CanonicalizationError) as e:
-        # § one aaev3rs1q.a@kgccx, aaev3rs1q.c@0kpnv
+        # § one aaev3rs1q.a@3tsmk, aaev3rs1q.c@x981t
         raise InvalidArgument(f"the input is not JSON: {e}") from None
-    # § one h8wg39cct.c@fp03p
+    # § one h8wg39cct.c@0qskf
+    # silcrow:follow
     return checked(data)
 
 
@@ -54,7 +56,7 @@ def effective_budget(
     budget: Mapping[str, int] | None, workflow: Workflow[..., Any]
 ) -> layout.Budget | None:
     """The start's own budget, else its workflow's, else none."""
-    # § evdz71nzb.a@yhr1r
+    # § evdz71nzb.a@nrvk2
     if budget is not None:
         return budget_proto(budget)
     if workflow.budget is not None:
@@ -144,9 +146,9 @@ def start[R](
     abandon: bool,
 ) -> asyncio.Future[Child[R]]:
     if not isinstance(workflow, Workflow):
-        # § bxb0ygj7m@cn660
+        # § bxb0ygj7m@w83g7
         raise InvalidArgument(f"start takes a workflow, not {workflow!r}")
-    # § aaev3rs1q.b@fjn4v
+    # § aaev3rs1q.b@8jwh4
     data = run.Call.Start(
         workflow=workflow.name,
         input=json_value(input_object(input)),

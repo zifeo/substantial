@@ -275,6 +275,7 @@ export async function blockedBy(
 /** A store around another that records what it is asked, and can fail or freeze on demand. */
 export class Recording implements Store {
   readonly inner: Store;
+  readonly got: string[] = [];
   readonly listed: string[] = [];
   readonly created: [string, string][] = [];
   readonly cased: [string, string][] = [];
@@ -341,6 +342,7 @@ export class Recording implements Store {
   }
 
   async get(key: string): Promise<StoreObject | undefined> {
+    this.got.push(key);
     await this.#gate();
     return this.inner.get(key);
   }

@@ -1,6 +1,6 @@
 # AGENTS, Substantial
 
-<silcrow decisions="docs/decisions/**/*.md" published="main" code="**/*" docs="">
+<silcrow notes="docs/decisions/**/*.md" default-branch="main" code="**/*" docs="" tests="conventions" test-markers="error rust/tests/**:allow python/tests/**:allow typescript/test/**:allow" note-words="error:3000">
 This repo follows [Silcrow](https://github.com/zifeo/silcrow).
 Decisions: `docs/decisions/**/*.md`. Usage: `silcrow help`.
 Engineering principles:

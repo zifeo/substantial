@@ -38,7 +38,7 @@ async def test_a_reset_replays_the_first_events_of_an_ended_run() -> None:
         assert await run.result() == ["a", "now", "b"]
         kinds = [e.kind for e in await run.history()]
         assert kinds == ["step", "message", "step", "completed"]
-        # § grzez328c@t0pws
+        # § grzez328c@aq4ja
         await run.retry(keep=1)
         assert await run.result() == ["a", "now", "b"], "the message after the point given back"
         assert RAN == ["a", "b", "b"], "the kept step not again"
@@ -52,7 +52,7 @@ async def test_a_reset_refuses_a_point_past_the_end_and_a_live_run() -> None:
     ):
         run = await env.start(ordered)
         await env.settle()
-        # § grzez328c.a@jttys
+        # § grzez328c.a@mz8ec
         with pytest.raises(s.InvalidArgument):
             await run.retry(keep=0)
         await run.send("go", "now")

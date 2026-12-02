@@ -2,8 +2,8 @@
 
 use crate::core::{Core, PlanMachine};
 use crate::error::{Error, Result};
-use crate::proto::boundary::v1::{self as b, ErrorKind, plan_step};
-use crate::store::{self, Store};
+use crate::proto::boundary::v1::{self as b, ErrorKind, op_result, plan_step, store_op};
+use crate::store::{self, Object, Store};
 
 /// Runs a plan to its outcome, the first step that is not a store operation.
 pub(crate) async fn run(
@@ -13,6 +13,44 @@ pub(crate) async fn run(
 ) -> Result<plan_step::Step> {
     let machine = PlanMachine::new(core, &b::PlanInput { plan: Some(plan) })?;
     outcome(&machine, store).await
+}
+
+/// Runs a plan to its outcome, its first operation on `read`'s key answered by `read`'s value
+/// when it is a get, which sends no request.
+pub(crate) async fn run_reading(
+    core: &Core,
+    store: &dyn Store,
+    plan: b::plan_input::Plan,
+    mut read: Option<(String, Object)>,
+) -> Result<plan_step::Step> {
+    // § y025f8qen.f@eg19w
+    let machine = PlanMachine::new(core, &b::PlanInput { plan: Some(plan) })?;
+    loop {
+        let op = match machine.next()? {
+            plan_step::Step::Store(op) => op,
+            outcome => return Ok(outcome),
+        };
+        let known = match &op.op {
+            Some(store_op::Op::Get(key)) => read.take_if(|(read, _)| read == key),
+            Some(store_op::Op::Create(store_op::Create { key, .. }))
+            | Some(store_op::Op::Cas(store_op::Cas { key, .. }))
+            | Some(store_op::Op::Delete(key)) => {
+                read.take_if(|(read, _)| read == key);
+                None
+            }
+            _ => None,
+        };
+        machine.feed(match known {
+            Some((_, object)) => b::OpResult {
+                result: Some(op_result::Result::Object(op_result::Object {
+                    bytes: object.bytes.to_vec(),
+                    etag: object.etag,
+                })),
+                attempts: 0,
+            },
+            None => store::perform(store, op).await,
+        })?;
+    }
 }
 
 /// Performs a plan's store steps up to its next outcome.
@@ -78,10 +116,10 @@ impl Ulids {
     }
 
     pub(crate) fn next(&self, ms: i64) -> String {
-        // § gpzydmca3.b@3zt1m
+        // § gpzydmca3.b@cday7
         let ms = u128::try_from(ms).expect("a time after 1970") & ((1 << 48) - 1);
         let mut last = self.last.lock().expect("never poisoned");
-        // § wtwx1e769.b@bymsc
+        // § wtwx1e769.b@g2dee
         let value = if ms <= *last >> 80 {
             // Past the random bits the carry goes into the time, as in every host.
             last.checked_add(1).expect("ULIDs exhausted")
@@ -109,7 +147,7 @@ pub(crate) fn ulid(ms: i64) -> String {
 /// An id of this opener's own, so that two processes opening one namespace at once never share a
 /// probe key.
 pub(crate) fn probe() -> String {
-    // § mgfgmd25p.e@g2zm3
+    // § mgfgmd25p.e@1hjke
     ulid(crate::time::now().ms)
 }
 

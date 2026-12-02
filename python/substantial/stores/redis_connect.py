@@ -47,7 +47,7 @@ class Script:
         return Script(text, hashlib.sha1(text).hexdigest())
 
 
-# § htbc4k715.f@hd7sy
+# § htbc4k715.f@f80qr
 CREATE = Script.shipped("create.lua")
 CAS = Script.shipped("cas.lua")
 DELETE = Script.shipped("delete.lua")
@@ -73,7 +73,7 @@ class _Provided(CredentialProvider):
 
     async def get_credentials_async(self) -> tuple[str, ...]:
         async with self._lock:
-            # § kesrnhfsp.c@j2dk3
+            # § kesrnhfsp.c@s9hb6
             p = self._password
             if p is None or (
                 p.expires_at is not None and datetime.now(UTC) >= p.expires_at - REFRESH_BEFORE
@@ -114,7 +114,7 @@ class Connector:
         host, _, port = where.rpartition(":")
         # No cap, as in every host: redis-py's own pool, without `max_connections`, opens a
         # connection per command in flight, so a waiting listing queues nothing behind it.
-        # § x2qrbh9jk.a@qyr29
+        # § x2qrbh9jk.a@7dxf3
         return Redis(
             host=host.strip("[]"),
             port=int(port),
@@ -166,7 +166,7 @@ class Connector:
         try:
             info = await client.execute_command(*INFO)
             self._check(where, info)
-            # § htbc4k715.b@y2q4p
+            # § htbc4k715.b@ppsf2
             try:
                 await client.execute_command("WAITAOF", 1, 0, WAITAOF_MS)
             except (AuthenticationError, NoPermissionError):
@@ -188,7 +188,7 @@ class Connector:
     def _check(self, where: str, info: dict[str, Any]) -> None:
         """The checks at open (I-26): a server that loses or evicts keys is not a store."""
         topology = self._location.topology
-        # § htbc4k715.b@d5p0j
+        # § htbc4k715.b@7fv5b
         if info.get("aof_enabled") != 1:
             raise ConfigError(f"{where} has no AOF: set appendonly yes and appendfsync always")
         policy = info.get("maxmemory_policy")

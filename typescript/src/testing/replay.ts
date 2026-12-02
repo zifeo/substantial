@@ -43,7 +43,7 @@ export async function replay(
   workflows: Iterable<AnyWorkflow>,
   options: ReplayOptions,
 ): Promise<Replayed[]> {
-  // § awhhtbr5n@hkk0j
+  // § awhhtbr5n@asbd5
   onlyOptions(options, ["runs", "credentials"], "replay");
   const { runs, credentials } = options;
   if (!Array.isArray(runs) || runs.length === 0) {
@@ -62,7 +62,7 @@ export async function replay(
       await sameLayout(from, target);
       const replayed: Replayed[] = [];
       for (const run of runs) {
-        // § awhhtbr5n.c@t3g2z
+        // § awhhtbr5n.c@s0f92
         const head = await headOf(from, run);
         if (head === undefined) throw new RunNotFound(run);
         const start = head.start;
@@ -80,9 +80,10 @@ export async function replay(
           replayed.push({ run, outcome: "ended" });
           continue;
         }
-        // § awhhtbr5n.d@z3tcd
+        // § awhhtbr5n.d@ghewp
         // Without its lease, which would hold it for its worker, and its block, which would hold
         // it until its backoff.
+        // § one bwqm3kjas@7vyys
         const held = create(layout.HeadSchema, { ...head, lease: undefined, blocked: undefined });
         const bytes = toBinary(
           layout.RunSchema,
@@ -138,7 +139,7 @@ async function stored<T>(op: () => Promise<T>): Promise<T> {
 
 /** Refuses a source of another layout than the environment's. */
 async function sameLayout(source: Store, target: Store): Promise<void> {
-  // § awhhtbr5n.c@rtb82
+  // § awhhtbr5n.c@bwf5c
   const marker = "substantial.json";
   const theirs = (await stored(() => source.get(marker)))?.data;
   const ours = (await stored(() => target.get(marker)))?.data ?? new Uint8Array();

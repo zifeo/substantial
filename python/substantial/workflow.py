@@ -131,9 +131,9 @@ class Workflow[**P, R]:
         try:
             data = dumps(value)
         except (TypeError, ValueError) as e:
-            # § dxgjekysz.a@2mqsn
+            # § dxgjekysz.a@xf31r
             raise Blocking(Failure("Json", f"the value of {self.name}: {e}")) from None
-        # § h8wg39cct.e@ep7sq
+        # § h8wg39cct.e@faxgf
         try:
             return checked(data)
         except ValueTooLarge as e:
@@ -207,11 +207,11 @@ class Workflows:
         for (name, _), w in self.by_key.items():
             if w.retention is not None:
                 check_retention(w.retention, f"the retention of workflow {name!r}")
-            # § one pnctq6tx8.a@tabna
+            # § one pnctq6tx8.a@4ma8z
             if self.retentions.setdefault(name, w.retention) != w.retention:
                 raise ConfigError(f"the versions of workflow {name!r} give different retentions")
 
-    # § one pjrbw31h4@2676x
+    # § one pjrbw31h4@sw8my
     def get(self, name: str, version: int | None) -> Workflow[..., Any] | None:
         return self.by_key.get((name, version))
 

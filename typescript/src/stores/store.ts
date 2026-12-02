@@ -28,6 +28,9 @@ export interface Capabilities {
 export interface ListWait {
   readonly seconds: number;
   readonly etag?: string;
+  /** Asks the answer to carry the values of the keys it lists, which a store that cannot leaves
+   * out. */
+  readonly inline?: boolean;
 }
 
 export interface ListOptions {
@@ -41,11 +44,15 @@ export interface ListOptions {
 export interface Listing {
   readonly keys: string[];
   readonly etag?: string;
+  /** The values the answer carried, by key, as a `get` of each would read them: only for a
+   * listing that asked for them (`ListWait.inline`), on a store that can, and never all of them
+   * for sure. */
+  readonly inline?: ReadonlyMap<string, StoreObject>;
 }
 
 /** An adapter scoped to its namespace: keys are relative to it. */
 export interface Store {
-  // § karttrcdb@05gbd
+  // § karttrcdb@zr2dq
   readonly capabilities: Capabilities;
   /** Connects, throwing `ConfigError` on a store the adapter cannot use; the operations connect
    * too when it was not called. */
@@ -95,7 +102,7 @@ export function inRange(
   startAfter: string | undefined,
   maxKeys: number,
 ): string[] {
-  // § dfd6vt90h.b@ae726
+  // § dfd6vt90h.b@k9bsd
   const out: string[] = [];
   for (const key of keys) {
     if (out.length >= maxKeys) break;
@@ -114,7 +121,7 @@ export function refuseWait(wait: ListWait | undefined): void {
 
 /** Refuses an expiry outside 1 to `EXPIRY_MAX_DAYS` days, which no store could keep. */
 export function checkDays(expiry: number | undefined): void {
-  // § r4rsq6spn.c@zsph4
+  // § r4rsq6spn.c@ekjfj
   if (
     expiry !== undefined &&
     !(Number.isInteger(expiry) && expiry >= 1 && expiry <= EXPIRY_MAX_DAYS)

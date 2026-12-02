@@ -399,7 +399,7 @@ test("an expiry is the server's own", async () => {
   const server = await admin();
   const [object, expiries] = [`{${ns}}:o:runs/e`, `{${ns}}:e`];
   try {
-    // § hxvcx7f2a@psbm6
+    // § hxvcx7f2a@k6539
     await store.create("runs/e", new TextEncoder().encode("one"), 1);
     const day = 86_400_000;
     const left = await server.pTTL(object);

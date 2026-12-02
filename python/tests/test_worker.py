@@ -204,7 +204,7 @@ async def test_openers_at_once_each_probe_keys_of_their_own() -> None:
     store = Recording(MemoryStore("probe-own"))
     await Substantial._create(store)
     await asyncio.gather(*(Substantial._open(store) for _ in range(4)))
-    # § mgfgmd25p.e@b5w5q
+    # § mgfgmd25p.e@ytqmm
     probes = [(k, e) for k, e in store.writes if k.startswith("probe/")]
     ids = {k.split("/")[1] for k, _ in probes}
     assert len(ids) == 5, f"one id per opener: {probes}"
@@ -212,7 +212,7 @@ async def test_openers_at_once_each_probe_keys_of_their_own() -> None:
     left = await store.list("probe/", start_after=None, max_keys=10, wait=None)
     assert left.keys == []
     # § end mgfgmd25p.e
-    # § mgfgmd25p.g@zve3c
+    # § mgfgmd25p.g@jpb4h
     assert all(expiry == 1 for _, expiry in probes), probes
     # § end mgfgmd25p.g
 
@@ -227,7 +227,7 @@ async def test_a_worker_checks_the_rule_of_the_probe_keys_at_start() -> None:
     async with script(sub, [quick], retention=30):
         run = await sub.start(quick)
         assert await run.result(timeout=LONG) == 1
-    # § cfdckf61n.c@f62yg
+    # § cfdckf61n.c@sfrzg
     [days] = store.checked
     assert 30 in days and 1 in days, days
     # § end cfdckf61n.c
@@ -267,6 +267,7 @@ async def test_a_worker_on_a_waiting_store_lists_with_waits() -> None:
     from substantial.stores import Capabilities, Listing, ListWait
 
     waits: list[ListWait] = []
+    answered: set[str] = set()
 
     class Waiting(MemoryStore):
         capabilities = Capabilities(wait=True)
@@ -281,14 +282,21 @@ async def test_a_worker_on_a_waiting_store_lists_with_waits() -> None:
                     waits.append(wait)
                 # A stand-in for an h3 server: answers after a short wait whatever changed.
                 await asyncio.sleep(0.05)
-            return Listing(keys=listing.keys, etag="etag")
+            # As an h3 server's, the etag covers the ETags of the keys listed: a rewrite changes it.
+            found = [await self.get(key) for key in listing.keys]
+            etags = [(key, o and o.etag) for key, o in zip(listing.keys, found, strict=True)]
+            if prefix.startswith("queues/"):
+                answered.add(repr(etags))
+            return Listing(keys=listing.keys, etag=repr(etags))
 
     sub = await Substantial._create(Waiting("waiting-store"))
     async with script(sub, [example], wait=seconds(3)):
         assert await (await sub.start(example)).result(timeout=LONG) == 1
         await asyncio.sleep(0.5)
     # The core first lists without waiting to learn an etag, then waits on it.
-    assert {(w.seconds, w.etag) for w in waits} == {(0, None), (3, "etag")}
+    assert {w.seconds for w in waits} == {0, 3}
+    assert all((w.seconds == 0) == (w.etag is None) for w in waits)
+    assert all(w.etag in answered for w in waits if w.etag is not None), "an etag it was answered"
 
 
 async def test_a_worker_that_dies_logs_at_once_and_fails_the_waits(
@@ -377,6 +385,6 @@ async def test_a_message_from_a_sender_whose_clock_is_ahead_is_consumed_at_once(
             run = await sub.start(waiting_for_go)
             sender = await sub.start(sending_go, {"to": run.chain})
             await sender.result(timeout=LONG)
-            # § d9vmk6y6y.e@r3g2g
+            # § d9vmk6y6y.e@7fqd9
             assert await run.result(timeout=LONG) == 7
             # § end d9vmk6y6y.e

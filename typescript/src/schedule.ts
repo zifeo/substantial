@@ -169,7 +169,7 @@ function compile(expr: string, tz: string): Compiled {
     Set<number>,
   ];
   const weekdays = new Set([...dows].map((d) => d % 7));
-  // § d08sxcdv8.a@ym8fq
+  // § d08sxcdv8.a@zrw7q
   const either = !fields[2]?.startsWith("*") && !fields[4]?.startsWith("*");
   // § end d08sxcdv8.a
   const c = { minutes, hours, days, months, weekdays, either, zone: zone(tz) };
@@ -271,7 +271,7 @@ export interface Plan {
 /** The fires due by `now` after `after`, at most the `backfill` most recent, those before them
  * skipped, and the next fire after `now`. */
 export function plan(expr: string, tz: string, after: string, now: string, backfill: number): Plan {
-  // § vnykycs34.d@q8kn1
+  // § vnykycs34.d@h3j18
   const c = compile(expr, tz);
   const end = parse(now);
   const due: number[] = [];
@@ -369,7 +369,7 @@ function published(st: State): Record<string, unknown> {
 const KEYS = ["backfill", "cron", "revision", "tz"];
 
 function received(value: unknown): [number, Cron | null, number] {
-  // § ey8zhz0kq.g@0b166
+  // § ey8zhz0kq.g@yfy90
   const keys =
     typeof value === "object" && value !== null && !Array.isArray(value)
       ? Object.keys(value).sort()
@@ -409,7 +409,7 @@ async function apply(c: Context, st: State, configs: unknown[]): Promise<void> {
   let highest = all[0] as [number, Cron | null, number];
   for (const r of all) if (r[0] > highest[0]) highest = r;
   // § end ey8zhz0kq.e
-  // § ey8zhz0kq.h@61wd7
+  // § ey8zhz0kq.h@bw9pd
   const known = new Map<number, string>();
   if (st.revision > 0) known.set(st.revision, flat([st.revision, st.cron, st.tz, st.backfill]));
   for (const r of all) {
@@ -422,14 +422,14 @@ async function apply(c: Context, st: State, configs: unknown[]): Promise<void> {
   }
   // § end ey8zhz0kq.h
   const [revision, cron, backfill] = highest;
-  // § one ey8zhz0kq@x7r0h
+  // § one ey8zhz0kq@kr80y
   if (revision <= st.revision) return;
   const expr = cron === null ? null : cron.expr;
   const tz = cron === null ? null : cron.tz;
   st.revision = revision;
   st.backfill = backfill;
   if (expr !== st.cron || tz !== st.tz) {
-    // § vnykycs34.c@z9pnp
+    // § vnykycs34.c@sxn10
     // Another cron starts from now: it fires nothing it would have fired before.
     st.cron = expr;
     st.tz = tz;
@@ -460,14 +460,14 @@ export async function* schedule(
         continue;
       }
       if (st.cron === null) {
-        // § vnykycs34.c@5rccs
+        // § vnykycs34.c@vy036
         await c.waitUntil(() => configs.length > 0);
         continue;
       }
       const now = (await c.now()).getTime();
       const args = [st.cron, st.tz, st.after, iso(now), st.backfill];
       const before = st.next;
-      // § vnykycs34.a@tnfxs
+      // § vnykycs34.a@6az85
       const fires = await callStep<Plan>(
         shared,
         NEXT,
@@ -491,16 +491,16 @@ export async function* schedule(
       }
       st.next = fires.next;
       if (st.pending.length === 0) {
-        // § one ey8zhz0kq.d@zyn25
+        // § one ey8zhz0kq.d@93pmv
         if (st.next !== before) c.publish(MESSAGE, published(st));
         const wait = new Duration(parse(st.next) - now);
         await c.waitUntil(() => configs.length > 0, { timeout: wait });
       }
     }
-    // § vnykycs34@07p2h
+    // § vnykycs34@ejx7p
     const at = st.pending.shift() as string;
     st.last = at;
-    // § ey8zhz0kq.d@f2vkg
+    // § ey8zhz0kq.d@z46vn
     st.recent = [...st.recent, at].slice(-RECENT);
     c.publish(MESSAGE, published(st));
     // § end ey8zhz0kq.d

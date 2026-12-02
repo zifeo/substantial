@@ -50,7 +50,13 @@ A `result` wait may last hours or days. The interval of its polls trades request
 
 - (d) ~~A waiting listing it holds lasts at most until the next follow.~~
 
-- (e) On a store whose listings wait, it holds a waiting listing of its chain's head instead of polling, and reads the head again each time the listing returns, which it does as soon as the head is rewritten.
+- (e) ~~On a store whose listings wait, it holds a waiting listing of its chain's head instead of polling, and reads the head again each time the listing returns, which it does as soon as the head is rewritten.~~
+
+A listing of the head that carries the head's value read it from the state the listing answered, so reading it again by a get only costs a round trip ([yqchtxhbj](adapters.md#yqchtxhbj)). A head holds the run's input, its recorded values, its inbox and what it published: the measured runs hold a few hundred bytes, and a head past 64 KiB comes without its value and is read by a get, as on a store that inlines nothing.
+
+- (f) Its listing asks for the head's value, and the read after a listing that carried it takes that value without a get, counting no request.
+
+- (g) On a store whose listings wait, it holds a waiting listing of its chain's head instead of polling, and reads the head again each time the listing returns with another etag, which it does as soon as the head is rewritten.
 
 ## Status, listing, history and retry
 

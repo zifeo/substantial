@@ -44,14 +44,14 @@ impl Context {
     /// A loop's boundary: past the threshold, or with `upgrade` once the worker serves a higher
     /// version, the error that continues the run as new with the chain's input and `state`.
     pub(super) fn boundary<S: Serialize>(&self, state: &S, upgrade: bool) -> Result<()> {
-        // § hy3f1z5jj@jg53p
+        // § hy3f1z5jj@3974k
         if self.past_threshold(upgrade)? {
-            // § hy3f1z5jj.b@96z2c
+            // § hy3f1z5jj.b@3zc0c
             return Err(Error::ContinuedAsNew(Continuation {
                 workflow: None,
                 version: None,
                 input: self.shared.input(),
-                // § hy3f1z5jj.c@sf3c0
+                // § hy3f1z5jj.c@1x5vq
                 state: Some(super::to_json(state).map_err(|e| {
                     Error::NotCompressible(format!(
                         "the state of iterate does not serialize to JSON: {e}"
@@ -95,9 +95,9 @@ impl Context {
 }
 
 fn continuation(workflow: Option<String>, version: Option<u32>, input: impl Serialize) -> Error {
-    // § aaev3rs1q.b@0as6p
+    // § aaev3rs1q.b@6xt2d
     match input_object(input) {
-        // § one gjnefe4w6@a90rc
+        // § one gjnefe4w6@4bg45
         Ok(input) => Error::ContinuedAsNew(Continuation {
             workflow,
             version,

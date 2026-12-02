@@ -1,14 +1,16 @@
 """A fake h3 server on 127.0.0.1: the S3 calls of the store contract on one in-memory bucket, its
-listings held on the wait headers, lifecycle rules that expire the keys tagged with each retention
-the tests use, every request and its headers recorded, and the answers of the next requests of a
-method replaceable."""
+listings held on the wait headers and carrying the bodies `x-herald-inline-bytes` asks for,
+lifecycle rules that expire the keys tagged with each retention the tests use, every request and
+its headers recorded, and the answers of the next requests of a method replaceable."""
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import hashlib
 from dataclasses import dataclass
+from typing import Literal
 from urllib.parse import parse_qsl, unquote, urlsplit
 from xml.sax.saxutils import escape
 
@@ -18,6 +20,8 @@ BUCKET = "h3"
 CREDENTIALS = Credentials("fake", "fake-secret")
 # The retentions the dev bucket's rules expire (`dev/compose.yaml`).
 EXPIRIES = (1, 30)
+# The budget of one answer's bodies, 1 MiB.
+INLINE_BUDGET = 1 << 20
 
 
 @dataclass
@@ -28,6 +32,10 @@ class Listed:
     prefix: str
     headers: dict[str, str]
     woken: bool
+    # The bodies it carried.
+    inlined: int
+    # The listing etag it answered.
+    etag: str
 
 
 @dataclass
@@ -60,6 +68,16 @@ class FakeH3:
         self.inject: dict[str, list[Answer]] = {}
         self.holds = 0
         self.omit_etag = False
+        # How a listing asking for bodies is answered: with those that fit in `inline_budget`,
+        # 501 as a server whose settings state no budget, as a listing without the header, as a
+        # server without the extension, with a count one more than the bodies, or with an empty
+        # body written `<HeraldBody/>`.
+        self.inline: Literal["answered", "refused", "unknown", "miscounted", "self-closing"] = (
+            "answered"
+        )
+        self.inline_budget = INLINE_BUDGET
+        # The longest a listing is held, in seconds, as a server that ends a wait early.
+        self.max_hold = 20.0
         # The retentions, in days, the bucket's lifecycle rules expire.
         self.expiries: tuple[int, ...] = EXPIRIES
         self._changed = asyncio.Event()
@@ -165,8 +183,15 @@ class FakeH3:
         max_keys = int(query.get("max-keys", "1000"))
         seconds = headers.get("x-herald-wait-seconds")
         wait_etag = headers.get("x-herald-wait-etag")
+        asked = headers.get("x-herald-inline-bytes")
+        if asked is not None:
+            assert "x-herald-inline-bytes" in headers["authorization"]
+            if self.inline == "refused":
+                return error(501, "NotImplemented")
+        known = self.inline not in ("refused", "unknown")
+        inline = int(asked) if asked is not None and known else None
         loop = asyncio.get_running_loop()
-        deadline = loop.time() + (int(seconds) if seconds is not None else 0)
+        deadline = loop.time() + min(int(seconds) if seconds is not None else 0, self.max_hold)
         held = False
         while True:
             changed = self._changed
@@ -183,14 +208,32 @@ class FakeH3:
             with contextlib.suppress(TimeoutError):
                 async with asyncio.timeout_at(deadline):
                     await changed.wait()
-        self.listed.append(Listed(prefix, headers, woken=held and wait_etag != etag))
-        contents = "".join(f"<Contents><Key>{escape(k)}</Key></Contents>" for k in keys)
+        # The page and its bodies from one state, in page order while each fits in what the
+        # budget leaves.
+        left, past, contents, inlined = self.inline_budget, False, "", 0
+        for k in keys:
+            data = self.objects[k]
+            contents += f"<Contents><Key>{escape(k)}</Key><ETag>{escape(_etag(data))}</ETag>"
+            contents += f"<Size>{len(data)}</Size>"
+            if inline is not None and len(data) <= inline:
+                past = past or len(data) > left
+                if not past:
+                    left -= len(data)
+                    inlined += 1
+                    body = base64.b64encode(data).decode()
+                    contents += "<HeraldVersionId>1</HeraldVersionId>"
+                    empty = not body and self.inline == "self-closing"
+                    contents += "<HeraldBody/>" if empty else f"<HeraldBody>{body}</HeraldBody>"
+            contents += "</Contents>"
+        self.listed.append(Listed(prefix, headers, held and wait_etag != etag, inlined, etag))
         xml = (
             '<?xml version="1.0" encoding="UTF-8"?><ListBucketResult>'
             f"<IsTruncated>{'true' if truncated else 'false'}</IsTruncated>{contents}"
             "</ListBucketResult>"
         )
         extra = {} if seconds is None or self.omit_etag else {"x-herald-listing-etag": etag}
+        if inline is not None:
+            extra["x-herald-inline-count"] = str(inlined + (self.inline == "miscounted"))
         return Answer(200, xml.encode(), extra)
 
     def _lifecycle(self) -> Answer:
