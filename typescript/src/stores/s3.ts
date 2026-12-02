@@ -320,7 +320,8 @@ export class S3Store implements Store {
       useDualstackEndpoint: false,
       useArnRegion: false,
       disableS3ExpressSessionAuth: false,
-      disableClockSkewCorrection: false,
+      // Spread: the SDK at the floor of the peer range has no such setting, and reads none.
+      ...{ disableClockSkewCorrection: false },
       authSchemePreference: [],
       // A provider of nothing, as no setting: `undefined` itself would be loaded.
       userAgentAppId: async () => undefined,
@@ -331,7 +332,7 @@ export class S3Store implements Store {
         // No cap, as in every host: a waiting listing holds its socket up to 20 s, one per
         // workflow served and per `result` waiter, and the SDK's cap of 50 would
         // queue every other request behind them.
-        // § x2qrbh9jk.a@vx6x5
+        // § x2qrbh9jk.a@nq64e
         httpAgent: { maxSockets: Number.POSITIVE_INFINITY },
         httpsAgent: { maxSockets: Number.POSITIVE_INFINITY },
         // § end x2qrbh9jk.a
