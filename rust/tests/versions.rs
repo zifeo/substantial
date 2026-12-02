@@ -40,7 +40,7 @@ async fn runs_are_replayed_by_the_code_of_their_version() {
         let two = sub.start(&versioned(2), ()).await.unwrap();
         assert_eq!(none.result().timeout(LONG).await.unwrap(), "none");
         assert_eq!(one.result().timeout(LONG).await.unwrap(), "v1");
-        // § d9vmk6y6y.c@myyjn
+        // § d9vmk6y6y.c@7c5xp
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert_eq!(
             two.status().await.unwrap(),
@@ -68,7 +68,7 @@ async fn a_worker_with_versions_only_leaves_unversioned_runs_alone() {
         let none = sub.start(&unversioned(), ()).await.unwrap();
         let one = sub.start(&versioned(1), ()).await.unwrap();
         assert_eq!(one.result().timeout(LONG).await.unwrap(), "v1");
-        // § d9vmk6y6y.d@qmdhy
+        // § d9vmk6y6y.d@64eg6
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert_eq!(
             none.status().await.unwrap(),
@@ -81,6 +81,34 @@ async fn a_worker_with_versions_only_leaves_unversioned_runs_alone() {
         // § end d9vmk6y6y.d
         only_one.shutdown().await.unwrap();
         unversioned_code.shutdown().await.unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn runs_a_worker_cannot_take_do_not_hide_the_runs_behind_them() {
+    for ns in namespaces() {
+        let sub = internal::create(ns.store).await.unwrap();
+        // A full page of due runs of a version no worker serves, sorted first.
+        let skipped = [
+            sub.start(&versioned(1), ()).await.unwrap(),
+            sub.start(&versioned(1), ()).await.unwrap(),
+        ];
+        let two = sub.start(&versioned(2), ()).await.unwrap();
+        let worker = script(&sub, versioned(2))
+            .hidden("due_page", "2")
+            .start()
+            .unwrap();
+        // § d9vmk6y6y.f@8hmyx
+        assert_eq!(
+            two.result().timeout(LONG).await.unwrap(),
+            "v2",
+            "{}",
+            ns.name
+        );
+        for run in &skipped {
+            assert_eq!(run.status().await.unwrap(), RunStatus::Pending);
+        }
+        worker.shutdown().await.unwrap();
     }
 }
 
@@ -137,12 +165,12 @@ async fn a_continuation_names_the_version_of_its_workflow() {
         let worker = script(&sub, all).start().unwrap();
         let to_two = sub.start(&hop(), ()).await.unwrap();
         let to_none = sub.start(&hop_unversioned(), ()).await.unwrap();
-        // § db0mrbxkk.a@ncybm
+        // § er426j04s.a@6c5sc
         assert_eq!(to_two.result().timeout(LONG).await.unwrap(), "v2");
         assert_eq!(to_none.result().timeout(LONG).await.unwrap(), "none");
         let one = sub.start(&target(1), N { n: 2 }).await.unwrap();
         assert_eq!(one.result().timeout(LONG).await.unwrap(), "v1");
-        // § end db0mrbxkk.a
+        // § end er426j04s.a
         worker.shutdown().await.unwrap();
     }
 }
@@ -179,7 +207,7 @@ async fn an_incompatible_change_blocks_the_run_until_the_code_is_rolled_back() {
             .start()
             .unwrap();
         run.send("go", "now").await.unwrap();
-        // § rbwstdetg@ezdzz
+        // § rbwstdetg@387za
         let error = common::blocked(&sub, changed(false), run.chain()).await;
         assert_eq!(error.kind, "NonDeterminism", "{}: {error}", ns.name);
         assert!(
@@ -218,14 +246,14 @@ async fn a_continuation_naming_its_own_workflow_takes_the_version_named() {
         let sub = internal::create(ns.store).await.unwrap();
         let worker = script(&sub, (renamed(1), renamed(2))).start().unwrap();
         let run = sub.start(&renamed(1), N { n: 1 }).await.unwrap();
-        // § db0mrbxkk.a@x3q2y
+        // § er426j04s.a@xfndk
         assert_eq!(
             run.result().timeout(LONG).await.unwrap(),
             "v2",
             "{}",
             ns.name
         );
-        // § end db0mrbxkk.a
+        // § end er426j04s.a
         worker.shutdown().await.unwrap();
     }
 }
@@ -274,7 +302,7 @@ async fn a_patch_is_true_live_and_on_replay_and_false_in_an_older_history() {
     for run in [&older, &newer] {
         run.send("b", ()).await.unwrap();
     }
-    // § hbsrjm0w2@ygh98
+    // § hbsrjm0w2@0q8n7
     assert_eq!(
         older.result().await.unwrap(),
         [false, true],
@@ -311,7 +339,7 @@ async fn a_patch_id_outside_the_rules_is_refused() {
         .unwrap();
     let run = env.start(&misnamed, ()).await.unwrap();
     let refused = run.result().await.unwrap();
-    // § hbsrjm0w2.a@4nhwr
+    // § hbsrjm0w2.a@baq1a
     assert!(
         refused.contains(r#"patch id "Not a label" is invalid"#),
         "{refused}"
@@ -410,7 +438,7 @@ async fn a_schedule_of_a_newer_version_moves_the_running_one() {
     worker.shutdown().await.unwrap();
     let both = (ticking(1), ticking(2));
     let worker = env.worker(both).preset(Preset::Service).start().unwrap();
-    // § sfzkmddwj@63bhh
+    // § sfzkmddwj@vzhht
     let moved = env.schedule(ticking(2), "tick", hourly(), 2).await.unwrap();
     assert_eq!(moved.chain(), run.chain());
     env.advance(hours(1)).await.unwrap();

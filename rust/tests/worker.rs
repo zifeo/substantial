@@ -81,7 +81,7 @@ async fn a_replay_whose_commit_keeps_failing_is_dropped_and_tried_again_once_its
     })
     .await;
     let started = Instant::now();
-    // § t916k65mb.a@mmfg7
+    // § t916k65mb.a@v8ewm
     store.failing_segments.store(false, Ordering::SeqCst);
     let value: i32 = run.result().timeout(LONG).await.unwrap();
     assert_eq!(value, 1);
@@ -129,7 +129,7 @@ async fn create_and_open_check_the_layout() {
             .credentials(Credentials::Env)
             .await;
         assert!(matches!(configured, Err(Error::ConfigError(_))));
-        // § mgfgmd25p@p5e37
+        // § mgfgmd25p@c6sya
         let missing = internal::open_store(store.clone()).await;
         assert!(
             matches!(missing, Err(Error::LayoutError(_))),
@@ -137,7 +137,7 @@ async fn create_and_open_check_the_layout() {
             ns.name
         );
         // § end mgfgmd25p
-        // § mgfgmd25p.a@ry0y1
+        // § mgfgmd25p.a@ftcbz
         internal::create(store.clone()).await.unwrap();
         let again = internal::create(store.clone()).await;
         assert!(
@@ -148,7 +148,7 @@ async fn create_and_open_check_the_layout() {
         internal::open_store(store.clone()).await.unwrap();
         // § end mgfgmd25p.a
         let marker = store.get("substantial.json").await.unwrap().unwrap();
-        // § sqbjc1adw.c@2gypc
+        // § sqbjc1adw.c@cddnq
         assert_eq!(&marker.bytes[..], br#"{"layout":3,"encoding":"protobuf"}"#);
     }
     // A namespace of the layout before, with its partitions: drained by the version that wrote
@@ -170,7 +170,7 @@ async fn create_and_open_check_the_layout() {
             other => panic!("{:?}", other.map(|_| ())),
         }
     }
-    // § mgfgmd25p.d@76hnx
+    // § mgfgmd25p.d@mymqx
     // A namespace of layout 2, Substantial 0.3's: refused, never read.
     let old: Arc<dyn Store> = Arc::new(MemoryStore::open("worker-layout-2").unwrap());
     let marker = br#"{"layout":2,"encoding":"protobuf"}"#;
@@ -240,7 +240,7 @@ async fn a_worker_checks_the_rule_of_the_probe_keys_at_start() {
     let run = sub.start(&quick, ()).await.unwrap();
     assert_eq!(run.result().timeout(LONG).await.unwrap(), 1);
     worker.shutdown().await.unwrap();
-    // § cfdckf61n.c@zs4rk
+    // § cfdckf61n.c@bj3fy
     let checked = store.checked.lock().unwrap().clone();
     let [days] = <[Vec<u32>; 1]>::try_from(checked).unwrap();
     assert!(days.contains(&30) && days.contains(&1), "{days:?}");
@@ -326,7 +326,7 @@ async fn a_store_that_accepts_two_creates_fails_the_probe() {
         Err(Error::ConfigError(m)) => assert!(m.contains("not exclusive"), "{m}"),
         other => panic!("{:?}", other.map(|_| ())),
     }
-    // § mgfgmd25p.f@sv5zc
+    // § mgfgmd25p.f@aqtjp
     let store = Arc::new(Overwriting(MemoryStore::open("probe-etags").unwrap(), true));
     let refused = internal::create(store).await;
     assert!(
@@ -418,7 +418,7 @@ async fn a_worker_whose_clock_is_behind_a_runs_last_segment_leaves_it_alone() {
     ahead.shutdown().await.unwrap();
     let right = script(&sub, &waiting).start().unwrap();
     run.send("go", 1).await.unwrap();
-    // § kr6b4hm8k@4fz22
+    // § kr6b4hm8k@xgech
     eventually("the skew told", async || !told.lock().unwrap().is_empty()).await;
     let skew = told.lock().unwrap()[0].clone();
     assert_eq!(skew.run, run.chain());
@@ -461,7 +461,7 @@ async fn a_message_from_a_sender_whose_clock_is_ahead_is_consumed_at_once() {
     let to = serde_json::json!({ "to": run.chain() });
     let sender = sub.start(&sending, to).await.unwrap();
     sender.result().timeout(LONG).await.unwrap();
-    // § d9vmk6y6y.e@nc5ck
+    // § d9vmk6y6y.e@7x8z6
     assert_eq!(run.result().timeout(LONG).await.unwrap(), 7);
     // § end d9vmk6y6y.e
     ahead.shutdown().await.unwrap();

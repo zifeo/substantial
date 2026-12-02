@@ -43,7 +43,7 @@ impl StoreRetry {
 
 /// Refuses a retention, how many whole days an ended run is kept (I-16), under 1 or over 36,500.
 pub(crate) fn check_retention(days: u32, what: &str) -> Result<()> {
-    // § pnctq6tx8@mt16z
+    // § pnctq6tx8@90p8d
     if !(1..=RETENTION_MAX_DAYS).contains(&days) {
         return Err(Error::ConfigError(format!(
             "{what} must be whole days from 1 to {RETENTION_MAX_DAYS}, not {days}"
@@ -108,11 +108,11 @@ pub(crate) const PUBLIC: [&str; 7] = [
 // § end yxy5pzfkp
 
 /// The longest retention, 100 years of days, the longest expiry a store write carries.
-// § one pnctq6tx8@qp8yd
+// § one pnctq6tx8@09kzr
 pub(crate) const RETENTION_MAX_DAYS: u32 = crate::store::EXPIRY_MAX_DAYS;
 
 /// The retries of every store (I-26).
-// § zemxe46k3@nr61b
+// § zemxe46k3@387br
 pub const STORE_RETRY: StoreRetry = StoreRetry {
     attempts: 5,
     initial: Duration::from_millis(100),
@@ -133,7 +133,7 @@ impl Settings {
             commit_every: Duration::ZERO,
             shutdown_grace: seconds(if service { 25 } else { 5 }),
             claim_ttl: seconds(30),
-            // § one ry26kkc7v.b@7pmab
+            // § one ry26kkc7v.b@dycs3
             claim_skew: seconds(5),
             max_idle: match (service, waiting_store) {
                 (false, _) => seconds(1),
@@ -148,11 +148,11 @@ impl Settings {
                 segments: 1000,
                 bytes: 8 * MIB,
             },
-            // § one ry26kkc7v.c@f2qv7
+            // § one ry26kkc7v.c@m5b5q
             dedup_window: days(7),
             step_timeout: minutes(5),
             retention: 30,
-            // § ksmvx2mfk@h9z2d
+            // § ksmvx2mfk@2zzc5
             blocked_initial: seconds(if service { 10 } else { 1 }),
             blocked_max: minutes(if service { 10 } else { 1 }),
             blocked_multiplier: 2.0,
@@ -289,7 +289,7 @@ impl Settings {
 }
 
 pub(crate) fn unknown(names: &[&str]) -> Error {
-    // § yxy5pzfkp.a@gqbg5
+    // § yxy5pzfkp.a@jxz6e
     Error::ConfigError(format!("unknown settings {names:?}"))
 }
 

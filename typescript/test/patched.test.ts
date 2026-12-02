@@ -35,7 +35,7 @@ test(
     await newer.send("a");
     await env.settle();
     for (const run of [older, newer]) await run.send("b");
-    // § hbsrjm0w2@sj504
+    // § hbsrjm0w2@q1shq
     assert.deepEqual(await older.result(), [false, true], "past its point, then live");
     assert.deepEqual(await newer.result(), [true, true], "recorded, then live");
     const patches = (await newer.history()).filter((e) => e.kind === "patched").map((e) => e.data);
@@ -59,7 +59,7 @@ test(
   withEnv(async (env) => {
     await using _worker = env.worker([misnamed], script);
     const run = await env.start(misnamed);
-    // § hbsrjm0w2.a@rtskn
+    // § hbsrjm0w2.a@hfvw3
     const refused = await run.result();
     assert.match(refused, /patch id "Not a label" is invalid/);
     // § end hbsrjm0w2.a

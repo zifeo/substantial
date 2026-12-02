@@ -52,6 +52,7 @@ from substantial.stores.retry import STORE_RETRY, Ambiguous, Fault, Permanent, T
 from substantial.stores.s3 import (
     ATTEMPT_TIMEOUT,
     CONNECT_TIMEOUT,
+    INLINE_COUNT,
     LISTING_ETAG,
     PAGE,
     S3Location,
@@ -78,13 +79,13 @@ class _Keys:
         if isinstance(self._given, Credentials):
             return self._given
         async with self._lock:
-            # § kesrnhfsp@9e8cj
+            # § kesrnhfsp@q9mrq
             keys = self._keys
             if keys is None or (
                 keys.expires_at is not None
                 and datetime.now(UTC) >= keys.expires_at - REFRESH_BEFORE
             ):
-                # § one kesrnhfsp.a@3qj3d
+                # § one kesrnhfsp.a@c4ywh
                 try:
                     keys = await provide(self._given, Credentials)
                 except Exception as e:
@@ -96,7 +97,7 @@ class _Keys:
 def _proxy(location: S3Location) -> tuple[URL | None, dict[str, str]]:
     """The proxy that `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` name for the endpoint, and the
     `Proxy-Authorization` of the credentials in its URL."""
-    # § e9ern38bz@5kcyp
+    # § e9ern38bz@3ktq4
     scheme = urlsplit(location.endpoint).scheme
     proxy = getproxies().get(scheme)
     if not proxy or proxy_bypass(location.host):
@@ -114,6 +115,24 @@ def _proxy(location: S3Location) -> tuple[URL | None, dict[str, str]]:
 
 def _local(tag: str) -> str:
     return tag.rpartition("}")[2]
+
+
+def _inlined(contents: ET.Element, key: str) -> dict[str, Object]:
+    """The body a listing's `<Contents>` carries, with the ETag it lists, which is the one a
+    GetObject of that version answers: none when it carries none."""
+    # § yqchtxhbj@d8h9c
+    fields = {_local(c.tag): c for c in contents}
+    body = fields.get("HeraldBody")
+    if body is None:
+        return {}
+    etag = getattr(fields.get("ETag"), "text", None)
+    if etag is None:
+        raise Permanent(f"listed {key!r} with a body and no ETag")
+    try:
+        data = base64.b64decode(body.text or "", validate=True)
+    except ValueError as e:
+        raise Permanent(f"the body listed of {key!r}: {e}") from e
+    return {key: Object(data, etag)}
 
 
 class _Refusal(Exception):
@@ -155,13 +174,13 @@ def _encode(value: str, *, keep_slash: bool = False) -> str:
 
 def _tagging(expiry: int | None) -> dict[str, str]:
     """The tag of a write's expiry, which a lifecycle rule of the bucket expires."""
-    # § c4fyc3wyk@csgxj
+    # § c4fyc3wyk@5t19x
     return {} if expiry is None else {"x-amz-tagging": f"{RETENTION_TAG}={expiry}d"}
 
 
 def _expires(rule: ET.Element, prefix: str, days: int) -> bool:
     """Whether `rule` expires, after `days`, the keys under `prefix` tagged with that expiry."""
-    # § cfdckf61n@15zz7
+    # § cfdckf61n@nx89d
     fields = {_local(e.tag): e for e in rule}
     value = f"{days}d"
 
@@ -225,7 +244,8 @@ class S3Store:
     to wait; `s3+http://` and `h3+http://` reach the endpoint over plain HTTP.
 
     On `h3://`, a listing given a `wait` sends it as `x-herald-wait-seconds` and
-    `x-herald-wait-etag`, and answers the `x-herald-listing-etag` the store returns.
+    `x-herald-wait-etag`, and answers the `x-herald-listing-etag` the store returns, and the
+    bodies the answer carries when the wait asks for them with `inline`.
 
     Requests address the bucket in the path, sign their body's SHA-256 and carry no checksum
     header. Nothing retries or follows a redirect but `STORE_RETRY`, and no AWS variable or file
@@ -248,6 +268,8 @@ class S3Store:
         self._tls = ssl.create_default_context(cafile=get_cert_path(True))
         self._prefix = f"{location.namespace}/"
         self.capabilities = Capabilities(wait=location.wait)
+        # The server answered 501 to a listing asking for bodies: its listings carry none.
+        self._inline_refused = False
         self._http: aiohttp.ClientSession | None = None
         self._opening = asyncio.Lock()
         self._closed = False
@@ -261,7 +283,7 @@ class S3Store:
             if self._closed:
                 raise Permanent("the store is closed")
             if self._http is None:
-                # § x2qrbh9jk.a@xre9q
+                # § x2qrbh9jk.a@tjqpy
                 self._http = aiohttp.ClientSession(
                     # No cap, as in every host: a waiting listing holds its connection up to
                     # 20 s, one per workflow served and per `result` waiter, and a capped pool
@@ -331,7 +353,7 @@ class S3Store:
         return response.headers, answer
 
     async def _put(self, key: str, data: bytes, expiry: int | None) -> Create:
-        # § gvqb04830@ezyx4
+        # § gvqb04830@vd5j4
         what = f"create {key}"
         try:
             headers, _ = await self._send(
@@ -358,7 +380,7 @@ class S3Store:
         return Created(written)
 
     async def _put_if_match(self, key: str, data: bytes, etag: str, expiry: int | None) -> Cas:
-        # § c4fyc3wyk@mv9k6
+        # § c4fyc3wyk@p48n2
         what = f"cas {key}"
         try:
             headers, _ = await self._send(
@@ -370,7 +392,7 @@ class S3Store:
                 create=True,
             )
         except _Refusal as r:
-            # § c4fyc3wyk.a@qan6m
+            # § c4fyc3wyk.a@vxrap
             if r.status == 412 or (r.status == 404 and r.code == "NoSuchKey"):
                 return "mismatch"
             if r.status in (409, 429):
@@ -379,7 +401,7 @@ class S3Store:
                 raise Ambiguous(r.message) from None
             raise Permanent(r.message) from None
             # § end c4fyc3wyk.a
-        # § one c4fyc3wyk.b@xanjh
+        # § one c4fyc3wyk.b@khwrp
         written = headers.get("ETag")
         if written is None:
             raise Ambiguous(f"{what}: written without an ETag in the answer")
@@ -390,7 +412,7 @@ class S3Store:
             headers, answer = await self._send(f"get {key}", "GET", key)
         except _Refusal as r:
             if r.status == 404 and r.code == "NoSuchKey":
-                # § gvqb04830.a@akn5e
+                # § gvqb04830.a@yc8za
                 return None
             raise _status_fault(r) from None
         etag = headers.get("ETag")
@@ -408,7 +430,7 @@ class S3Store:
         except _Refusal as r:
             if r.code == "NoSuchLifecycleConfiguration":
                 return []
-            # § cfdckf61n.a@zvctc
+            # § cfdckf61n.a@11zk3
             if r.status == 403:
                 raise Permanent(
                     f"reading the lifecycle rules of the bucket {bucket!r} needs the permission"
@@ -425,11 +447,13 @@ class S3Store:
     async def _list_once(
         self, prefix: str, start_after: str | None, max_keys: int, wait: ListWait | None
     ) -> Listing:
-        # § dfd6vt90h.c@5vkxe
+        # § dfd6vt90h.c@0gz9s
         keys: list[str] = []
         etag: str | None = None
+        inlined: dict[str, Object] = {}
         after = self._full(start_after) if start_after is not None else None
-        headers = wait_headers(wait, max_keys)
+        inline = wait is not None and wait.inline and not self._inline_refused
+        headers = wait_headers(wait, max_keys, inline)
         what = f"list {prefix}"
         while len(keys) < max_keys:
             # Keys come URL-encoded, since XML 1.0 cannot hold every character a key may.
@@ -446,9 +470,20 @@ class S3Store:
                     what, "GET", None, query=query, headers=headers
                 )
             except _Refusal as r:
-                raise _status_fault(r) from None
+                # § yqchtxhbj.b@f9yff
+                if not (inline and r.status == HTTPStatus.NOT_IMPLEMENTED):
+                    raise _status_fault(r) from None
+                self._inline_refused, inline = True, False
+                # The retry layer counted the refused request.
+                sent()
+                headers = wait_headers(wait, max_keys, inline)
+                # § end yqchtxhbj.b
+                continue
             if wait is not None:
                 etag = answer_headers.get(LISTING_ETAG)
+            # A server without the extension answers the listing alone.
+            # § one yqchtxhbj.a@5p4es
+            count = answer_headers.get(INLINE_COUNT) if inline else None
             try:
                 root = ET.fromstring(body)
             except ET.ParseError as e:
@@ -464,6 +499,13 @@ class S3Store:
                 if not full.startswith(self._prefix):
                     raise Permanent(f"listed {full!r} outside the namespace")
                 keys.append(full.removeprefix(self._prefix))
+                if count is not None:
+                    inlined.update(_inlined(element, full.removeprefix(self._prefix)))
+            if count is not None and str(len(inlined)) != count:
+                # § yqchtxhbj.a@5zjha
+                raise Permanent(
+                    f"a listing answered {INLINE_COUNT} {count} with {len(inlined)} bodies"
+                )
             truncated = getattr(fields.get("IsTruncated"), "text", None) == "true" and keys
             if wait is not None or not truncated or len(keys) >= max_keys:
                 break
@@ -471,21 +513,21 @@ class S3Store:
             sent()
             after = self._full(keys[-1])
         if wait is not None and not etag:
-            # § gvqb04830.d@5m5xw
+            # § gvqb04830.d@y6992
             raise Permanent(f"a waiting listing of {prefix} answered without {LISTING_ETAG}")
-        return Listing(keys=keys[:max_keys], etag=etag)
+        return Listing(keys=keys[:max_keys], etag=etag, inline=inlined)
 
     async def _remove(self, key: str) -> None:
         try:
             await self._send(f"delete {key}", "DELETE", key)
         except _Refusal as r:
-            # § one dfd6vt90h.d@z62g2
+            # § one dfd6vt90h.d@epcdy
             if r.status == 404 and r.code == "NoSuchKey":
                 return
             raise _status_fault(r) from None
 
     async def open(self) -> None:
-        # § x79k6r9e5@dx3mm
+        # § x79k6r9e5@c6qhz
         pass
 
     async def create(self, key: str, data: bytes, *, expiry: int | None) -> Create:

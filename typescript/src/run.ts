@@ -16,7 +16,7 @@ import {
 } from "./errors.ts";
 import { checkKey, checkSentName } from "./names.ts";
 import { ObserverRaised } from "./observe.ts";
-import { outcomeOf, type runPlan } from "./plan.ts";
+import { outcomeOf, type Read, type runPlan } from "./plan.ts";
 import {
   decodeValue,
   encodeJson,
@@ -26,7 +26,7 @@ import {
   parseJson,
   plan,
 } from "./proto.ts";
-import { listingChanged } from "./stores/s3.ts";
+import { type Changed, listingChanged } from "./stores/s3.ts";
 import { type Store, StoreFailure } from "./stores/store.ts";
 import type { AnyWorkflow } from "./workflow.ts";
 
@@ -87,7 +87,8 @@ function historyEvent(event: plan.HistoryEvent): HistoryEvent {
 /** What a handle needs of its namespace. */
 export interface Namespace {
   readonly store: Store;
-  plan(input: plan.PlanInput): ReturnType<typeof runPlan>;
+  /** `read` answers the plan's get of its key. */
+  plan(input: plan.PlanInput, read?: Read): ReturnType<typeof runPlan>;
   /** Wakes the workers of this process serving `workflow`. */
   wake(workflow: string): void;
   /** Rejected with the error of the next worker of the namespace that dies. */
@@ -102,7 +103,7 @@ async function changed(
   key: string,
   etag: string | undefined,
   signal: AbortSignal,
-): Promise<string> {
+): Promise<Changed> {
   try {
     return await listingChanged(store, key, etag, signal);
   } catch (e) {
@@ -215,13 +216,13 @@ export class Run<O = unknown> {
     const at = this.#ns.now();
     const chain = checkKey("run id", this.chain);
     const id = options.id === undefined ? undefined : checkKey("message id", options.id);
-    // § wtwx1e769@1kfrb
+    // § wtwx1e769@2qe61
     const ord = this.#ns.ulid(Number(at.ms));
     const send = {
       prefix: "",
       chain,
       name: checkSentName(name),
-      // § one h8wg39cct.a@mjvy8
+      // § one h8wg39cct.a@nnpc4
       value: jsonValue(encodeJson(value, "the message")),
       // § one wtwx1e769.a@wm9p6
       id: id ?? ord,
@@ -345,22 +346,32 @@ export class Run<O = unknown> {
     const cap = maxIntervalMs(options.maxInterval);
     const deadline = timeout === undefined ? undefined : performance.now() + timeout.ms;
     const died = this.#ns.died();
-    // § y025f8qen@jr8ks
+    // § y025f8qen@tvw70
     let wait = Math.min(10, cap);
     // § end y025f8qen
     let last: string | undefined;
     let etag: string | undefined;
+    let head: Read | undefined;
+    let ended: Exclude<Ended, { done: true }> | undefined;
+    /** A wait that ends on the same etag saw no write of the head: no read. */
+    let same = false;
     for (;;) {
-      // § y025f8qen@w5ah6
-      // § y025f8qen.b@0gd9w
-      const ended = await this.#ended(last);
-      if (ended.done) return ended.value as O;
-      // § end y025f8qen.b
-      last = ended.run;
+      // § y025f8qen@3mht5
+      if (!same || ended === undefined) {
+        // § y025f8qen.b@s4y2n
+        const read = await this.#ended(last, head);
+        head = undefined;
+        if (read.done) return read.value as O;
+        // § end y025f8qen.b
+        ended = read;
+        last = ended.run;
+      }
+      same = false;
+      const { resultKey } = ended;
       const left = deadline === undefined ? Number.POSITIVE_INFINITY : deadline - performance.now();
       if (left <= 0) throw new WaitTimeout(`run ${this.chain} did not end within ${timeout}`);
       const { store } = this.#ns;
-      // § y025f8qen.e@sf3xe
+      // § y025f8qen.g@0r86f
       const pause = delay(store.capabilities.wait ? left : Math.min(wait, left));
       // Ends the waiting listings once the race is settled, as Python cancels them.
       const settled = new AbortController();
@@ -368,15 +379,19 @@ export class Run<O = unknown> {
       if (store.capabilities.wait) {
         // The first listing waits for nothing: it takes the etag the next one waits on, and the
         // read after it sees any commit that landed before it.
-        // § one hnjtggsx7.a@t0qnf
-        const listed = changed(store, ended.resultKey, etag, settled.signal);
+        // § one hnjtggsx7.a@66cyy
+        const listed = changed(store, resultKey, etag, settled.signal);
         ends.push(
           listed.then((next) => {
-            etag = next;
+            same = next.etag === etag;
+            etag = next.etag;
+            // § y025f8qen.f@0y9mq
+            // A head from a listing that saw no change could reach a read the deadline forces.
+            head = same || next.value === undefined ? undefined : [resultKey, next.value];
           }),
         );
       } else wait = Math.min(wait * 2, cap);
-      // § end y025f8qen.e
+      // § end y025f8qen.g
       try {
         await Promise.race(ends);
       } finally {
@@ -387,19 +402,20 @@ export class Run<O = unknown> {
   }
 
   /** The chain's end, or its last run while it has none: `last` is the run the poll before
-   * answered, whose `result` alone the core then gets. */
-  async #ended(last: string | undefined): Promise<Ended> {
+   * answered, whose `result` alone the core then gets. `read` is a key's value already read,
+   * which answers the plan's get of that key. */
+  async #ended(last: string | undefined, read?: Read): Promise<Ended> {
     const value = {
       prefix: "",
       chain: checkKey("run id", this.chain),
       run: last,
     };
     const input = create(plan.PlanInputSchema, { plan: { case: "result", value } });
-    const result = outcomeOf("result", await this.#ns.plan(input), "result").result;
+    const result = outcomeOf("result", await this.#ns.plan(input, read), "result").result;
     switch (result.case) {
       case "notEnded":
         return { done: false, run: result.value.run, resultKey: result.value.resultKey };
-      // § one hnjtggsx7.a@035gr
+      // § one hnjtggsx7.a@cr7gp
       case "noChain":
         throw this.#notFound();
       case "failed":

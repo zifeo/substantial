@@ -16,7 +16,7 @@ use crate::proto::boundary::v1::{
     run_state, sent,
 };
 use crate::proto::layout::v1::Status;
-use crate::store::h3;
+use crate::store::{Object, h3};
 use crate::workflow::{decode, json};
 
 /// The status of a chain's last run (I-17).
@@ -259,8 +259,9 @@ impl<O> Run<O> {
     }
 
     /// The chain's end, or its last run while it has none. `last` is the run the poll before
-    /// answered, whose `result` alone the core then gets.
-    async fn ended(&self, last: Option<String>) -> Result<Ended<O>>
+    /// answered, whose `result` alone the core then gets. `read` is a key's value already read,
+    /// which answers the plan's get of that key.
+    async fn ended(&self, last: Option<String>, read: Option<(String, Object)>) -> Result<Ended<O>>
     where
         O: DeserializeOwned,
     {
@@ -270,7 +271,7 @@ impl<O> Run<O> {
             chain: self.chain.clone(),
             run: last,
         };
-        let (run, result) = match self.sub.plan(Plan::Result(plan)).await? {
+        let (run, result) = match self.sub.plan_reading(Plan::Result(plan), read).await? {
             Step::Result(b::RunResult {
                 result: Some(outcome),
             }) => match outcome {
@@ -452,7 +453,7 @@ impl IntoFuture for SendMessage {
                 prefix: String::new(),
                 chain: self.chain.clone(),
                 name: self.name,
-                // § one h8wg39cct.a@ncvyy
+                // § one h8wg39cct.a@129qt
                 value: Some(json(self.value?)?),
                 // § one wtwx1e769.a@0yr00
                 id: self.id.unwrap_or_else(|| ord.clone()),
@@ -489,7 +490,7 @@ impl<T> ResultWait<T> {
     }
 }
 
-// § y025f8qen@kkdg6
+// § y025f8qen@vysqw
 const FIRST_POLL: Duration = Duration::from_millis(10);
 const MAX_POLL: Duration = Duration::from_secs(30);
 // § end y025f8qen
@@ -515,13 +516,14 @@ impl<T: DeserializeOwned + Send + 'static> IntoFuture for ResultWait<T> {
         }
         Box::pin(async move {
             let mut died = self.run.sub.0.died.subscribe();
-            // § y025f8qen.b@gc5pb
+            // § y025f8qen.b@ktd9k
             let store = &*self.run.sub.0.store;
             let polled = async {
-                // § y025f8qen@jp635
+                // § y025f8qen@4kxtc
                 let (mut delay, mut last, mut etag) = (FIRST_POLL.min(cap), None, None);
+                let mut head: Option<(String, Object)> = None;
                 loop {
-                    let live = match self.run.ended(last.take()).await? {
+                    let live = match self.run.ended(last.take(), head.take()).await? {
                         Ended::Value(value) => return Ok(value),
                         Ended::Live(live) => live,
                     };
@@ -530,15 +532,17 @@ impl<T: DeserializeOwned + Send + 'static> IntoFuture for ResultWait<T> {
                         // The first listing waits for nothing: it takes the etag the next one waits
                         // on, and the read after it sees any commit that landed before it. A wait
                         // that ends on the same etag saw no write of the head: no read.
-                        // § y025f8qen.e@1esnd
+                        // § y025f8qen.g@ydwph
                         loop {
                             let changed =
                                 h3::listing_changed(store, &live.result_key, etag.clone());
                             let changed =
                                 changed.await.map_err(|e| Error::StoreError(e.message))?;
-                            let same = etag.as_ref() == Some(&changed);
-                            etag = Some(changed);
+                            let same = etag.as_ref() == Some(&changed.etag);
+                            etag = Some(changed.etag);
                             if !same {
+                                // § y025f8qen.f@ekr07
+                                head = changed.value.map(|v| (live.result_key.clone(), v));
                                 break;
                             }
                         }
@@ -577,7 +581,7 @@ async fn settled<T: DeserializeOwned>(
     timeout: Option<Duration>,
 ) -> Result<T> {
     env.settle().await?;
-    match run.ended(None).await {
+    match run.ended(None, None).await {
         Ok(Ended::Value(value)) => Ok(value),
         Ok(Ended::Live(_)) if timeout.is_some() => Err(Error::WaitTimeout),
         Ok(Ended::Live(live)) => Err(env.stuck(&run.chain, &live.run)),

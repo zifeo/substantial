@@ -169,7 +169,7 @@ eachAdapter("a published value is read while its run waits", async (store) => {
   const sub = await createOn(store);
   await using _ = script(sub, [waiting]);
   const run = await sub.start(waiting);
-  // § fx1tv8nqp.a@qtxdx
+  // § fx1tv8nqp.a@bw2d8
   await eventually("the published value", async () => (await run.read("p")) === 1);
   assert.equal(await run.status(), "suspended");
   // § end fx1tv8nqp.a

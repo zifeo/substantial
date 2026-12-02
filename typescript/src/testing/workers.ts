@@ -170,7 +170,7 @@ export class WorkerClock implements Clock, Owner {
     deadline: number | undefined,
     heartbeat: Heartbeat | undefined,
   ): Promise<"timeout" | "silent" | undefined> {
-    // § vvp37rp40@71k2j
+    // § vvp37rp40@2xts7
     for (;;) {
       const at = [deadline, silentAt(heartbeat)].filter((t) => t !== undefined);
       await this.wait(futures, at.length === 0 ? undefined : Math.min(...at));

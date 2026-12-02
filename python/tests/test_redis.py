@@ -371,7 +371,7 @@ async def test_an_expiry_is_the_servers_own(admin: Redis) -> None:
     store = open_store(url, None)
     obj, expiries, etags = f"{{{ns}}}:o:runs/e", f"{{{ns}}}:e", f"{{{ns}}}:t"
     try:
-        # § hxvcx7f2a@cpzrn
+        # § hxvcx7f2a@1d97q
         await store.create("runs/e", b"one", expiry=1)
         day = 86_400_000
         left = await admin.pttl(obj)
@@ -379,7 +379,7 @@ async def test_an_expiry_is_the_servers_own(admin: Redis) -> None:
         assert await admin.zscore(expiries, "runs/e") is not None
         read = await store.get("runs/e")
         assert read is not None
-        # § one rz3se15bd@7htgz
+        # § one rz3se15bd@zeezv
         assert read.etag == hashlib.sha1(b"one").hexdigest()
         assert await admin.hget(etags, "runs/e") == read.etag.encode()
         assert isinstance(await store.cas("runs/e", b"two", read.etag, expiry=None), Written)

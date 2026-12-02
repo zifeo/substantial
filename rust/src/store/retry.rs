@@ -43,7 +43,7 @@ where
 
     /// Waits before the next attempt, or fails once every attempt is spent.
     async fn next(&mut self, error: &str, sleep: bool) -> Result<(), StoreFailure> {
-        // § zemxe46k3@j75d4
+        // § zemxe46k3@69th6
         if self.attempt >= self.policy.attempts {
             let unit = if self.attempt == 1 {
                 "attempt"
@@ -77,7 +77,7 @@ where
     S: FnMut(Duration) -> SF,
     SF: Future<Output = ()>,
 {
-    // § zemxe46k3@hcjty
+    // § zemxe46k3@t0kb0
     let mut backoff = Backoff::new(policy, sleep);
     loop {
         sent();
@@ -106,7 +106,7 @@ where
     S: FnMut(Duration) -> SF,
     SF: Future<Output = ()>,
 {
-    // § pnvmmdmz4@jczdt
+    // § pnvmmdmz4@wsy1n
     let mut backoff = Backoff::new(policy, sleep);
     let mut ambiguous = false;
     // An earlier attempt left unanswered may have landed after the get, so a later `Exists` is
@@ -131,7 +131,7 @@ where
         sent();
         match create().await {
             Ok(Create::Exists) if was_ambiguous => {
-                // § pnvmmdmz4.a@vqgkq
+                // § pnvmmdmz4.a@wtt0z
                 ambiguous = true;
                 backoff
                     .next("exists after an ambiguous create", false)
@@ -167,7 +167,7 @@ where
     S: FnMut(Duration) -> SF,
     SF: Future<Output = ()>,
 {
-    // § dqf0ythhp@fxgff
+    // § dqf0ythhp@r4rw1
     let mut backoff = Backoff::new(policy, sleep);
     let mut ambiguous = false;
     let mut was_ambiguous = false;
@@ -190,7 +190,7 @@ where
         sent();
         match cas().await {
             Ok(Cas::Mismatch) if was_ambiguous => {
-                // § dqf0ythhp.a@phkxm
+                // § dqf0ythhp.a@3j1sx
                 ambiguous = true;
                 backoff
                     .next("mismatch after an ambiguous compare-and-set", false)
@@ -290,7 +290,6 @@ mod tests {
         use crate::store::attempts::measured;
         let steps = script(vec![Err(Fault::Transient("a".into())), Ok(7)]);
         let op = || async { steps.lock().unwrap().pop_front().unwrap() };
-        // § zemxe46k3.a@6j9ds
         let (out, sent) = measured(with_retry(POLICY, op, tokio::time::sleep)).await;
         assert_eq!((out, sent), (Ok(7), 2));
         let lost = vec![Err(Fault::Ambiguous("timeout".into()))];

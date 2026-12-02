@@ -27,14 +27,14 @@ PUBLIC = (
 )
 # § end yxy5pzfkp
 # The longest retention, 100 years of days, the longest expiry a store write carries.
-# § one pnctq6tx8@0npxx
+# § one pnctq6tx8@9f53y
 RETENTION_MAX_DAYS = EXPIRY_MAX_DAYS
 
 
 def check_retention(days: object, what: str) -> None:
     """Refuses a retention, how many whole days an ended run is kept (I-16), under 1 or over
     36,500."""
-    # § pnctq6tx8@2j3nt
+    # § pnctq6tx8@bgggs
     if not _is_int(days) or not 1 <= days <= RETENTION_MAX_DAYS:
         raise ConfigError(f"{what} must be whole days from 1 to {RETENTION_MAX_DAYS}, not {days!r}")
 
@@ -93,36 +93,36 @@ class Settings:
             max_idle = timedelta(minutes=5) if waiting_store else timedelta(seconds=30)
         return Settings(
             concurrency=16 if service else 1,
-            # § one ry26kkc7v.a@v7cjr
+            # § one ry26kkc7v.a@m5x60
             commit_every=timedelta(0),
             shutdown_grace=timedelta(seconds=25 if service else 5),
             claim_ttl=timedelta(seconds=30),
-            # § one ry26kkc7v.b@px706
+            # § one ry26kkc7v.b@8etvx
             claim_skew=timedelta(seconds=5),
             max_idle=max_idle,
             wait=timedelta(seconds=20),
-            # § one ry26kkc7v.e@5h1jf
+            # § one ry26kkc7v.e@fbh16
             due_page=1000,
             due_pages=10,
             continue_as_new_after=ContinueAsNewAfter(segments=1000, bytes=8 * MIB),
-            # § one ry26kkc7v.c@0zaax
+            # § one ry26kkc7v.c@jbpsd
             dedup_window=timedelta(days=7),
             step_timeout=timedelta(minutes=5),
             retention=30,
-            # § ksmvx2mfk@bsjhy
+            # § ksmvx2mfk@pgnae
             blocked_initial=timedelta(seconds=10 if service else 1),
             blocked_max=timedelta(minutes=10 if service else 1),
             blocked_multiplier=2.0,
             # § end ksmvx2mfk
-            # § one ry26kkc7v.f@zxs2g
+            # § one ry26kkc7v.f@f2gj9
             max_history_bytes=128 * MIB,
-            # § one ry26kkc7v.g@fhr48
+            # § one ry26kkc7v.g@3sycp
             max_history_events=100_000,
-            # § one ry26kkc7v.h@sz1ag
+            # § one ry26kkc7v.h@jn3s5
             max_replay_inbox=10_000,
-            # § one ry26kkc7v.i@mvxr4
+            # § one ry26kkc7v.i@w3rtv
             max_seen=100_000,
-            # § one ry26kkc7v.j@fh0n8
+            # § one ry26kkc7v.j@qr03x
             history_warn_percent=80,
         )
 
@@ -134,7 +134,7 @@ class Settings:
         boundary; `retention` whole days, an `int`.
         """
         unknown = sorted(set(settings) - set(PUBLIC))
-        # § one yxy5pzfkp.a@944qs, yxy5pzfkp.b@02f8w
+        # § one yxy5pzfkp.a@dzt5q, yxy5pzfkp.b@0yfg4
         if unknown:
             raise ConfigError(f"unknown settings {unknown}")
         if settings.get("continue_as_new_after") == 0 and _is_int(

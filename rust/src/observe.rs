@@ -158,7 +158,7 @@ impl Observing {
             // § one vg9yp9xsf@hdx5e
             cost: self.prices.as_ref().map(|p| p.of(op, attempts)),
         };
-        // § yp7fv5sa7.a@8mn6n
+        // § yp7fv5sa7.a@t7sf0
         (self.observe)(&Observed::StoreOp(event));
         result
     }

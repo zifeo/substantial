@@ -128,7 +128,7 @@ impl Attempted {
     }
 }
 
-// § one yp7fv5sa7.a@5n973
+// § one yp7fv5sa7.a@sxra7
 impl Drop for Attempted {
     fn drop(&mut self) {
         self.host.tell(&self.events, || {
@@ -181,18 +181,18 @@ async fn drive(
         step_timeout,
         workflow.heartbeat_timeout(),
     );
-    // § g4kv2kj51@ztcvz
+    // § g4kv2kj51@vbkwc
     let mut code: Option<WorkflowFuture> =
         Some(workflow.start(Context::new(shared.clone()), input_json));
     // § end g4kv2kj51
     let executor = Executor::new();
     // Aborted when dropped, which drops the outcomes of the attempts in flight.
-    // § one v4n6ja42e.a@w3fh5
+    // § one v4n6ja42e.a@b0fz6
     let mut attempts = Tasks::default();
     let attempted: Arc<Inbox<Attempt>> = Arc::default();
     let told: Arc<dyn Ready> = inbox.clone();
     loop {
-        // § k3zma9hjs@hr40c
+        // § k3zma9hjs@01yqb
         if let Some(error) = code_failure(&shared, &mut code) {
             return Ok(block(host, events, workflow, &shared, error).await);
         }
@@ -213,7 +213,7 @@ async fn drive(
             // commits the end it made itself. Dropping the future and the attempts in flight
             // stops the code where it is.
             code = None;
-            // § v4n6ja42e.a@39sfn
+            // § v4n6ja42e.a@8snxa
             attempts = Tasks::default();
             while attempted.pop().is_some() {}
             // § end v4n6ja42e.a
@@ -236,7 +236,7 @@ async fn drive(
             shared.step_ended(call, attempt, outcome, charges)?;
         }
         let next = shared.next();
-        // § awhhtbr5n.b@vt4n7
+        // § awhhtbr5n.b@982tt
         if host.clock.checks_only() {
             let diverged = shared.divergence().or_else(|| match &next {
                 Err(Error::NonDeterminism(m)) => Some(m.clone()),
@@ -265,7 +265,7 @@ async fn drive(
                 })?;
                 let timeout = e.timeout_ms.map(Duration::from_millis);
                 let (clock, done) = (host.clock.clone(), attempted.clone());
-                // § yp7fv5sa7.a@yprtf
+                // § yp7fv5sa7.a@nw36p
                 let observed = Attempted {
                     host: host.clone(),
                     events: events.clone(),
@@ -291,13 +291,13 @@ async fn drive(
                             clock.attempt(&step.name, &step.key, body, timeout, heartbeat);
                         let ended = match AssertUnwindSafe(attempt).catch_unwind().await {
                             Ok(Ok(outcome)) => outcome,
-                            // § one v4n6ja42e@19j1s
+                            // § one v4n6ja42e@cqdf2
                             Ok(Err(Late::Timeout)) => timed_out(timeout),
                             Ok(Err(Late::Silent)) => silent(step.heartbeat),
                             Err(panic) => return done.push(Err(panicked(&*panic))),
                         };
                         observed.end(attempt_outcome(&ended, e.attempt, step.max_attempts));
-                        // § cvnf47vy8@zfjq5
+                        // § cvnf47vy8@ajgja
                         done.push(Ok((e.call, e.attempt, ended, running.charges())));
                     });
                 attempts.push(task);
@@ -364,7 +364,7 @@ async fn drive(
                 let signals = [attempted.clone() as Arc<dyn Ready>, told.clone()];
                 host.clock.wait(&signals, wait.until).await;
             }
-            // § one d9818h4m4@yj88p
+            // § one d9818h4m4@p6yha
             Next::Idle(idle) => return Ok(replay_end::End::Idle(idle)),
             Next::Blocked(error) => {
                 let error = error.try_into()?;
@@ -408,7 +408,7 @@ async fn drive(
 
 /// The outcome of an attempt as the run machine takes it; a value over the limit fails it.
 fn outcome(result: Result<Vec<u8>, Failure>) -> Outcome {
-    // § h8wg39cct.b@gns87
+    // § h8wg39cct.b@8g4c6
     match result.and_then(|bytes| json(bytes).map_err(too_large)) {
         Ok(value) => Outcome::Value(value),
         Err(f) => Outcome::Error(f.into()),
@@ -416,7 +416,7 @@ fn outcome(result: Result<Vec<u8>, Failure>) -> Outcome {
 }
 
 fn silent(heartbeat: Option<Duration>) -> Outcome {
-    // § vvp37rp40@g2ajg
+    // § vvp37rp40@4t64h
     outcome(Err(Failure {
         kind: "StepTimeout".into(),
         message: format!("no heartbeat within {:?}", heartbeat.unwrap_or_default()),
@@ -426,7 +426,7 @@ fn silent(heartbeat: Option<Duration>) -> Outcome {
 }
 
 fn timed_out(timeout: Option<Duration>) -> Outcome {
-    // § aym52h8ch@7stkz
+    // § aym52h8ch@h7z0m
     outcome(Err(Failure {
         kind: "StepTimeout".into(),
         message: format!("attempt past {:?}", timeout.unwrap_or_default()),
@@ -450,17 +450,17 @@ async fn block(
     shared: &Shared,
     mut error: Failure,
 ) -> replay_end::End {
-    // § dxgjekysz.e@nd7wa
+    // § dxgjekysz.e@zc8qx
     if error.kind == "NonDeterminism" && !error.message.ends_with(NEW_VERSION) {
         error.message = format!("{}; {NEW_VERSION}", error.message);
     }
-    // § awhhtbr5n.b@khdxb
+    // § awhhtbr5n.b@e8zfs
     if host.clock.checks_only() {
         host.clock.checked(shared.run(), Some(error.to_string()));
         host.clock.wait(&[], None).await;
     }
     // § end awhhtbr5n.b
-    // § yp7fv5sa7.c@mc85g
+    // § yp7fv5sa7.c@m4kc0
     tracing::warn!("run {} blocked: {error}", shared.run());
     let (workflow, run) = (workflow.name().to_owned(), shared.run().to_owned());
     let end = replay_end::End::Blocked(error.clone().into());
@@ -483,7 +483,7 @@ fn near_limit(
     shared: &Shared,
     limit: b::LimitUse,
 ) {
-    // § yp7fv5sa7.c@zgk53
+    // § yp7fv5sa7.c@a7ch6
     tracing::warn!(
         "run {} near its {} limit: {} of {}",
         shared.run(),
@@ -503,7 +503,7 @@ fn near_limit(
 }
 
 fn input_bytes(input: Option<layout::Value>) -> Result<Vec<u8>> {
-    // § e1dc4dar4.a@c7gxc
+    // § e1dc4dar4.a@rgxgt
     match input.and_then(|v| v.kind) {
         None => Ok(b"{}".to_vec()),
         Some(value::Kind::Json(bytes)) => Ok(bytes),
@@ -541,7 +541,7 @@ fn too_large(e: Error) -> Failure {
 /// an error that ends a run; any other error, a value over the limit included, is the failure that
 /// blocks the run, recording nothing.
 fn end_run(shared: &Shared, result: Result<Vec<u8>>) -> Result<Result<(), Failure>> {
-    // § dxgjekysz@99zw7
+    // § dxgjekysz@afw8m
     let end = match result {
         Ok(bytes) => match completed(bytes) {
             Ok(end) => end,
@@ -562,7 +562,7 @@ fn end_run(shared: &Shared, result: Result<Vec<u8>>) -> Result<Result<(), Failur
 /// Whether an error that leaves the code ends its run failed: a recorded outcome of a verb, the
 /// same at every replay, or the code's own `Fail`.
 fn ends(e: &Error) -> bool {
-    // § dxgjekysz.d@x5917
+    // § dxgjekysz.d@cmzqs
     matches!(
         e,
         Error::Fail(_)
@@ -580,7 +580,7 @@ fn ends(e: &Error) -> bool {
 }
 
 fn completed(bytes: Vec<u8>) -> Result<end::End> {
-    // § h8wg39cct.e@pwgt7
+    // § h8wg39cct.e@5pk4y
     Ok(end::End::Completed(layout::Completed {
         value: Some(json(bytes)?),
     }))
@@ -597,7 +597,7 @@ fn continued(c: Continuation) -> Result<end::End> {
 }
 
 fn failed(shared: &Shared, e: &Error) -> end::End {
-    // § r3sd261h4.b@pv6jz
+    // § r3sd261h4.b@makwk
     let error = match e {
         Error::StepFailed { error, cause } => match shared.step_failure(error, cause) {
             Some(details) => layout::Failure {

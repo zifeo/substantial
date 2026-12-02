@@ -78,7 +78,7 @@ async def test_a_silent_attempt_fails_and_a_beating_one_goes_on() -> None:
     silent = "StepTimeout: no heartbeat within 150 ms"
     async with script(sub, [own, inherited]):
         ended = await (await sub.start(own)).result(timeout=LONG)
-        # § vvp37rp40@1f6q3
+        # § vvp37rp40@q1q81
         assert ended == [silent, "ok", "ok", "ok"]
         ended = await (await sub.start(inherited)).result(timeout=LONG)
         assert ended == [silent, "ok"]
@@ -123,13 +123,13 @@ async def test_a_silent_attempt_is_retried_and_an_undo_has_its_steps_heartbeat()
         assert await (await sub.start(retried)).result(timeout=LONG) == 1, "the second attempt beat"
         assert attempts == [0, 1]
         ended = await (await sub.start(undone)).result(timeout=LONG)
-        # § vvp37rp40.b@xy99c
+        # § vvp37rp40.b@4pebe
         assert ended.startswith("charge.undo: "), ended
         assert "no heartbeat within 150 ms" in ended, ended
 
 
 def test_a_heartbeat_outside_a_step_raises() -> None:
-    # § vvp37rp40.a@nyxt3
+    # § vvp37rp40.a@ng4sx
     with pytest.raises(NotInWorkflow):
         heartbeat()
 

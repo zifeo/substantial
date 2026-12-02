@@ -206,7 +206,7 @@ async fn values_over_64_mib_are_refused() {
         .start(&large, serde_json::json!({ "what": "result" }))
         .await
         .unwrap();
-    // § h8wg39cct.e@ssfbm
+    // § h8wg39cct.e@2ake6
     let error = blocked(&sub, &large, returned.chain()).await;
     assert_eq!(
         (error.kind.as_str(), error.retryable),

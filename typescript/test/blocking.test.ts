@@ -47,7 +47,7 @@ test("an error of the code blocks the run until a fix", async () => {
     await using _worker = env.worker([doubling(false)], script);
     run = await env.start(doubling(false), { n: 2 }, { id: "d" });
     await env.settle();
-    // § hzew2nw4v@4bn6z
+    // § hzew2nw4v@t42kn
     assert.equal(await run.status(), "blocked");
     const [info] = await Array.fromAsync(env.runs(doubling(false)));
     assert.deepEqual([info?.waitingOn, info?.error], ["blocked", broken]);
@@ -148,7 +148,7 @@ test(
     {
       await using _worker = env.worker([catching(false)], script);
       await env.settle();
-      // § rbwstdetg.e@z1w7v
+      // § rbwstdetg.e@bkwrb
       assert.equal(await run.status(), "blocked");
       const [info] = await Array.fromAsync(env.runs(catching(false)));
       assert.equal(info?.error?.type, "NonDeterminism", JSON.stringify(info));
@@ -169,7 +169,7 @@ test(
   withEnv(async (env) => {
     await using _worker = env.worker([refusing], script);
     const run = await env.start(refusing);
-    // § dxgjekysz.d@141aj
+    // § dxgjekysz.d@wjxfa
     const ended = await run.result().then(
       () => undefined,
       (e: unknown) => e,

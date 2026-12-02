@@ -112,7 +112,7 @@ export type CredentialsArg =
 const REFRESH_MS = 5 * 60_000;
 
 export function refuse(url: string, credentials: CredentialsArg): void {
-  // § e9ern38bz.c@en3sv
+  // § e9ern38bz.c@6w0de
   if (credentials !== undefined) {
     throw new ConfigError(`${url} takes no credentials`);
   }
@@ -127,7 +127,7 @@ function required(name: string): string {
 }
 
 function fixed(credentials: CredentialsArg): Credentials | undefined {
-  // § e9ern38bz.c@1hhz9
+  // § e9ern38bz.c@nt2qg
   if (credentials === undefined) {
     throw new ConfigError(
       'an S3 store needs credentials, "env", new Credentials(...) or a provider',
@@ -141,7 +141,7 @@ function fixed(credentials: CredentialsArg): Credentials | undefined {
       `credentials are "env", new Credentials(...) or a provider, not ${credentials}`,
     );
   }
-  // § kesrnhfsp.b@ssv1c
+  // § kesrnhfsp.b@7hgya
   const sessionToken = process.env.AWS_SESSION_TOKEN;
   return new Credentials({
     accessKeyId: required("AWS_ACCESS_KEY_ID"),
@@ -163,7 +163,7 @@ export function resolvePassword(
       `a Redis store takes "env", new Password(...), a provider or undefined, not ${credentials}`,
     );
   }
-  // § kesrnhfsp.b@h7v56
+  // § kesrnhfsp.b@0v9x5
   const username = process.env.REDIS_USERNAME;
   return new Password({
     password: required("REDIS_PASSWORD"),
@@ -200,7 +200,7 @@ class Refreshed<T> {
   }
 
   get(): Promise<T> {
-    // § kesrnhfsp@8379g
+    // § kesrnhfsp@ve4vf
     const c = this.#current;
     if (c !== undefined && (c.expiresAt === undefined || c.expiresAt - Date.now() >= REFRESH_MS)) {
       return Promise.resolve(c.value);
@@ -234,7 +234,7 @@ class Refreshed<T> {
 }
 
 async function ask<T>(provider: () => T | Promise<T>): Promise<T> {
-  // § kesrnhfsp.a@rv112
+  // § kesrnhfsp.a@k7ccv
   try {
     return await provider();
   } catch (e) {
@@ -277,7 +277,7 @@ export class Keys extends Refreshed<Credentials> {
 /** The password of a Redis store's connections, explicit or from a provider. */
 export class Passwords extends Refreshed<Password> {
   constructor(credentials: Password | PasswordProvider, timeoutMs: number) {
-    // § kesrnhfsp.c@vejmb
+    // § kesrnhfsp.c@67s6e
     const provider = credentials as PasswordProvider;
     super(
       async () => {

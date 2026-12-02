@@ -134,10 +134,10 @@ async fn declared_workflows_steps_and_handlers() {
     run.send("name", "ada").await.unwrap();
     run.send("up", 2).await.unwrap();
     let (attempt, total, up, names, refused) = run.result().timeout(LONG).await.unwrap();
-    // § one a03w2yqkz@wnaqn
+    // § one a03w2yqkz@ecqe8
     assert_eq!((attempt, total, up), (2, 10, 3));
     assert_eq!(names, ["ada"]);
-    // § a03w2yqkz.a@70kwh
+    // § a03w2yqkz.a@7xq4a
     assert!(refused.contains("never"), "{refused}");
     assert_eq!(
         ATTEMPTS.load(Ordering::SeqCst),

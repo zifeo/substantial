@@ -17,15 +17,15 @@ def check_key(what: str, value: object) -> str:
     if (
         isinstance(value, str)
         and _KEY.fullmatch(value) is not None
-        # § px8dv58y7@3rreg
+        # § px8dv58y7@jc1xn
         and value not in (".", "..")
         # § end px8dv58y7
-        # § px8dv58y7.b@gcak8
+        # § px8dv58y7.b@wkxhn
         and not value.startswith("substantial.")
         # § end px8dv58y7.b
     ):
         return value
-    # § one px8dv58y7.a@a9844
+    # § one px8dv58y7.a@r8wdj
     raise InvalidArgument(
         f"{what} {value!r} must match [a-z0-9._-]{{1,100}}, . and .. excepted, and not start "
         "with substantial."
@@ -36,7 +36,7 @@ def check_name(what: str, value: object) -> str:
     """Step and message names."""
     if isinstance(value, str) and _NAME.fullmatch(value) is not None:
         return value
-    # § px8dv58y7.a@abpcj
+    # § px8dv58y7.a@6cz2b
     raise InvalidArgument(f"{what} {value!r} must match [A-Za-z0-9._-]{{1,128}}")
     # § end px8dv58y7.a
 
@@ -44,7 +44,7 @@ def check_name(what: str, value: object) -> str:
 def check_sent_name(value: object) -> str:
     """The name of a message sent, by a client or a workflow."""
     name = check_name("message name", value)
-    # § one j69rwh8x9@rfgd6
+    # § one j69rwh8x9@2b3v3
     if name.startswith("substantial."):
         raise InvalidArgument(f"message name {name!r} starts with substantial., which is reserved")
     return name
@@ -56,11 +56,11 @@ RESERVED_STEP = "schedule.next"
 
 def check_step_name(value: object) -> str:
     """A step name of the code: `schedule.next` is `c.schedule()`'s."""
-    # § one vnykycs34.b@0zq9r
+    # § one vnykycs34.b@ac7gy
     if value == RESERVED_STEP:
         raise InvalidArgument(f"the step name {RESERVED_STEP!r} is reserved for c.schedule()")
     name = check_name("step name", value)
-    # § one px8dv58y7.c@9qqd4
+    # § one px8dv58y7.c@wr0vk
     if name.startswith("substantial."):
         raise InvalidArgument(f"step name {name!r} starts with substantial., which is reserved")
     return name

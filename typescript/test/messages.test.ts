@@ -115,7 +115,7 @@ eachAdapter("handlers bound together see past messages in arrival order", async 
   }
   await run.send("go");
   await using _ = script(sub, [ordered]);
-  // § n4zyj94mr@92gzb
+  // § n4zyj94mr@pyd53
   assert.deepEqual(await run.result({ timeout: LONG }), {
     seen: ["add:1", "remove:1", "add:2", "remove:2"],
     adds: [1, 2],

@@ -291,6 +291,7 @@ fn wait(seconds: u32, etag: &Option<String>) -> Option<ListWait> {
     Some(ListWait {
         etag: etag.clone(),
         seconds,
+        inline: false,
     })
 }
 
@@ -580,7 +581,7 @@ async fn an_expiry_is_the_servers_own() {
         at.arg(&expiries).arg("runs/e");
         at.query_async(admin).await.unwrap()
     };
-    // § hxvcx7f2a@facgw
+    // § hxvcx7f2a@0s159
     store
         .create("runs/e", Bytes::from_static(b"one"), Some(1))
         .await
@@ -590,7 +591,7 @@ async fn an_expiry_is_the_servers_own() {
     assert!(left > day - 60_000 && left <= day, "{left}");
     assert!(indexed(&mut admin).await.is_some());
     let read = store.get("runs/e").await.unwrap().unwrap();
-    // § one rz3se15bd@jy70n
+    // § one rz3se15bd@4g2ak
     let digest = {
         use sha1::Digest;
         hex::encode(sha1::Sha1::digest(b"one"))

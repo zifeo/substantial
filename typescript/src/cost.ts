@@ -218,7 +218,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
 function amountsOf(value: unknown, what: string): Record<string, bigint> {
   if (!isObject(value)) throw new ProtocolError(`${what} ${JSON.stringify(value)}`);
   const out: Record<string, bigint> = {};
-  // § one hzh3dr6yh@sb015
+  // § one hzh3dr6yh@9h7e4
   for (const [currency, nano] of Object.entries(value)) {
     if (typeof nano !== "string" || !/^[0-9]+$/.test(nano)) {
       throw new ProtocolError(`${what} ${JSON.stringify(value)}`);
@@ -297,7 +297,7 @@ export function effectiveBudget(
   budget: Budget | undefined,
   declared: Budget | undefined,
 ): layout.Budget | undefined {
-  // § evdz71nzb.a@rvtf3
+  // § evdz71nzb.a@tgmny
   if (budget !== undefined) return budgetProto(budget);
   if (declared !== undefined) return budgetProto(declared);
   return undefined;

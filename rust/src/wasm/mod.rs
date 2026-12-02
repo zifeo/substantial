@@ -120,8 +120,8 @@ impl Module {
         limits: Limits,
         imports: impl FnOnce(&mut Linker<StepState>) -> wasmtime::Result<()>,
     ) -> Result<Self> {
-        // § byxbyrk1c@8nrna
-        // § byxbyrk1c.d@x4tq1
+        // § byxbyrk1c@3vvx7
+        // § byxbyrk1c.d@8fhe3
         if limits.memory == 0 || limits.code_time < TICK {
             return Err(Error::ConfigError(format!(
                 "a Wasm workflow's bounds hold some memory and a code time of a tick at least: {limits:?}"
@@ -145,14 +145,14 @@ impl Module {
         imports(&mut steps).map_err(|e| {
             Error::ConfigError(format!("the embedder's interfaces do not link: {e:#}"))
         })?;
-        // § de970qkh4@hhw58
+        // § de970qkh4@zaa0b
         let steps = steps.instantiate_pre(&component).map_err(|e| {
             Error::ConfigError(format!(
                 "the module imports what neither Substantial nor the embedder gives: {e:#}"
             ))
         })?;
         // § end de970qkh4
-        // § jf9zy7nf7@he4v3
+        // § jf9zy7nf7@hbmfk
         let export = |instance: Option<&ComponentExportIndex>, name: &str| {
             component
                 .get_export_index(instance, name)
@@ -210,7 +210,7 @@ fn engine() -> Result<Engine> {
     static ENGINE: OnceLock<std::result::Result<Engine, String>> = OnceLock::new();
     ENGINE
         .get_or_init(|| {
-            // § ad2tnbnvg@6tm2c
+            // § ad2tnbnvg@k9e94
             // Off by name: an embedder's own wasmtime with default features compiles threads in.
             let mut config = Config::new();
             config
@@ -260,7 +260,7 @@ fn trapped(panic: Option<String>, e: &wasmtime::Error) -> Failure {
 
 /// A module's JSON, checked as a value of the host's own code.
 fn module_value(json: &str) -> std::result::Result<serde_json::Value, serde_json::Error> {
-    // § ea0fw6qrw@326q5
+    // § ea0fw6qrw@cn563
     let value: serde_json::Value = serde_json::from_str(json)?;
     crate::workflow::to_json(&value)?;
     Ok(value)

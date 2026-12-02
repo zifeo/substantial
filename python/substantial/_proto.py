@@ -18,7 +18,7 @@ MAX_VALUE = 64 * 1024 * 1024
 
 def checked(data: bytes) -> bytes:
     """`data`, a JSON encoding, refused past `MAX_VALUE` bytes."""
-    # § h8wg39cct@75etm
+    # § h8wg39cct@my6xc
     if len(data) > MAX_VALUE:
         raise ValueTooLarge(f"a value of {len(data)} bytes is past the limit of {MAX_VALUE} bytes")
     return data
@@ -29,9 +29,9 @@ def dumps(value: object) -> bytes:
     string as one, `{1: x}` as `{"1": x}`, a tuple as a list, and an integer past 2^53 - 1 that a
     JavaScript reader rounds: all four raise `ValueError` instead, and an object it cannot encode
     `TypeError`."""
-    # § z6zyx22ss@1p9p0
+    # § z6zyx22ss@wxb74
     check_json(value)
-    # § one e1dc4dar4@3g3gs
+    # § one e1dc4dar4@jehbp
     return json.dumps(value, allow_nan=False).encode()
 
 
@@ -53,17 +53,17 @@ def check_json(value: object) -> None:
             seen.add(id(v))
         if isinstance(v, dict):
             for k, item in v.items():
-                # § one z6zyx22ss.a@t2tm0
+                # § one z6zyx22ss.a@whvtk
                 if not isinstance(k, str):
                     raise ValueError(f"the key {k!r} is not a string")
                 stack.append(item)
         elif isinstance(v, list):
             stack.extend(v)
         elif isinstance(v, tuple):
-            # § z6zyx22ss.a@s5f60
+            # § z6zyx22ss.a@1vkdx
             raise ValueError(f"the tuple {v!r} is not JSON, which reads it back as a list")
         elif isinstance(v, int) and not isinstance(v, bool) and abs(v) > SAFE:
-            # § z6zyx22ss.e@n9v0k
+            # § z6zyx22ss.e@ksa0x
             raise ValueError(
                 f"{v} is past 2^53 - 1, the largest integer a JSON number holds exactly"
             )

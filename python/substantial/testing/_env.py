@@ -26,6 +26,7 @@ from substantial.durations import millis
 from substantial.errors import InvalidArgument, RunFailed, SubstantialError, WaitTimeout
 from substantial.observe import Metering, Observe
 from substantial.settings import Settings
+from substantial.stores import Object
 from substantial.testing import _time
 from substantial.testing._store import Chaos, Faults
 from substantial.testing._time import Stuck
@@ -58,9 +59,11 @@ class _Client(Substantial):
     def _handle[R](self, workflow: Workflow[..., R], chain: str) -> Run[R]:
         return _Run(self, workflow, chain)
 
-    async def _plan(self, data: plan.PlanInput) -> tuple[str, object]:
+    async def _plan(
+        self, data: plan.PlanInput, read: tuple[str, Object] | None = None
+    ) -> tuple[str, object]:
         self._world.check_loop()
-        return await super()._plan(data)
+        return await super()._plan(data, read)
 
     async def runs(self, workflow: Workflow[..., Any]) -> AsyncIterator[RunInfo]:
         self._world.check_loop()
@@ -191,7 +194,7 @@ class Env(_Client):
     async def _opened_env(cls, ms: int, chaos: Chaos | None, metering: Metering) -> Env:
         world = World(f"testing-{secrets.token_hex(8)}", ms, chaos, metering)
         store = world.store(None)
-        # § bsw9tpftr@a7kk3
+        # § bsw9tpftr@yp0y1
         env = await cls._create(store, prices=metering.prices, observe=metering.observe)
         assert isinstance(env, Env)
         env._attach(world)

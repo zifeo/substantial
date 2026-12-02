@@ -159,7 +159,7 @@ export class Workflows {
       const what = `the retention of workflow ${JSON.stringify(w.name)}`;
       if (w.retention !== undefined) checkRetention(w.retention, what);
       if (!retentions.has(w.name)) retentions.set(w.name, w.retention);
-      // § one pnctq6tx8.a@7yznt
+      // § one pnctq6tx8.a@2abhy
       if (retentions.get(w.name) !== w.retention) {
         throw new ConfigError(
           `the versions of workflow ${JSON.stringify(w.name)} give different retentions`,
@@ -168,7 +168,7 @@ export class Workflows {
     }
   }
 
-  // § pjrbw31h4@s65nz
+  // § pjrbw31h4@ca2zw
   static #key(name: string, version: number | undefined): string {
     return `${name}/${version ?? ""}`;
   }

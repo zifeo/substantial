@@ -99,7 +99,7 @@ async fn create_and_open_run_the_probe() {
         .await
         .unwrap();
     let s = internal::open(&url, keys, retry()).unwrap();
-    // § mgfgmd25p.e@hb3r0
+    // § mgfgmd25p.e@b0pe8
     let probes = s.list("probe/", None, 10, None).await.unwrap().keys;
     assert!(
         probes.is_empty(),
@@ -169,6 +169,7 @@ async fn h3_on_a_plain_s3_server_fails_waiting_listings_for_want_of_an_etag() {
     let wait = Some(ListWait {
         etag: None,
         seconds: 1,
+        inline: false,
     });
     let failure = s.list("q/", None, 10, wait).await.unwrap_err();
     assert!(
@@ -335,7 +336,7 @@ async fn a_listing_without_is_truncated_is_complete() {
 /// rule to add, and one of 30 serves.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_worker_refuses_a_retention_no_lifecycle_rule_expires() {
-    // § cfdckf61n.c@f3wb7
+    // § cfdckf61n.c@fp9k7
     let quick = substantial::Workflow::without_input("quick", |_c| async { Ok(1) });
     let sub = Substantial::create(s3_url("s3").as_str())
         .credentials(s3_credentials())

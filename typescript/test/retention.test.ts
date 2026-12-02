@@ -176,7 +176,7 @@ test(
     const run = await env.start(quick, {}, { id: "q" });
     await env.settle();
     await env.advance(s.days(31));
-    // § one hnjtggsx7.a@5xa45
+    // § one hnjtggsx7.a@gzt9e
     await notFound(run.result());
   }),
 );
@@ -194,7 +194,7 @@ test(
     const run = await env.start(adopting, {}, { id: "p" });
     assert.equal(await run.result(), 2);
     const child = env.run(kept, "child");
-    // § a1ys7at7p@yw0bg
+    // § a1ys7at7p@0d24c
     // The parent's own retention is 30 days, its child's 90.
     await env.advance(s.milliseconds(s.days(30).ms + s.minutes(1).ms));
     await notFound(run.status());
@@ -226,21 +226,21 @@ test(
     });
     const run = await env.start(continuing, {}, { id: "p" });
     assert.equal(await run.result(), 1);
-    // § a1ys7at7p.c@x7cjd
+    // § a1ys7at7p.c@ydt9h
     await env.advance(s.milliseconds(s.days(1).ms + s.minutes(1).ms));
     assert.deepEqual(keys(env, "archives/"), [], "the continued run");
     await notFound(run.status());
     const kid = env.run(lingering, "kid");
     assert.equal(await kid.status(), "suspended");
     // § end a1ys7at7p.c
-    // § n0ge6zsws.a@8ab8g
     // Its end tells a parent its retention removed: the notice is deleted unconsumed.
+    // § n0ge6zsws@r5skw
     await kid.send("go", 2);
     assert.equal(await kid.result(), 2);
     await env.settle();
     assert.deepEqual(keys(env, "queues/"), [], JSON.stringify(keys(env, "")));
+    // § end n0ge6zsws
     await notFound(run.status());
-    // § end n0ge6zsws.a
   }),
 );
 
@@ -263,7 +263,7 @@ test(
     assert.equal(await parent.result(), 0);
     await env.advance(s.milliseconds(s.days(1).ms + s.minutes(1).ms));
     await notFound(parent.status());
-    // § n0ge6zsws@agxeb
+    // § n0ge6zsws@syc29
     const stranger = await env.start(lingering, undefined, { id: "p" });
     await env.settle();
     const kid = env.run(lingering, "kid");
@@ -314,7 +314,7 @@ test(
     assert.equal(await env.run(late, "k4").result(), 4);
     await first.shutdown();
     await using _ = env.worker([returning(true), late], options);
-    // § svx76xx41@6p07z
+    // § svx76xx41@qfc73
     const again = await env.start(returning(true), undefined, { id: "p4" });
     assert.equal(await again.result(), 4);
     // § end svx76xx41
@@ -347,25 +347,23 @@ async function childGone(name: string) {
 }
 
 test("a cancel reaching a child past its retention is dropped", async () => {
+  // § n0ge6zsws@dmk08
   const { store, worker, run } = await childGone("retention-cancel-gone");
-  // § n0ge6zsws.b@krgd5
   await run.send("go", 1);
   assert.equal(await run.result({ timeout: LONG }), 1);
   await worker.shutdown();
   const left = (await store.list("", { maxKeys: 100 })).keys;
   assert.deepEqual(left, ["runs/p", "substantial.json"]);
-  // § end n0ge6zsws.b
 });
 
 test("a cancel never reaches a run that took its child's id", async () => {
+  // § n0ge6zsws@87q9j
   const { sub, worker, run } = await childGone("retention-cancel-retaken");
-  // § n0ge6zsws.b@jh3pe
   const stranger = await sub.start(lingering, undefined, { id: "kid" });
   await run.send("go", 1);
   assert.equal(await run.result({ timeout: LONG }), 1);
   await stranger.send("go", 3);
   assert.equal(await stranger.result({ timeout: LONG }), 3);
-  // § end n0ge6zsws.b
   await worker.shutdown();
 });
 
@@ -379,7 +377,7 @@ test(
     await using _ = env.worker([quick], script);
     const after = await env.start(quick, {}, { id: "after" });
     assert.equal(await after.result(), 1);
-    // § a1ys7at7p.b@tmpvz
+    // § a1ys7at7p.b@82gf9
     await env.advance(s.days(3));
     await notFound(before.status());
     assert.equal(await after.status(), "completed");
@@ -508,6 +506,6 @@ test("a result wait sees its chain removed", async () => {
   const wait = run.result({ timeout: s.seconds(10) });
   await new Promise((resolve) => setTimeout(resolve, 20));
   await store.delete("runs/q");
-  // § one hnjtggsx7.a@vr3c6
+  // § one hnjtggsx7.a@grmhj
   await notFound(wait);
 });

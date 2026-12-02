@@ -1,17 +1,28 @@
 // Client actions as plan machines (I-23): the host performs each store step until the outcome.
+
+import { create } from "@bufbuild/protobuf";
 import type { Core } from "./core.ts";
 import { CoreError, InvalidArgument, ProtocolError } from "./errors.ts";
 import { PlanMachine } from "./machines.ts";
 import { ObserverRaised } from "./observe.ts";
-import type { plan } from "./proto.ts";
+import { boundary, type plan } from "./proto.ts";
 import { perform } from "./stores/open.ts";
-import type { Store } from "./stores/store.ts";
+import type { Store, StoreObject } from "./stores/store.ts";
+
+/** A key's value already read: the plan's first operation on that key, when it is a get, is
+ * answered with it, which sends no request. */
+export type Read = readonly [key: string, value: StoreObject];
 
 type Outcome = Exclude<plan.PlanStep["step"], { case: "store" } | { case: undefined }>;
 
 /** Runs a plan to its outcome, the first step that is not a store operation. */
-export async function runPlan(core: Core, store: Store, input: plan.PlanInput): Promise<Outcome> {
-  for await (const outcome of planOutcomes(core, store, input)) return outcome;
+export async function runPlan(
+  core: Core,
+  store: Store,
+  input: plan.PlanInput,
+  read?: Read,
+): Promise<Outcome> {
+  for await (const outcome of planOutcomes(core, store, input, read)) return outcome;
   throw new ProtocolError("a plan without outcome");
 }
 
@@ -23,13 +34,33 @@ export async function* planOutcomes(
   core: Core,
   store: Store,
   input: plan.PlanInput,
+  read?: Read,
 ): AsyncGenerator<Outcome, void, undefined> {
   let machine: PlanMachine | undefined;
+  let known = read;
   try {
     machine = new PlanMachine(core, input);
     for (;;) {
       const step = machine.next().step;
       if (step.case === "store") {
+        const op = step.value.op;
+        const key =
+          op.case === "get" || op.case === "delete"
+            ? op.value
+            : op.case === "create" || op.case === "cas"
+              ? op.value.key
+              : undefined;
+        if (known !== undefined && key === known[0]) {
+          // § y025f8qen.f@3rfkv
+          const [, object] = known;
+          known = undefined;
+          if (op.case === "get") {
+            const value = { bytes: object.data, etag: object.etag };
+            const result = { case: "object" as const, value };
+            machine.feed(create(boundary.OpResultSchema, { result, attempts: 0 }));
+            continue;
+          }
+        }
         machine.feed(await perform(store, step.value));
         continue;
       }
@@ -77,7 +108,7 @@ export function ulids(bits: (ms: number) => bigint): (ms: number) => string {
   return (ms) => {
     if (!Number.isSafeInteger(ms) || ms < 0) throw new RangeError("a time after 1970");
     let value = ((BigInt(ms) & MAX_MS) << 80n) | bits(ms);
-    // § wtwx1e769.b@ya1kf
+    // § wtwx1e769.b@2zatf
     if (value >> 80n <= last >> 80n) {
       value = last + 1n;
     }
@@ -93,5 +124,5 @@ export function ulids(bits: (ms: number) => bigint): (ms: number) => string {
 }
 
 /** The ULIDs of the process, monotonic across its clients. */
-// § one gpzydmca3.b@95fex
+// § one gpzydmca3.b@skmtc
 export const ulid: (ms: number) => string = ulids(randomBits);

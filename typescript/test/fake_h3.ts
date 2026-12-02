@@ -1,6 +1,7 @@
 // A fake h3 server on 127.0.0.1, ported from the Rust tests: the S3 calls of the store contract on
-// one in-memory bucket, its listings held on the wait headers, lifecycle rules that expire the keys
-// tagged with each retention the tests use, and every request recorded.
+// one in-memory bucket, its listings held on the wait headers and carrying the bodies
+// `x-herald-inline-bytes` asks for, lifecycle rules that expire the keys tagged with each retention
+// the tests use, and every request recorded.
 import { createHash } from "node:crypto";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -8,6 +9,8 @@ import type { AddressInfo } from "node:net";
 const BUCKET = "h3";
 /** The retentions, in days, the bucket's lifecycle rules expire. */
 const EXPIRIES = [1, 30];
+/** The budget of one answer's bodies, 1 MiB. */
+const INLINE_BUDGET = 1 << 20;
 
 /** A quoted digest of the bytes, as S3 answers an ETag. */
 function etagOf(data: Uint8Array): string {
@@ -20,10 +23,23 @@ export interface Listed {
   readonly headers: IncomingHttpHeaders;
   /** Held on its wait etag, then answered with another page: a change ended the wait. */
   readonly woken: boolean;
+  /** The bodies it carried. */
+  readonly inlined: number;
+  /** The listing etag it answered. */
+  readonly etag: string;
 }
 
+/** How a listing asking for bodies is answered: with those that fit in `inlineBudget`, 501 as a
+ * server whose settings state no budget, as a listing without the header, as a server without the
+ * extension, with a count one more than the bodies, or with an empty body written `<HeraldBody/>`. */
+export type Inline = "answered" | "refused" | "unknown" | "miscounted" | "self-closing";
+
 function xmlEscape(text: string): string {
-  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
 }
 
 function error(status: number, code: string): [number, string] {
@@ -53,6 +69,11 @@ export class FakeH3 {
   holds = 0;
   /** Answers waiting listings without their etag, as a server whose listings cannot wait. */
   omitEtag = false;
+  inline: Inline = "answered";
+  /** The body bytes one listing carries at most: 0 carries empty bodies alone. */
+  inlineBudget = INLINE_BUDGET;
+  /** The longest a listing is held, in seconds, as a server that ends a wait early. */
+  maxHold = 20;
   /** The retentions, in days, the bucket's lifecycle rules expire. */
   expiries: readonly number[] = EXPIRIES;
   readonly #server: Server;
@@ -175,7 +196,14 @@ export class FakeH3 {
     const maxKeys = Number(query.get("max-keys") ?? 1000);
     const seconds = headers["x-herald-wait-seconds"];
     const waitEtag = headers["x-herald-wait-etag"];
-    const deadline = performance.now() + Number(seconds ?? 0) * 1000;
+    const asked = headers["x-herald-inline-bytes"] as string | undefined;
+    if (asked !== undefined) {
+      if (!signedHeaders(headers).includes("x-herald-inline-bytes")) throw new Error("unsigned");
+      if (this.inline === "refused") return [...error(501, "NotImplemented"), {}];
+    }
+    const known = this.inline !== "refused" && this.inline !== "unknown";
+    const inline = asked !== undefined && known ? Number(asked) : undefined;
+    const deadline = performance.now() + Math.min(Number(seconds ?? 0), this.maxHold) * 1000;
     let held = false;
     let keys: string[];
     let truncated: boolean;
@@ -198,17 +226,38 @@ export class FakeH3 {
       await Promise.race([changed, new Promise((resolve) => (timer = setTimeout(resolve, left)))]);
       clearTimeout(timer);
     }
-    this.listed.push({ prefix, headers, woken: held && waitEtag !== etag });
     let xml =
       '<?xml version="1.0" encoding="UTF-8"?>' +
       '<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">' +
       `<Name>${BUCKET}</Name><Prefix>${xmlEscape(prefix)}</Prefix><KeyCount>${keys.length}` +
       `</KeyCount><MaxKeys>${maxKeys}</MaxKeys><IsTruncated>${truncated}</IsTruncated>`;
-    for (const key of keys)
-      xml += `<Contents><Key>${xmlEscape(key)}</Key><Size>0</Size></Contents>`;
+    // The page and its bodies from one state, in page order while each fits in what the budget
+    // leaves.
+    let [left, past, inlined] = [this.inlineBudget, false, 0];
+    for (const key of keys) {
+      const data = this.objects.get(key) as Uint8Array;
+      xml += `<Contents><Key>${xmlEscape(key)}</Key><ETag>${xmlEscape(etagOf(data))}</ETag>`;
+      xml += `<Size>${data.length}</Size>`;
+      if (inline !== undefined && data.length <= inline) {
+        past ||= data.length > left;
+        if (!past) {
+          left -= data.length;
+          inlined += 1;
+          const body = Buffer.from(data).toString("base64");
+          xml += "<HeraldVersionId>1</HeraldVersionId>";
+          const empty = body === "" && this.inline === "self-closing";
+          xml += empty ? "<HeraldBody/>" : `<HeraldBody>${body}</HeraldBody>`;
+        }
+      }
+      xml += "</Contents>";
+    }
     xml += "</ListBucketResult>";
+    this.listed.push({ prefix, headers, woken: held && waitEtag !== etag, inlined, etag });
     const answer: Record<string, string> = {};
     if (seconds !== undefined && !this.omitEtag) answer["x-herald-listing-etag"] = etag;
+    if (inline !== undefined) {
+      answer["x-herald-inline-count"] = String(inlined + (this.inline === "miscounted" ? 1 : 0));
+    }
     return [200, xml, answer];
   }
 }

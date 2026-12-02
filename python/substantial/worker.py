@@ -61,7 +61,7 @@ def agent_config(
         due_page=s.due_page,
         due_pages=s.due_pages,
         op_retries=OP_RETRIES,
-        # § one gpzydmca3.a@djrjm
+        # § one gpzydmca3.c@5wpbt
         seed=secrets.token_bytes(32) if seed is None else seed,
         settings=run.RunSettings(
             commit_every_ms=millis(s.commit_every),
@@ -106,7 +106,7 @@ class _Replays:
     def spawn(self, chain: str, data: run.RunInput, due_at: layout.Time | None) -> None:
         """A replay of `chain`, whose current run is `data.run`, which logs and observers name."""
         start = data.start
-        # § pjrbw31h4@3swh0
+        # § pjrbw31h4@y93r1
         version = start.version if start.HasField("version") else None
         workflow = self.workflows.get(start.workflow, version)
         # § end pjrbw31h4
@@ -186,13 +186,13 @@ class Worker:
     @property
     def alive(self) -> bool:
         """Whether its loop runs: started, and neither stopped nor dead."""
-        # § pgv9r1j12.a@1br9f
+        # § pgv9r1j12.a@3c687
         return self._task is not None and not self._task.done()
 
     @property
     def error(self) -> BaseException | None:
         """The error that killed its loop, else `None`."""
-        # § pgv9r1j12.a@kz0n5
+        # § pgv9r1j12.a@9we1h
         task = self._task
         if task is None or not task.done() or task.cancelled():
             return None
@@ -227,7 +227,7 @@ class Worker:
     def _stopped(self, task: asyncio.Task) -> None:
         """Makes a worker that dies loud at once: its error is logged and fails the waits of
         its namespace, before `shutdown` raises it again."""
-        # § pgv9r1j12@evfba
+        # § pgv9r1j12@xbs5j
         if task.cancelled() or (error := task.exception()) is None:
             return
         log.error("worker %s stopped: %s", self._id, error, exc_info=error)
@@ -242,7 +242,7 @@ class Worker:
     def _wake_workflow(self, workflow: str) -> None:
         """Wakes the agent at once on `workflow`, as after a start or a send from this
         process: it lists that workflow's due entries alone."""
-        # § c46hgkfse@6979v
+        # § c46hgkfse@qbd2j
         self._events.put_nowait(("wake_workflow", workflow))
 
     async def shutdown(self) -> None:
@@ -257,13 +257,13 @@ class Worker:
         of a crashed worker whose claim expires by then, then stops as `shutdown` does once
         nothing is due by then and nothing is in flight; raises the worker's error if it died.
         Starts the worker if it was not."""
-        # § cjtegwkna@9qvvx
+        # § cjtegwkna@ez6vk
         if not isinstance(within, timedelta) or within < timedelta(0):
             raise InvalidArgument(f"within is a timedelta, not negative, not {within!r}")
         task = self._task if self._task is not None else self._start()
         self._events.put_nowait(("drain", self._clock.now().ms + millis(within)))
         # § end cjtegwkna
-        # § cjtegwkna.a@4wczd
+        # § cjtegwkna.a@9khe1
         try:
             await asyncio.shield(task)
         except asyncio.CancelledError:
@@ -273,10 +273,10 @@ class Worker:
 
     async def serve(self) -> None:
         """Runs until a SIGTERM or a Ctrl-C (SIGINT), or until cancelled, then shuts down."""
-        # § dh7y75pvn.a@s5ga7
+        # § dh7y75pvn.a@2b5g4
         task = self._start()
         loop = asyncio.get_running_loop()
-        # § one k6m3smdpk@ky9m4
+        # § one k6m3smdpk@e3405
         for sig in (signal.SIGTERM, signal.SIGINT):
             loop.add_signal_handler(sig, self._events.put_nowait, ("shutdown",))
         try:
@@ -291,7 +291,7 @@ class Worker:
     def _skewed(self, skewed: agent.AgentCommand.Skewed) -> None:
         """The agent left a chain alone for a worker whose clock is right."""
         segment_at, now = time_of(skewed.segment_at), time_of(skewed.now)
-        # § yp7fv5sa7.c@43b00
+        # § yp7fv5sa7.c@bgv6c
         log.error(
             "run %s of chain %s left alone: this worker's clock, %s, is behind its last segment, "
             "%s, by more than claim_skew",
@@ -327,7 +327,7 @@ class Worker:
                 events.put_nowait(("died", e.error))
 
         try:
-            # § cfdckf61n.c@66yxa
+            # § cfdckf61n.c@zzp5j
             retentions = [r for r in self._workflows.retentions.values() if r is not None]
             # Before it serves anything: a run written with a retention no rule expires would
             # never be removed. A `create` or `open` a crash stops halfway leaves its probe keys,
@@ -365,7 +365,7 @@ class Worker:
                         await clock.wait({events.signal()}, at)
                     if events.empty():
                         if past_grace and clock.elapsed() >= grace_ends:  # type: ignore[operator]
-                            # § dh7y75pvn.b@vg22v
+                            # § dh7y75pvn.b@dqbh9
                             replays.stop_all()
                             grace_ends = clock.elapsed() + grace
                         continue
@@ -390,7 +390,7 @@ class Worker:
                     elif kind == "drain":
                         machine.drain(layout.Time(ms=event[1]))
                     elif kind == "shutdown" and grace_ends is None:
-                        # § dh7y75pvn@ajgz3
+                        # § dh7y75pvn@pb25h
                         grace = millis(self._settings.shutdown_grace)
                         grace_ends = clock.elapsed() + grace
                         machine.shutdown()

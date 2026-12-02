@@ -105,7 +105,7 @@ impl<O: Serialize + Send + 'static> Workflow<O> {
             let f = f.clone();
             Box::pin(async move {
                 let input: I = serde_json::from_slice(&input)?;
-                // § one dxgjekysz.a@7wyrn
+                // § one dxgjekysz.a@w9asw
                 Ok(to_json(&f(c, input).await?)?)
             })
         };
@@ -253,7 +253,7 @@ impl Workflows {
             if let Some(r) = w.retention {
                 check_retention(r, &format!("the retention of workflow {name:?}"))?;
             }
-            // § one pnctq6tx8.a@nrpqy
+            // § one pnctq6tx8.a@25pbf
             if *retentions.entry(name).or_insert(w.retention) != w.retention {
                 return Err(Error::ConfigError(format!(
                     "the versions of workflow {name:?} give different retentions"
@@ -322,7 +322,7 @@ impl Retry {
             )));
         }
         if self.deadline.is_some_and(|d| d.is_zero()) {
-            // § s0a5x1qed.a@g45bm
+            // § s0a5x1qed.a@fdrx1
             return Err(Error::InvalidArgument(
                 "a retry's deadline must be positive".into(),
             ));
@@ -363,7 +363,7 @@ pub(crate) fn json(bytes: Vec<u8>) -> Result<layout::Value> {
             limit: MAX_VALUE,
         });
     }
-    // § one e1dc4dar4@0p3jv
+    // § one e1dc4dar4@x5agh
     Ok(layout::Value {
         kind: Some(value::Kind::Json(bytes)),
     })

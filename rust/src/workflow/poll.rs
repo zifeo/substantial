@@ -101,7 +101,7 @@ impl<T: DeserializeOwned + Send + 'static> IntoFuture for Poll<T> {
                     return Ok(Some(value));
                 }
                 // § end c5kkpjdz5.b
-                // § c5kkpjdz5@gn8rv
+                // § c5kkpjdz5@rw2vq
                 let left = deadline - c.now().await?;
                 // A negative left is not a std duration: the timeout passed.
                 let Ok(left) = left.to_std() else {

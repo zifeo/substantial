@@ -39,7 +39,7 @@ async fn an_ended_run_is_written_to_expire_after_its_retention() {
         let run = sub.start(&quick(), ()).id("q").await.unwrap();
         assert_eq!(run.result().timeout(LONG).await.unwrap(), 1, "{}", ns.name);
         worker.shutdown().await.unwrap();
-        // § a1ys7at7p.a@zarg9
+        // § a1ys7at7p.a@skphh
         let expiries: Vec<Option<u32>> = (recording.writes().into_iter())
             .filter(|(k, _)| k == "runs/q")
             .map(|(_, expiry)| expiry)
@@ -85,9 +85,8 @@ async fn the_keys_of_a_removed_run_never_come_back() {
         assert_eq!(run.read::<u32>("p").await.unwrap(), Some(1), "{}", ns.name);
         // As its expiry removes it.
         store.delete("runs/q").await.unwrap();
-        // § rbvr70kyv.b@tqym7
+        // § qkh68yrf1.b@y5s89
         let late = late_wakeup("publishing");
-        // § qkh68yrf1.a@ck2m1
         store.create(&late, Default::default(), None).await.unwrap();
         internal::wake(&worker);
         eventually(
@@ -103,8 +102,7 @@ async fn the_keys_of_a_removed_run_never_come_back() {
         assert!(run.read::<u32>("p").await.unwrap().is_none(), "{}", ns.name);
         assert!(keys(&*store, "runs/q").await.is_empty(), "{}", ns.name);
         assert!(keys(&*store, "archives/").await.is_empty(), "{}", ns.name);
-        // § end qkh68yrf1.a
-        // § end rbvr70kyv.b
+        // § end qkh68yrf1.b
         worker.shutdown().await.unwrap();
     }
 }

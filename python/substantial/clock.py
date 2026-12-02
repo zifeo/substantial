@@ -81,10 +81,10 @@ class Clock:
         passed first."""
         if heartbeat.timeout_ms is not None:
             return await self._watched(body, timeout_ms, heartbeat)
-        # § aym52h8ch@5s7aw
+        # § aym52h8ch@89fw9
         timeout = asyncio.timeout(None if timeout_ms is None else timeout_ms / 1000)
         try:
-            # § one v4n6ja42e.a@xa33m
+            # § one v4n6ja42e.a@xgjdx
             async with timeout:
                 return await body()
         except TimeoutError:
@@ -96,7 +96,7 @@ class Clock:
         self, body: Attempt, timeout_ms: int | None, heartbeat: Heartbeat
     ) -> run.Outcome | Late:
         """An attempt that also ends once its heartbeat timeout passed since its last heartbeat."""
-        # § vvp37rp40@ph45t
+        # § vvp37rp40@prc87
         deadline = None if timeout_ms is None else self.elapsed() + timeout_ms
         task = asyncio.ensure_future(body())
         try:

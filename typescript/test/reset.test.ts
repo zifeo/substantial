@@ -31,7 +31,7 @@ test(
     assert.deepEqual(await run.result(), ["a", "now", "b"]);
     const kinds = (await run.history()).map((e) => e.kind);
     assert.deepEqual(kinds, ["step", "message", "step", "completed"]);
-    // § grzez328c@51gfk
+    // § grzez328c@hbp7n
     await run.retry({ keep: 1 });
     assert.deepEqual(
       await run.result(),
@@ -49,7 +49,7 @@ test(
     await using _worker = env.worker([ordered], script);
     const run = await env.start(ordered);
     await env.settle();
-    // § grzez328c.a@c96tz
+    // § grzez328c.a@rm24t
     const live = run.retry({ keep: 0 });
     await assert.rejects(live, s.InvalidArgument);
     await run.send("go", "now");

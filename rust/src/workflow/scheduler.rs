@@ -257,7 +257,7 @@ impl Shared {
                 kind: ErrorKind::Ended,
                 ..
             }) => {
-                // § vkpvtd54g.a@wvatt
+                // § vkpvtd54g.a@67f6n
                 state.core_ended = true;
                 state.waits.clear();
                 Err(history_too_large())
@@ -374,7 +374,7 @@ impl Shared {
 
     /// Tells the run machine of every wait whose predicate now holds.
     pub(crate) fn evaluate_waits(&self) -> Result<()> {
-        // § k3zma9hjs.a@987d3
+        // § k3zma9hjs.a@wysns
         let waits = std::mem::take(&mut self.lock().waits);
         let (held, pending): (Vec<_>, Vec<_>) = waits.into_iter().partition(|(_, p)| p());
         let mut state = self.lock();
@@ -484,7 +484,7 @@ const LONGEST_MS: u64 = (1 << 53) - 1;
 /// `InvalidArgument` for a call carrying a duration past `LONGEST_MS`.
 fn check_durations(call: &b::call::Call) -> Result<()> {
     use b::call::Call;
-    // § b60bm4szk@r9j6k
+    // § b60bm4szk@ks6g6
     let durations: Vec<u64> = match call {
         Call::SleepMs(ms) => vec![*ms],
         Call::Wait(w) => w.timeout_ms.into_iter().collect(),
@@ -527,7 +527,7 @@ impl Future for CallFuture {
     fn poll(mut self: Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> Poll<Self::Output> {
         if let Some(call) = self.call.take() {
             check_durations(&call)?;
-            // § wv67rmrjm.a@2efem
+            // § wv67rmrjm.a@b4h6t
             let called = match (call, self.step.take()) {
                 (b::call::Call::Step(step), Some(spec)) => self.shared.call_step(step, spec)?,
                 (call, None) => self.shared.call(call)?,

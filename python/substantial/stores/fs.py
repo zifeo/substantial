@@ -87,7 +87,7 @@ def _sync_dir(path: Path) -> None:
 def _ensure_dirs(root: Path, directory: Path) -> bool:
     """Creates the missing directories between `root` and `directory`, each fsynced in its
     parent; false when a sweep removed one of them meanwhile, for the caller to try again."""
-    # § c7pz5rk26.b@petmz
+    # § c7pz5rk26.b@cvqvd
     missing = []
     at = directory
     while at != root and not at.is_dir():
@@ -167,7 +167,7 @@ class _Version:
 
 def _read(path: Path) -> _Version | None:
     """A version, `None` when it is missing."""
-    # § qf98sbvzj@gf7gq
+    # § qf98sbvzj@bh2cs
     try:
         file = path.read_bytes()
     except (FileNotFoundError, NotADirectoryError):
@@ -203,7 +203,7 @@ def _latest(directory: Path) -> tuple[int, _Version] | None:
     latest one and every one written during the listing stay: the listing shows the latest at its
     start, and the next ones are found by name. A version gone when read was superseded, and is
     listed again."""
-    # § j4b9rkhg8.c@nk93h
+    # § j4b9rkhg8.c@a5z1n
     while True:
         started = time.monotonic()
         listed = _versions(directory)
@@ -245,7 +245,7 @@ Linked = Literal["linked", "taken", "no directory"]
 def _link(tmp: Path, directory: Path, n: int) -> Linked:
     """Writes version `n` of the key directory by linking `tmp` to it, which fails if the version
     exists."""
-    # § j4b9rkhg8@186tx
+    # § j4b9rkhg8@vz5y6
     path = directory / _version(n)
     try:
         os.link(tmp, path)
@@ -260,7 +260,7 @@ def _link(tmp: Path, directory: Path, n: int) -> Linked:
         # On NFS a link that succeeded may still report an error.
         raise Ambiguous(f"link {path}: {e}") from e
     try:
-        # § one kkad6aqxp.c@r0n98
+        # § one kkad6aqxp.c@y9ehn
         _sync_dir(directory)
     except OSError as e:
         raise Ambiguous(f"sync directory {directory}: {e}") from e
@@ -281,7 +281,7 @@ def _clean(directory: Path, now: int) -> None:
     """Removes the versions below the latest whose successor is `SUPERSEDED_KEPT_S` old at `now`,
     the store's clock, the lowest first, so a version is gone only once every version below it
     is."""
-    # § j4b9rkhg8.b@rs6ny
+    # § j4b9rkhg8.b@840y8
     listed = _versions(directory)
     kept = int(SUPERSEDED_KEPT_S * 1000)
     for low, high in itertools.pairwise(listed):
@@ -322,10 +322,10 @@ def _write_after_latest(
 
 
 def _create(root: Path, key: str, data: bytes, at: int, now: int) -> Create:
-    # § c7pz5rk26@mkf47
+    # § c7pz5rk26@4xnzn
     check_key(key)
     directory = root / key
-    # § one j4b9rkhg8.d@bg4h0
+    # § one j4b9rkhg8.d@8dysj
     inc = secrets.token_bytes(16)
     tmp = _write_temporary(root, data, at, inc)
     try:
@@ -339,7 +339,7 @@ def _create(root: Path, key: str, data: bytes, at: int, now: int) -> Create:
 
 
 def _cas(root: Path, key: str, data: bytes, etag: str, at: int, now: int) -> Cas:
-    # § j4b9rkhg8@5cfxr
+    # § j4b9rkhg8@6nnss
     check_key(key)
     directory = root / key
     parsed = _parse_etag(etag)
@@ -353,7 +353,7 @@ def _cas(root: Path, key: str, data: bytes, etag: str, at: int, now: int) -> Cas
         if _exists(directory / _version(n + 1)):
             return "mismatch"
         found = _read(directory / _version(n))
-        # § one kkad6aqxp.a@rt197
+        # § one kkad6aqxp.a@wgbwx
         if found is None or found.inc != inc or _gone(found.at, now):
             return "mismatch"
         if time.monotonic() - started >= SUPERSEDED_KEPT_S:
@@ -367,7 +367,7 @@ def _cas(root: Path, key: str, data: bytes, etag: str, at: int, now: int) -> Cas
 
 
 def _get(root: Path, key: str, now: int) -> Object | None:
-    # § dfd6vt90h.a@dpsh4
+    # § dfd6vt90h.a@xv0wa
     check_key(key)
     latest = _latest(root / key)
     if latest is None or _gone(latest[1].at, now):
@@ -380,7 +380,7 @@ def _bury(root: Path, directory: Path, now: int, *, only_expired: bool) -> bool:
     """Writes a tombstone after the latest version of `directory` when that one reads as present
     at `now`, or, with `only_expired`, as past its expiry: a write naming an earlier version then
     finds its successor taken."""
-    # § j4b9rkhg8.a@b5sph
+    # § j4b9rkhg8.a@s4jjb
     tmp: Path | None = None
     try:
         while True:
@@ -409,7 +409,7 @@ def _bury(root: Path, directory: Path, now: int, *, only_expired: bool) -> bool:
 
 
 def _delete(root: Path, key: str, now: int) -> None:
-    # § dfd6vt90h.d@s7mwk
+    # § dfd6vt90h.d@eg3cq
     check_key(key)
     _bury(root, root / key, now, only_expired=False)
 
@@ -421,7 +421,7 @@ def _reclaim(root: Path, directory: Path, now: int) -> None:
     The tombstone goes first: a create that read it links the version after it, which stays. A
     directory goes only by `rmdir`, which fails while it holds anything, so it never takes a
     version linked into it; a link that finds its directory gone makes it again."""
-    # § w8a4smsae@meftc
+    # § w8a4smsae@rdr90
     listed = _versions(directory)
     if len(listed) == 1:
         path = directory / _version(listed[0])
@@ -437,7 +437,7 @@ def _reclaim(root: Path, directory: Path, now: int) -> None:
         if not (old and buried):
             return
         path.unlink(missing_ok=True)
-    # § one w8a4smsae.a@pr6f7
+    # § one w8a4smsae.a@vjvk2
     at = directory
     while at != root:
         try:
@@ -474,7 +474,7 @@ def _sweep(root: Path, now: int) -> int:
     buried long enough with their empty parents; how many keys it buried. Every step is a link
     that may fail or a removal that may find nothing, so sweeps of several processes may
     overlap."""
-    # § qf98sbvzj.a@mhf5e
+    # § qf98sbvzj.a@tqs74
     directories: list[Path] = []
     _key_dirs(root, True, directories)
     buried = 0
@@ -575,7 +575,7 @@ class FsStore:
 
     def _sweep_when_due(self) -> None:
         """Starts a sweep in a thread of its own at open and then daily."""
-        # § qf98sbvzj.a@bnhaw
+        # § qf98sbvzj.a@vvq20
         now = self._clock()
         if self._swept is not None and now - self._swept < DAY_MS:
             return

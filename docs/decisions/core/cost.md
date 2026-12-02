@@ -62,8 +62,6 @@ On S3 a run costs its requests, and a step may cost money of its own (I-27, I-28
 
 The cost of a namespace on S3 is its requests ([Architecture](../../architecture.md#monthly-cost-on-s3)). These bounds make it predictable.
 
-**§ <a id="aqrdmj10z">aqrdmj10z</a> ~~A wakeup reads at most one snapshot and the segments after it, at most `snapshot_every - 1`, and none a worker still holds of the run.~~**
-
 A chain's current run lives whole in its head, so a wakeup reads one object, and a worker that wrote the head last knows it already: a stale copy only loses its first compare-and-set, after which the worker reads the head again.
 
 **§ <a id="hdzwp5tnf">hdzwp5tnf</a> A wakeup reads one object of its chain, its head, or none when its worker holds the head it wrote last.**

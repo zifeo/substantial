@@ -10,6 +10,7 @@ mod redis;
 pub(crate) mod retry;
 mod s3;
 
+use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -67,12 +68,19 @@ pub const DAY_MS: u64 = 86_400_000;
 pub struct Listing {
     pub keys: Vec<String>,
     pub etag: Option<String>,
+    /// The values the answer carried, by key, as a `get` of each would read them: only for a
+    /// listing that asked for them (`ListWait::inline`), on a store that can, and never all of
+    /// them for sure.
+    pub inline: BTreeMap<String, Object>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ListWait {
     pub etag: Option<String>,
     pub seconds: u32,
+    /// Asks the answer to carry the values of the keys it lists, which a store that cannot leaves
+    /// out.
+    pub inline: bool,
 }
 
 /// The store failed after the adapter's own retries.
@@ -98,7 +106,7 @@ pub type StoreFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, StoreFailure
 /// The futures are boxed so that a store can be chosen at run time (`Arc<dyn Store>`), which
 /// `async fn` in a trait does not allow.
 pub trait Store: Send + Sync {
-    // § karttrcdb@qndag
+    // § karttrcdb@j2mkm
     fn capabilities(&self) -> Capabilities;
     /// Connects, failing with `ConfigError` on a store the adapter cannot use; the operations
     /// connect too when it was not called.
@@ -111,7 +119,7 @@ pub trait Store: Send + Sync {
         expiry: Option<u32>,
     ) -> StoreFuture<'a, Create>;
     /// Replaces the value whose ETag is `etag`, atomically with every other operation on `key`.
-    // § one kkad6aqxp@a2dxw
+    // § one kkad6aqxp@d2d2r
     fn cas<'a>(
         &'a self,
         key: &'a str,
@@ -161,7 +169,7 @@ pub(crate) fn digest_etag(bytes: &[u8]) -> String {
 
 /// Opens the adapter a URL names (I-16); the scheme alone picks it, nothing is detected.
 pub fn open(url: &str, credentials: &Credentials, retry: StoreRetry) -> Result<Arc<dyn Store>> {
-    // § e9ern38bz@zwz1t
+    // § e9ern38bz@04yff
     retry.validate()?;
     if let Some(ns) = url.strip_prefix("memory://") {
         refuse_query(url, ns)?;
@@ -196,7 +204,7 @@ pub fn open(url: &str, credentials: &Credentials, retry: StoreRetry) -> Result<A
             "{scheme} stores are not available in this host yet; {SUPPORTED}"
         )));
     }
-    // § e9ern38bz.a@eys9z
+    // § e9ern38bz.a@gc8sf
     Err(Error::ConfigError(format!(
         "unknown scheme in {url:?}; {SUPPORTED}"
     )))
@@ -208,7 +216,7 @@ const SUPPORTED: &str = "the supported schemes are memory://, file:, s3://, s3+h
      rediss+cluster://";
 
 fn refuse_query(url: &str, rest: &str) -> Result<()> {
-    // § e9ern38bz.b@mxnqf
+    // § e9ern38bz.b@6e7cd
     if rest.contains('?') {
         return Err(Error::ConfigError(format!(
             "{url:?} takes no query parameters"
@@ -222,7 +230,7 @@ fn refuse_query(url: &str, rest: &str) -> Result<()> {
 
 /// Performs one `StoreOp` of the core and answers with its `OpResult`.
 pub(crate) async fn perform(store: &dyn Store, op: b::StoreOp) -> b::OpResult {
-    // § zemxe46k3.a@hxm5h
+    // § zemxe46k3.a@7sebe
     let (result, attempts) = attempts::measured(perform_once(store, op)).await;
     b::OpResult {
         result: Some(result),
@@ -268,6 +276,7 @@ async fn perform_once(store: &dyn Store, op: b::StoreOp) -> op_result::Result {
             let wait = l.wait.map(|w| ListWait {
                 etag: w.etag,
                 seconds: w.seconds,
+                inline: false,
             });
             match store
                 .list(&l.prefix, l.start_after.as_deref(), l.max_keys, wait)

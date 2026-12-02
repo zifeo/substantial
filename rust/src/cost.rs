@@ -141,7 +141,7 @@ pub struct Cost {
 
 /// Amounts as decimal strings, as they may pass 2^53.
 mod decimal {
-    // § hzh3dr6yh@sp5ww
+    // § hzh3dr6yh@gmdec
     use std::collections::BTreeMap;
 
     use serde::{Deserialize, Deserializer, Serializer};
@@ -244,7 +244,6 @@ mod tests {
     #[test]
     fn the_named_table_and_its_shares() {
         let p = Prices::named("aws-s3-standard-us-east-1-2026-11-09").unwrap();
-        // § vg9yp9xsf@gb5de
         assert_eq!(p.of("create", 2).nano, 10_000);
         assert_eq!(p.of("get", 1).nano, 400);
         assert_eq!(p.of("delete", 3).nano, 0);
@@ -263,7 +262,6 @@ mod tests {
             "store": {"create": 1, "cas": 1, "get": 2, "list": 3, "delete": 0, "requests": 7, "amounts": {}},
             "steps": {"pay": {"USD": "5"}},
             "children": {"create": 0, "cas": 0, "get": 0, "list": 0, "delete": 0, "requests": 0, "amounts": {}}}"#;
-        // § hzh3dr6yh@a4twy
         let cost: Cost = serde_json::from_str(json).unwrap();
         assert_eq!(cost.amounts["USD"], 9_007_199_254_740_993);
         assert_eq!(cost.steps["pay"]["USD"], 5);

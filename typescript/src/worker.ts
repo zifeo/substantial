@@ -47,7 +47,7 @@ export const LOOP = "worker ";
 const OP_RETRIES = 5;
 
 function randomSeed(): Uint8Array {
-  // § gpzydmca3.a@fja39
+  // § gpzydmca3.c@zm0hm
   return crypto.getRandomValues(new Uint8Array(32));
 }
 
@@ -203,7 +203,7 @@ export class Worker {
 
   static {
     wakeWorker = (worker) => worker.#wake();
-    // § one c46hgkfse@y86bj
+    // § one c46hgkfse@pef1r
     wakeWorkerOn = (worker, workflow) => worker.#events.push({ kind: "wakeWorkflow", workflow });
     restartWorker = (worker, incarnation) => worker.#start(incarnation);
     leaveWorker = (worker, graceMs) => worker.#events.push({ kind: "shutdown", graceMs });
@@ -253,7 +253,7 @@ export class Worker {
       try {
         loop.result();
       } catch (error) {
-        // § pgv9r1j12@hnt01
+        // § pgv9r1j12@z3jcr
         this.#failure = { error };
         console.error(`substantial: worker ${id} died:`, error);
         this.#hooks.died(error);
@@ -313,8 +313,8 @@ export class Worker {
 
   /** Runs until a SIGTERM or a Ctrl-C (SIGINT), or until `shutdown()`, then shuts down. */
   async serve(): Promise<void> {
-    // § dh7y75pvn.a@k8e0f
-    // § k6m3smdpk@9nbrx
+    // § dh7y75pvn.a@kx4ky
+    // § k6m3smdpk@9q7a0
     const terminate = () => this.#events.push({ kind: "shutdown" });
     process.on("SIGTERM", terminate);
     // § end k6m3smdpk
@@ -338,7 +338,7 @@ export class Worker {
     let grace = 0;
     let graceEnds: number | undefined;
     try {
-      // § cfdckf61n.c@a7g91
+      // § cfdckf61n.c@5qgks
       // Before it serves anything: a run written with a retention no rule expires would never be
       // removed. A `create` or `open` a crash stops halfway leaves its probe keys, `probe/<id>/`,
       // which only their expiry of 1 day removes.
@@ -386,7 +386,7 @@ export class Worker {
                 "by more than claim_skew",
             );
             // The agent released the run already: telling is all there is to do.
-            // § yp7fv5sa7.c@c5q39
+            // § yp7fv5sa7.c@n811a
             this.#metering.tell(new Skewed(left, current, at, clockNow));
             break;
           }
@@ -403,7 +403,7 @@ export class Worker {
             const event = events.take();
             if (event === undefined) {
               if (graceEnds !== undefined && pastGrace && clock.elapsed() >= graceEnds) {
-                // § dh7y75pvn.b@4w440
+                // § dh7y75pvn.b@rq0xb
                 replays.stopAll();
                 graceEnds = clock.elapsed() + grace;
               }
@@ -437,7 +437,7 @@ export class Worker {
                 break;
               case "shutdown":
                 if (graceEnds === undefined) {
-                  // § dh7y75pvn@csdhq
+                  // § dh7y75pvn@mxvkd
                   grace = event.graceMs ?? this.#settings.shutdownGrace.ms;
                   graceEnds = clock.elapsed() + grace;
                   machine.shutdown();

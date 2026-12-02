@@ -52,7 +52,7 @@ export class MemoryStore implements Store {
       throw new ConfigError(`a memory store needs a namespace, not ${ns}`);
     }
     this.#clock = clock;
-    // § e9ern38bz.d@p14ng
+    // § e9ern38bz.d@8fjdn
     let objects = namespaces.get(ns);
     if (objects === undefined) {
       objects = new Map();
@@ -80,7 +80,7 @@ export class MemoryStore implements Store {
   }
 
   #write(key: string, data: Uint8Array, expiry: number | undefined): void {
-    // § r4rsq6spn.a@9ng1a
+    // § r4rsq6spn.a@vyzqx
     this.#objects.set(key, data.slice());
     if (expiry === undefined) this.#expiries.delete(key);
     else this.#expiries.set(key, this.#clock() + expiry * DAY_MS);
@@ -88,7 +88,7 @@ export class MemoryStore implements Store {
 
   async create(key: string, data: Uint8Array, expiry: number | undefined): Promise<Create> {
     checkDays(expiry);
-    // § dfd6vt90h@v0yzg
+    // § dfd6vt90h@4y5kd
     if (this.#live(key) !== undefined) return "exists";
     this.#write(key, data, expiry);
     return { etag: digestEtag(data) };
@@ -96,9 +96,9 @@ export class MemoryStore implements Store {
 
   async cas(key: string, data: Uint8Array, etag: string, expiry: number | undefined): Promise<Cas> {
     checkDays(expiry);
-    // § kkad6aqxp@vmybc
+    // § kkad6aqxp@cy2jy
     const current = this.#live(key);
-    // § one kkad6aqxp.a@b8g5z
+    // § one kkad6aqxp.a@7k25k
     if (current === undefined || digestEtag(current) !== etag) return "mismatch";
     this.#write(key, data, expiry);
     return { etag: digestEtag(data) };

@@ -7,19 +7,21 @@ import threading
 from collections.abc import AsyncGenerator, Callable
 from typing import Any
 
-from substantial._proto import plan
+from substantial._proto import boundary, plan
 from substantial.core import Core
 from substantial.errors import CoreError, InvalidArgument, ProtocolError
 from substantial.machines import PlanMachine
 from substantial.observe import ObserverRaised
-from substantial.stores import Store, perform
+from substantial.stores import Object, Store, perform
 
 
 async def plan_steps(
-    core: Core, store: Store, data: plan.PlanInput
+    core: Core, store: Store, data: plan.PlanInput, read: tuple[str, Object] | None = None
 ) -> AsyncGenerator[tuple[str, object]]:
     """The outcomes of a plan, each step that is not a store operation; the plan goes on when
-    the next one is asked, and is dropped when the iteration ends.
+    the next one is asked, and is dropped when the iteration ends. `read` is a key's value
+    already read: the plan's first operation on that key, when it is a get, is answered with it,
+    which sends no request.
 
     An `INVALID` answer, or input refused, is the caller's argument, its names, ids and budget,
     not a bug of the host. An observer that raises fails the plan with its error.
@@ -31,7 +33,22 @@ async def plan_steps(
             step = machine.next()
             which = step.WhichOneof("step")
             if which == "store":
-                machine.feed(await perform(store, step.store))
+                op = step.store
+                kind = op.WhichOneof("op")
+                key = {
+                    "get": op.get,
+                    "delete": op.delete,
+                    "create": op.create.key,
+                    "cas": op.cas.key,
+                }.get(kind)
+                if read is not None and key == read[0]:
+                    # § y025f8qen.f@khp0z
+                    known, read = read[1], None
+                    if kind == "get":
+                        found = boundary.OpResult.Object(bytes=known.data, etag=known.etag)
+                        machine.feed(boundary.OpResult(object=found, attempts=0))
+                        continue
+                machine.feed(await perform(store, op))
                 continue
             if which is None:
                 raise ProtocolError("empty plan step")
@@ -47,9 +64,12 @@ async def plan_steps(
             machine.close()
 
 
-async def run_plan(core: Core, store: Store, data: plan.PlanInput) -> tuple[str, object]:
-    """Runs a plan to its outcome, the first step that is not a store operation."""
-    steps = plan_steps(core, store, data)
+async def run_plan(
+    core: Core, store: Store, data: plan.PlanInput, read: tuple[str, Object] | None = None
+) -> tuple[str, object]:
+    """Runs a plan to its outcome, the first step that is not a store operation; `read` as for
+    `plan_steps`."""
+    steps = plan_steps(core, store, data, read)
     try:
         return await anext(steps)
     finally:
@@ -92,7 +112,7 @@ class Ulids:
             raise ValueError("a time after 1970")
         with self._lock:
             value = ((ms & ((1 << 48) - 1)) << 80) | self._bits(ms)
-            # § wtwx1e769.b@php44
+            # § wtwx1e769.b@9tgva
             if value >> 80 <= self._last >> 80:
                 value = self._last + 1
             if value >> 128:
@@ -103,5 +123,5 @@ class Ulids:
 
 
 # The ULIDs of the process, monotonic across its clients.
-# § one gpzydmca3.b@27519
+# § one gpzydmca3.b@aawqt
 ulid = Ulids(lambda _: secrets.randbits(80))

@@ -37,7 +37,7 @@ from substantial.plan import outcome_of, plan_steps, run_plan, ulid
 from substantial.schedule import Cron, check_config, config, message_id
 from substantial.scheduler import decode_json
 from substantial.settings import Settings
-from substantial.stores import Store, StoreFailure, open_store
+from substantial.stores import Object, Store, StoreFailure, open_store
 from substantial.stores.credentials import CredentialsArg
 from substantial.stores.s3 import listing_changed
 from substantial.worker import Worker
@@ -135,7 +135,7 @@ def _encode(value: Any, what: str) -> bytes:
     try:
         return dumps(value)
     except (TypeError, ValueError) as e:
-        # § z6zyx22ss.c@tzc7x
+        # § z6zyx22ss.c@wn85x
         raise InvalidArgument(f"{what} is not JSON: {e}") from None
 
 
@@ -226,7 +226,7 @@ class Substantial:
                 raise LayoutError(value)
             if case == "config_error":
                 raise ConfigError(value)
-            # § one zemxe46k3.b@c3rfq
+            # § one zemxe46k3.b@bpagx
             if case == "failed":
                 raise StoreError(value.message)
         except BaseException:
@@ -289,14 +289,14 @@ class Substantial:
         upgrade: bool,
     ) -> Run[R]:
         if not isinstance(workflow, Workflow):
-            # § bxb0ygj7m@z5fwa
+            # § bxb0ygj7m@5s316
             raise InvalidArgument(f"start takes a workflow, not {workflow!r}")
-        # § h8wg39cct.a@dn8v9
+        # § h8wg39cct.a@5zwhs
         data_input = input_object(input)
         # § end h8wg39cct.a
         check_key("workflow name", workflow.name)
         at = self._clock.now()
-        # § cq034wpjp@y88y1
+        # § cq034wpjp@9jt9v
         chain = self._ulid(at.ms) if id is None else check_key("run id", id)
         # § end cq034wpjp
         data = plan.StartPlan(
@@ -318,7 +318,7 @@ class Substantial:
         if case == "failed":
             raise StoreError(value.message)
         if case == "versioned":
-            # § sfzkmddwj@ar6az
+            # § sfzkmddwj@njwhk
             was = value.version if value.HasField("version") else None
             log.info(
                 "schedule %s runs version %s: it moves to version %s at its next boundary that "
@@ -375,7 +375,7 @@ class Substantial:
         check_config(revision, cron, backfill)
         wanted = config(revision, cron, backfill)
         published = await self.run(workflow, id).read("schedule")
-        # § ey8zhz0kq.b@a1b3w
+        # § ey8zhz0kq.b@ey2pv
         if published is not None:
             applied = {k: published.get(k) for k in ("revision", "cron", "tz", "backfill")}
             if applied["revision"] > revision:
@@ -391,7 +391,7 @@ class Substantial:
                     f"{applied}, not {wanted}"
                 )
         # § end ey8zhz0kq.b
-        # § ey8zhz0kq.a@gwavm
+        # § ey8zhz0kq.a@qzt0b
         run = await self._start(workflow, None, id, None, None, upgrade=True)
         await run.send("schedule", wanted, id=message_id(wanted))
         # § end ey8zhz0kq.a
@@ -404,13 +404,15 @@ class Substantial:
     def _handle[R](self, workflow: Workflow[..., R], chain: str) -> Run[R]:
         return Run(self, workflow, chain)
 
-    async def _plan(self, data: plan.PlanInput) -> tuple[str, object]:
-        return await run_plan(self._core, self._store, data)
+    async def _plan(
+        self, data: plan.PlanInput, read: tuple[str, Object] | None = None
+    ) -> tuple[str, object]:
+        return await run_plan(self._core, self._store, data, read)
 
     def _wake_workers(self, workflow: str) -> None:
         """Wakes the workers of this process serving `workflow`, which then list its due
         entries at once instead of after `max_idle`."""
-        # § c46hgkfse@sxwbb
+        # § c46hgkfse@0rrca
         for worker in list(self._workers):
             worker._wake_workflow(workflow)
 
@@ -444,7 +446,7 @@ def _check_timeout(timeout: timedelta | None) -> None:
 def _max_interval(max_interval: timedelta | None) -> float:
     """The longest wait between two polls of `result`, in seconds."""
     if max_interval is None:
-        # § y025f8qen@fbg2r
+        # § y025f8qen@x639m
         return 30.0
     if not isinstance(max_interval, timedelta) or max_interval <= timedelta(0):
         raise InvalidArgument(f"max_interval is a positive timedelta, not {max_interval!r}")
@@ -473,7 +475,7 @@ def _start_message(message: Message, ord: str) -> plan.StartMessage:
 def _probe() -> str:
     """An id of this opener's own, so that two processes opening one namespace at once never share
     a probe key."""
-    # § mgfgmd25p.e@zyn67
+    # § mgfgmd25p.e@vkd70
     return ulid(REAL.now().ms)
 
 
@@ -507,15 +509,15 @@ class Run[R]:
         if id is not None:
             check_key("message id", id)
         at = self._sub._clock.now()
-        # § wtwx1e769@xvnm9
+        # § wtwx1e769@10eeb
         ord = self._sub._ulid(at.ms)
         data = plan.SendPlan(
             prefix="",
             chain=self.chain,
             name=name,
-            # § one h8wg39cct.a@nzvre
+            # § one h8wg39cct.a@z45by
             value=json_value(_encode(value, "the message")),
-            # § one wtwx1e769.a@51554
+            # § one wtwx1e769.a@dj5hg
             id=ord if id is None else id,
             now=at,
             ord=ord,
@@ -528,7 +530,7 @@ class Run[R]:
         check_key("run id", self.chain)
         check_str("a reason", reason)
         at = self._sub._clock.now()
-        # § wtwx1e769.c@zpm39
+        # § wtwx1e769.c@tax88
         ord = self._sub._ulid(at.ms)
         data = plan.CancelPlan(
             prefix="",
@@ -652,27 +654,33 @@ class Run[R]:
         self._sub._waits.add(died)
         try:
             async with asyncio.timeout(None if timeout is None else timeout.total_seconds()):
-                # § y025f8qen@89qx5
+                # § y025f8qen@zjsj2
                 delay, last, etag = min(0.01, cap), None, None
                 # § end y025f8qen
+                head: tuple[str, Object] | None = None
+                # A wait that ends on the same etag saw no write of the head: no read.
+                same = False
                 while True:
-                    # § y025f8qen.b@09eka
-                    # A chain removed meanwhile, its retention passed, ends the wait with
-                    # `RunNotFound`: the head is the chain's, so every poll reads it.
-                    ended, value = await self._ended(last)
-                    if ended:
-                        return value
-                    last = value.run
-                    # § one y025f8qen.e@k8prm
+                    if not same:
+                        # § y025f8qen.b@9s88e
+                        # A chain removed meanwhile, its retention passed, ends the wait with
+                        # `RunNotFound`: the head is the chain's, so every poll reads it.
+                        ended, value = await self._ended(last, head)
+                        if ended:
+                            return value
+                        last = value.run
+                    # § one y025f8qen.g@8wtq5
                     if self._sub._store.capabilities.wait:
                         # The first listing waits for nothing: it takes the etag the next one
                         # waits on, and the read after it sees any commit that landed before it.
-                        etag = await self._listing_changed(value.result_key, etag, died)
+                        listed, inlined = await self._listing_changed(value.result_key, etag, died)
+                        same, etag = listed == etag, listed
+                        # § y025f8qen.f@e0hv2
+                        head = None if same or inlined is None else (value.result_key, inlined)
                     else:
                         await asyncio.wait({died}, timeout=delay)
-                        # § y025f8qen@dd8sj
+                        # § y025f8qen@1zs05
                         delay = min(delay * 2, cap)
-                        # § end y025f8qen
                     if died.done():
                         raise died.result()
         except TimeoutError:
@@ -682,16 +690,17 @@ class Run[R]:
 
     async def _listing_changed(
         self, key: str, etag: str | None, died: asyncio.Future[BaseException]
-    ) -> str | None:
-        """The etag of a listing of the head `key`, waited on until it differs from `etag`;
-        `None` when a worker of this namespace died first."""
+    ) -> tuple[str | None, Object | None]:
+        """The etag of a listing of the head `key`, waited on until it differs from `etag`, with
+        the head when the listing carried it; `None` when a worker of this namespace died
+        first."""
         waiting = asyncio.ensure_future(listing_changed(self._sub._store, key, etag))
         try:
             await asyncio.wait({died, waiting}, return_when=asyncio.FIRST_COMPLETED)
         finally:
             waiting.cancel()
         if not waiting.done() or waiting.cancelled():
-            return None
+            return None, None
         try:
             return waiting.result()
         except StoreFailure as e:
@@ -699,13 +708,16 @@ class Run[R]:
         except ObserverRaised as e:
             raise e.error from None
 
-    async def _ended(self, last: str | None) -> tuple[bool, Any]:
+    async def _ended(
+        self, last: str | None, read: tuple[str, Object] | None = None
+    ) -> tuple[bool, Any]:
         """The chain's end, or its last run while it has none: `last` is the run the poll before
-        answered, whose `result` alone the core then gets."""
+        answered, whose `result` alone the core then gets. `read` is a key's value already
+        read, which answers the plan's get of that key."""
         check_key("run id", self.chain)
         data = plan.ResultPlan(prefix="", chain=self.chain, run=last)
         case, value = outcome_of(
-            "result", *await self._sub._plan(plan.PlanInput(result=data)), "result"
+            "result", *await self._sub._plan(plan.PlanInput(result=data), read), "result"
         )
         if case == "not_ended":
             return False, value

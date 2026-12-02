@@ -32,7 +32,7 @@ A call that failed is the case the ids are for: "A `start` or `send` that raised
 
 ## No broker, no server
 
-[karttrcdb](store.md#karttrcdb) states it: workers and clients share the store alone, and due runs are keys every worker lists ([d9vmk6y6y](core/lifecycle/queue.md#d9vmk6y6y)), a lease keeps two workers from running the same step ([j1nq6rqpf](core/lifecycle/leases.md#j1nq6rqpf)), and a crashed worker's runs are taken over once its leases expire.
+[karttrcdb](store.md#karttrcdb) states it: workers and clients share the store alone, and due runs are keys every worker lists ([d9vmk6y6y](core/lifecycle/queue.md#d9vmk6y6y)), a lease keeps two workers from running the same step ([bwqm3kjas](core/lifecycle/leases.md#bwqm3kjas)), and a crashed worker's runs are taken over once its leases expire.
 
 ## Deterministic replay
 
@@ -40,7 +40,7 @@ The code runs again at every wakeup, so it must make the same calls in the same 
 
 ## Versions through a deploy
 
-A deploy changes code under runs in flight. A version lets old and new code run side by side through a deploy, the old one served until its runs end (I-5, "so old and new code run side by side through a deploy"), as [pjrbw31h4](#pjrbw31h4) states. A continuation keeps the run's version unless it names another workflow ([deycjjrap](core/lifecycle.md#deycjjrap), [gjnefe4w6](chains.md#gjnefe4w6)), a retry runs the failed run's version ([vb6krfmej](core/lifecycle.md#vb6krfmej)), and a worker takes only the runs of the versions it serves ([e3rcyme0p.d](core/lifecycle.md#e3rcyme0p)). `runs` lists the live runs of every version, each with its version ([j08c2ntyv](core/lifecycle.md#j08c2ntyv)), so an old version has drained once none of them has it.
+A deploy changes code under runs in flight. A version lets old and new code run side by side through a deploy, the old one served until its runs end (I-5, "so old and new code run side by side through a deploy"), as [pjrbw31h4](#pjrbw31h4) states. A continuation keeps the run's version unless it names another workflow ([er426j04s.a](core/lifecycle/chains.md#er426j04s), [gjnefe4w6](chains.md#gjnefe4w6)), a retry runs the failed run's version ([vb6krfmej](core/lifecycle.md#vb6krfmej)), and a worker takes only the runs of the versions it serves ([d9vmk6y6y.d](core/lifecycle/queue.md#d9vmk6y6y)). `runs` lists the live runs of every version, each with its version ([aje6w67f3](core/lifecycle.md#aje6w67f3)), so an old version has drained once none of them has it.
 
 **§ <a id="pjrbw31h4">pjrbw31h4</a> A worker replays each run with the code it was given under the run's workflow name and version, or under that name alone for a run without a version, so old and new code run side by side through a deploy.**
 

@@ -38,11 +38,11 @@ test(
     const run = await env.start(leaving, { fail: false, abandon: false }, { id: "parent" });
     assert.equal(await run.result(), "child");
     await env.settle();
-    // § fca4h4ker@zmgfb
+    // § fca4h4ker@3xncn
     const [status, reason] = await childEnd(env);
     assert.equal(status, "cancelled");
     // § end fca4h4ker
-    // § fca4h4ker.b@k216j
+    // § fca4h4ker.b@dx678
     const expected = `the parent run ${run.chain} completed`;
     assert.equal(reason, expected);
     // § end fca4h4ker.b
@@ -56,10 +56,9 @@ test(
     const run = await env.start(leaving, { fail: true, abandon: false }, { id: "parent" });
     await assert.rejects(run.result(), s.RunFailed);
     await env.settle();
-    // § fca4h4ker.a@3z74k
     const [status, reason] = await childEnd(env);
+    // § one fca4h4ker.b@gj5ad
     assert.deepEqual([status, reason], ["cancelled", `the parent run ${run.chain} failed`]);
-    // § end fca4h4ker.a
   }),
 );
 
@@ -71,7 +70,7 @@ test(
     assert.equal(await run.result(), "child");
     await env.settle();
     const child = env.run(waiter, "child");
-    // § fca4h4ker@p13v7
+    // § fca4h4ker@0x93s
     const status = await child.status();
     assert.equal(status, "suspended");
     // § end fca4h4ker
@@ -120,16 +119,12 @@ test(
     const run = await env.start(stepping, undefined, { id: "r" });
     await env.settle();
     assert.equal(await run.status(), "suspended");
-    // § j1nq6rqpf@x193h
     const unclaimed = [...claims];
     assert.deepEqual(unclaimed, [], "a replay that runs no step takes no claim");
     await run.send("go", "now");
     assert.equal(await run.result(), 1);
     assert.ok(claims.length > 0, "a replay that runs a step takes a claim");
-    // § end j1nq6rqpf
-    // § j1nq6rqpf.c@mb6jk
     const head = world.head("r");
     assert.equal(head.lease, undefined);
-    // § end j1nq6rqpf.c
   }),
 );

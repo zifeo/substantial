@@ -10,13 +10,13 @@ export const PRESETS = ["script", "service"] as const;
 export type Preset = (typeof PRESETS)[number];
 
 /** The longest retention, 100 years of days, the longest expiry a store write carries. */
-// § one pnctq6tx8@zt3vj
+// § one pnctq6tx8@wt1kc
 export const RETENTION_MAX_DAYS = EXPIRY_MAX_DAYS;
 
 /** Refuses a retention, how many whole days an ended run is kept (I-16), under 1 or over
  * 36,500. */
 export function checkRetention(retention: unknown, what: string): void {
-  // § pnctq6tx8@389eb
+  // § pnctq6tx8@d2mbb
   if (
     typeof retention !== "number" ||
     !Number.isInteger(retention) ||
@@ -104,7 +104,7 @@ export type InternalOptions = { readonly preset: Preset } & {
 };
 
 /** The adapters' retries of transient failures (I-26). */
-// § one zemxe46k3@a0kwq
+// § one zemxe46k3@6x9h2
 export const STORE_RETRY: StoreRetry = Object.freeze({
   attempts: 5,
   initial: milliseconds(100),
@@ -119,36 +119,36 @@ export function presetSettings(preset: Preset, waitingStore: boolean): Settings 
   const service = preset === "service";
   return {
     concurrency: service ? 16 : 1,
-    // § one ry26kkc7v.a@nh5dm
+    // § one ry26kkc7v.a@rkkqy
     commitEvery: milliseconds(0),
     shutdownGrace: seconds(service ? 25 : 5),
     claimTtl: seconds(30),
-    // § one ry26kkc7v.b@c554y
+    // § one ry26kkc7v.b@xm9pm
     claimSkew: seconds(5),
     maxIdle: !service ? seconds(1) : waitingStore ? minutes(5) : seconds(30),
     wait: seconds(20),
-    // § one ry26kkc7v.e@d9b8m
+    // § one ry26kkc7v.e@8yzcf
     duePage: 1000,
     duePages: 10,
     continueAsNewAfter: { segments: 1000, bytes: 8 * MIB },
-    // § one ry26kkc7v.c@4ttc6
+    // § one ry26kkc7v.c@bg29a
     dedupWindow: days(7),
     stepTimeout: minutes(5),
     retention: 30,
-    // § ksmvx2mfk@y5ef0
+    // § ksmvx2mfk@vmhzw
     blockedInitial: seconds(service ? 10 : 1),
     blockedMax: minutes(service ? 10 : 1),
     blockedMultiplier: 2,
     // § end ksmvx2mfk
-    // § one ry26kkc7v.f@dwggd
+    // § one ry26kkc7v.f@mm66q
     maxHistoryBytes: 128 * MIB,
-    // § one ry26kkc7v.g@n3203
+    // § one ry26kkc7v.g@pq0hs
     maxHistoryEvents: 100_000,
-    // § one ry26kkc7v.h@ztn85
+    // § one ry26kkc7v.h@bxacm
     maxReplayInbox: 10_000,
-    // § one ry26kkc7v.i@j9nq1
+    // § one ry26kkc7v.i@2a31a
     maxSeen: 100_000,
-    // § one ry26kkc7v.j@kc1ah
+    // § one ry26kkc7v.j@qbkab
     historyWarnPercent: 80,
   };
 }
@@ -246,13 +246,13 @@ export function resolveSettings(
   waitingStore: boolean,
   internal: boolean,
 ): Settings {
-  // § yxy5pzfkp.a@s7ej9
+  // § yxy5pzfkp.a@72p4d
   if (typeof options !== "object" || options === null || !("preset" in options)) {
     throw new ConfigError("a worker needs a preset, script or service");
   }
   const { preset, ...overrides } = options;
   const base = presetSettings(preset, waitingStore) as unknown as Record<string, unknown>;
-  // § yxy5pzfkp.b@ce2t5
+  // § yxy5pzfkp.b@x55r2
   const unknown = Object.keys(overrides).filter(
     (name) => !(name in base) || !(internal || PUBLIC.includes(name)),
   );

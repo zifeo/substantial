@@ -2372,6 +2372,7 @@ dependencies = [
  "anyhow",
  "aws-credential-types",
  "aws-sdk-s3",
+ "base64",
  "bytes",
  "chrono",
  "chrono-tz",

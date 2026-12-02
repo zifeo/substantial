@@ -18,10 +18,6 @@ A child may outlive its parent, and the parent's id may then start a new run, so
 
 **§ <a id="n0ge6zsws">n0ge6zsws</a> A child's end or a cancel that reaches a chain past its retention, or a run that took its id since, is ignored without harm.**
 
-- (a) A chain consumes a child's end only from a child it started and whose end it has not consumed, and deletes any other child's end unconsumed.
-
-- (b) An ending parent's cancel reaches only a live child whose head names the parent's chain as its parent.
-
 A run that takes an expired parent's id may be the same code started again, which starts the same child under the same id and awaits it. That child may have ended after the first parent expired, its end then deleted unconsumed, and the new run would wait for good. Starting the same child again is the start the first parent made, so the new run adopts it, as a redone start does.
 
 **§ <a id="svx76xx41">svx76xx41</a> A run that took an expired parent's id and starts the child that parent started, under the same id with the same workflow, version, input and budget, adopts it as its own child and gets its end, even when the child ended before.**
@@ -30,4 +26,6 @@ Once its retention passed, a chain is gone for every caller, and a writer that r
 
 **§ <a id="qkh68yrf1">qkh68yrf1</a> Every call that names a removed chain, `status`, `result`, `history`, `retry`, `send`, `cancel` and a workflow's `c.result`, raises `RunNotFound`, and `read` returns none.**
 
-- (a) A writer that read a chain before its removal writes nothing under it after: its compare-and-set answers mismatch, and an entry it creates under the chain is deleted unserved.
+- (a) **Retired.**
+
+- (b) A writer that read a chain before its removal writes no head, pointer or archive under it after, its compare-and-set answering mismatch, so they come back only by a new start of its id, and a message or a wakeup it creates late is never served.

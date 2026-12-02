@@ -44,7 +44,7 @@ async fn cancel_a_running_child() {
         .start()
         .unwrap();
     let run = env.start(&canceller(), ()).await.unwrap();
-    // § t53k37khf.b@nwj63
+    // § t53k37khf.b@4t97m
     let (chain, status, reason) = run.result().await.unwrap();
     assert_eq!(
         (status.as_str(), reason.as_str()),

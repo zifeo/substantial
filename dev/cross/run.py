@@ -145,7 +145,7 @@ def pair(cmds: dict[str, list[str]], client: str, worker: str, url: str, logs: P
         return failure + worker_log
     if ran.returncode != 0:
         return f"the client exited with {ran.returncode}\n{ran.stdout}{ran.stderr}{worker_log}"
-    # § sqbjc1adw@wq5pb
+    # § sqbjc1adw@p2xwn
     expected = {
         "result": {
             "greeting": "hello ada",
@@ -183,22 +183,22 @@ def pair(cmds: dict[str, list[str]], client: str, worker: str, url: str, logs: P
         )
 
     history, over = got.get("history") or [], got.get("over") or {}
-    # § one ap5tfnrja.d@pzabt
+    # § one ap5tfnrja.d@py62q
     if got.get("result") != expected["result"]:
         return differs("result", expected["result"], got.get("result"))
-    # § one eqpe8dchq@b4hb2
+    # § one eqpe8dchq@v1bq5
     if history[:3] != ["step", "timer", "fired"]:
         return differs("the sleep", ["step", "timer", "fired"], history[:3])
-    # § one bq8tt3bh7@bwxh7
+    # § one bq8tt3bh7@et6fb
     if history != expected["history"]:
         return differs("history", expected["history"], history)
-    # § one j2xzy4akb@v2kc5
+    # § one j2xzy4akb@heqzg
     if over.get("type") != "BudgetExceeded":
         return differs("the budget's failure", "BudgetExceeded", over.get("type"))
-    # § one fkgsx3gvk.b@df3gw
+    # § one fkgsx3gvk.b@7r5dg
     if over != expected["over"]:
         return differs("the budget's details", expected["over"], over)
-    # § one gzga227zz@qb3vv
+    # § one gzga227zz@s5aa5
     if got.get("watched") != expected["watched"]:
         return differs("watched", expected["watched"], got.get("watched"))
     if got != expected:
@@ -222,7 +222,7 @@ def same_input(cmds: dict[str, list[str]], url: str) -> str | None:
             got = json.loads(ran.stdout.strip().splitlines()[-1])
         except (IndexError, json.JSONDecodeError):
             got = None
-        # § jbkv4v0we.d@h89fv
+        # § jbkv4v0we.d@9y5ka
         if ran.returncode != 0 or got != expected:
             return f"{host}: expected {json.dumps(expected)}\n     got {ran.stdout}{ran.stderr}"
     return None

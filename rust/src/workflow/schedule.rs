@@ -199,7 +199,7 @@ fn has(set: u64, v: u32) -> bool {
 
 impl Compiled {
     fn day(&self, w: &NaiveDateTime) -> bool {
-        // § d08sxcdv8.a@s5hfx
+        // § d08sxcdv8.a@ag5ek
         let dom = has(self.days, w.day());
         let dow = has(self.weekdays, w.weekday().num_days_from_sunday());
         if self.either { dom || dow } else { dom && dow }
@@ -220,7 +220,7 @@ fn compile(expr: &str, tz: &str) -> Result<Compiled> {
     }
     // 7 is Sunday too.
     let weekdays = (sets[4] & 0x7f) | (sets[4] >> 7 & 1);
-    // § d08sxcdv8.a@4abpf
+    // § d08sxcdv8.a@t4hz7
     let either = !fields[2].starts_with('*') && !fields[4].starts_with('*');
     // § end d08sxcdv8.a
     let c = Compiled {
@@ -311,7 +311,7 @@ pub fn next_fire(cron: &Cron, after: i64) -> Result<i64> {
 }
 
 fn next(c: &Compiled, expr: &str, after: i64) -> Result<i64> {
-    // § d08sxcdv8@4r3zf
+    // § d08sxcdv8@p9m98
     // No local time before the earliest reading of `after` can resolve after it.
     let least = [-DAY, 0, DAY]
         .into_iter()
@@ -359,7 +359,7 @@ pub struct Plan {
 /// The fires due by `now` after `after`, at most the `backfill` most recent, those before them
 /// skipped, and the next fire after `now`.
 pub fn plan(expr: &str, tz: &str, after: &str, now: &str, backfill: u64) -> Result<Plan> {
-    // § vnykycs34.d@t9qnn
+    // § vnykycs34.d@jvz5n
     let c = compile(expr, tz)?;
     let (mut t, end) = (parse(after)?, parse(now)?);
     let mut due: std::collections::VecDeque<i64> = Default::default();
@@ -478,7 +478,7 @@ fn published(st: &State) -> Value {
 }
 
 fn received(value: &Value) -> Result<(u64, Option<Cron>, u64)> {
-    // § ey8zhz0kq.g@pq2jh
+    // § ey8zhz0kq.g@q00wy
     let refused = || {
         Error::InvalidArgument(format!(
             "a schedule message is a config of sub.schedule, not {value}"
@@ -596,7 +596,7 @@ impl Context {
                 let changed = st.next.as_ref() != Some(&fires.next);
                 st.next = Some(fires.next);
                 if st.pending.is_empty() {
-                    // § ey8zhz0kq.d@5b02t
+                    // § ey8zhz0kq.d@drwgr
                     if changed {
                         self.publish(MESSAGE, published(&st))?;
                     }
@@ -607,7 +607,7 @@ impl Context {
                     self.wait_until(any(&configs)).timeout(wait).await?;
                 }
             }
-            // § vnykycs34@33h40
+            // § vnykycs34@reg5p
             let at = st.pending.remove(0);
             st.last = Some(at.clone());
             // § ey8zhz0kq.d@a9pya
@@ -639,7 +639,7 @@ impl Context {
             }
         }
         // § end ey8zhz0kq.e
-        // § ey8zhz0kq.h@rawxn
+        // § ey8zhz0kq.h@rpnbh
         let mut known = std::collections::HashMap::new();
         if st.revision > 0 {
             known.insert(

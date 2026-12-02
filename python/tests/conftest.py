@@ -192,6 +192,7 @@ class Recording:
 
     def __init__(self, inner: Store) -> None:
         self.inner = inner
+        self.got: list[str] = []
         self.listed: list[str] = []
         self.created: list[tuple[str, str]] = []
         # Each cas and its outcome, `written` or `mismatch`.
@@ -242,6 +243,7 @@ class Recording:
         await self.inner.check_expiry(days)
 
     async def get(self, key: str):
+        self.got.append(key)
         await self._gate()
         return await self.inner.get(key)
 

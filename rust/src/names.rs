@@ -4,7 +4,7 @@ use crate::error::{Error, Result};
 
 /// Run and message ids, workflow names and published keys, which go into store keys.
 pub(crate) fn check_key(what: &str, value: &str) -> Result<()> {
-    // § px8dv58y7.a@bpy15
+    // § px8dv58y7.a@z1696
     let allowed = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b);
     // § one px8dv58y7.b@g3cnz
     if (1..=100).contains(&value.len())
@@ -23,7 +23,7 @@ pub(crate) fn check_key(what: &str, value: &str) -> Result<()> {
 
 /// Step and message names.
 pub(crate) fn check_name(what: &str, value: &str) -> Result<()> {
-    // § px8dv58y7.a@4bgat
+    // § px8dv58y7.a@qq2vr
     let allowed = |b: u8| b.is_ascii_alphanumeric() || b"._-".contains(&b);
     if (1..=128).contains(&value.len()) && value.bytes().all(allowed) {
         return Ok(());
@@ -36,7 +36,7 @@ pub(crate) fn check_name(what: &str, value: &str) -> Result<()> {
 /// The name of a message sent, by a client or a workflow.
 pub(crate) fn check_sent_name(value: &str) -> Result<()> {
     check_name("message name", value)?;
-    // § j69rwh8x9@80y9s
+    // § j69rwh8x9@epagq
     if value.starts_with("substantial.") {
         return Err(Error::InvalidArgument(format!(
             "message name {value:?} starts with substantial., which is reserved"
@@ -49,7 +49,7 @@ pub(crate) fn check_sent_name(value: &str) -> Result<()> {
 /// A step name of the code, at its first call: the macro checks a declared step's as it compiles.
 pub(crate) fn check_step_name(value: &str) -> Result<()> {
     check_name("step name", value)?;
-    // § px8dv58y7.c@0f0bk
+    // § px8dv58y7.c@t4e3f
     if value.starts_with("substantial.") {
         return Err(Error::InvalidArgument(format!(
             "step name {value:?} starts with substantial., which is reserved"

@@ -2,11 +2,12 @@
 // `fake_h3.ts`, as the Rust tests do.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createOn } from "../src/client.ts";
 import { type Context, Credentials, minutes, Substantial, seconds, workflow } from "../src/mod.ts";
 import { openStore } from "../src/stores/open.ts";
 import { type ListWait, type Store, StoreFailure } from "../src/stores/store.ts";
-import { accessKeyId, FakeH3, signedHeaders } from "./fake_h3.ts";
-import { eventually, script, token, value } from "./helpers.ts";
+import { accessKeyId, FakeH3, type Inline, signedHeaders } from "./fake_h3.ts";
+import { eventually, Recording, script, token, value } from "./helpers.ts";
 
 const credentials = new Credentials({ accessKeyId: "fake", secretAccessKey: "fake-secret" });
 const bytes = (text: string) => new TextEncoder().encode(text);
@@ -25,6 +26,199 @@ async function withH3(fn: (h3: FakeH3, store: Store) => Promise<void>): Promise<
     await h3.close();
   }
 }
+
+/** A wait that asks for the bodies of the keys it lists. */
+const inline = (seconds: number, etag?: string): ListWait =>
+  etag === undefined ? { seconds, inline: true } : { seconds, etag, inline: true };
+
+/** Keys of 1 byte, 0 bytes, past 64 KiB, 2 bytes and 0 bytes. */
+async function fiveKeys(store: Store): Promise<void> {
+  const values = [bytes("a"), bytes(""), new Uint8Array(65_537), bytes("dd"), bytes("")];
+  for (const [i, key] of ["q/a", "q/b", "q/c", "q/d", "q/e"].entries()) {
+    await store.create(key, values[i] as Uint8Array, undefined);
+  }
+}
+
+test("a listing carries the bodies it asks for", () =>
+  withH3(async (h3, store) => {
+    await fiveKeys(store);
+    const plain = await list(store, { seconds: 0 });
+    assert.equal(plain.inline, undefined);
+    assert.equal(h3.listed.at(-1)?.headers["x-herald-inline-bytes"], undefined);
+    const listed = await list(store, inline(0));
+    assert.deepEqual(listed.keys, plain.keys);
+    assert.equal(listed.etag, plain.etag, "the same listing etag");
+    const headers = h3.listed.at(-1)?.headers ?? {};
+    assert.equal(headers["x-herald-inline-bytes"], "65536");
+    assert.ok(signedHeaders(headers).includes("x-herald-inline-bytes"));
+    // Each body with the ETag a get answers, which a cas then names; past 64 KiB, none.
+    assert.deepEqual([...(listed.inline?.keys() ?? [])], ["q/a", "q/b", "q/d", "q/e"]);
+    for (const [key, found] of listed.inline ?? []) {
+      assert.deepEqual(found, await store.get(key), key);
+    }
+  }));
+
+test("bodies past the budget of an answer are left out", () =>
+  withH3(async (h3, store) => {
+    await fiveKeys(store);
+    h3.inlineBudget = 1;
+    const listed = await list(store, inline(0));
+    // `q/d` does not fit in what `q/a` left, and nothing after it is inlined.
+    assert.deepEqual([...(listed.inline?.keys() ?? [])], ["q/a", "q/b"]);
+    assert.equal(listed.keys.length, 5);
+  }));
+
+test("an empty body written as an empty element is an empty value", () =>
+  withH3(async (h3, store) => {
+    await fiveKeys(store);
+    h3.inline = "self-closing";
+    const listed = await list(store, inline(0));
+    assert.deepEqual([...(listed.inline?.keys() ?? [])], ["q/a", "q/b", "q/d", "q/e"]);
+    assert.deepEqual(listed.inline?.get("q/e"), await store.get("q/e"));
+  }));
+
+test("a count that differs from the bodies is a store failure", () =>
+  withH3(async (h3, store) => {
+    await fiveKeys(store);
+    h3.inline = "miscounted";
+    // § yqchtxhbj.a@a7wnd
+    await assert.rejects(
+      list(store, inline(0)),
+      (e) => e instanceof StoreFailure && /x-herald-inline-count/.test(e.message),
+    );
+    assert.equal(h3.listed.length, 1, "not retried");
+  }));
+
+test("a server refusing bodies answers listings without them", () =>
+  withH3(async (h3, store) => {
+    await store.create("q/a", bytes("a"), undefined);
+    h3.inline = "refused";
+    // § yqchtxhbj.b@p1c7w
+    const listed = await list(store, inline(0));
+    assert.deepEqual(listed.keys, ["q/a"]);
+    assert.ok(listed.etag !== undefined && listed.inline === undefined);
+    // The store asks no more, even of a server that would answer.
+    h3.inline = "answered";
+    assert.equal((await list(store, inline(0))).inline, undefined);
+    assert.equal(h3.listed.length, 2, "one listing sent again, one listing");
+    assert.ok(h3.listed.every((l) => l.headers["x-herald-inline-bytes"] === undefined));
+  }));
+
+test("a server without bodies answers listings as before", () =>
+  withH3(async (h3, store) => {
+    await store.create("q/a", bytes("a"), undefined);
+    h3.inline = "unknown";
+    const listed = await list(store, inline(0));
+    assert.deepEqual(listed.keys, ["q/a"]);
+    assert.ok(listed.etag !== undefined && listed.inline === undefined);
+    assert.equal(h3.listed.length, 1);
+  }));
+
+const twice = workflow("twice", async (c: Context, input: { pad: string }) => {
+  const a = await c.receive<number>("go");
+  const b = await c.receive<number>("go");
+  return a + b + input.pad.length;
+});
+
+/** The gets and listings of the client's `result` wait on a run padded with `pad` bytes of input,
+ * held in its head, while two messages from another client make it commit twice before its end. */
+async function resultWait(h3: FakeH3, pad: number): Promise<{ got: number; listed: number }> {
+  const url = h3.url(token());
+  const other = await Substantial.create(url, { credentials });
+  const client = new Recording(await openStore(url, credentials));
+  const sub = await createOn(client);
+  try {
+    await using _ = script(other, [twice]);
+    const run = await other.start(twice, { pad: "x".repeat(pad) });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const [got, listed] = [client.got.length, client.listed.length];
+    const waiting = sub.run(twice, run.chain).result({ timeout: seconds(10) });
+    for (const go of [1, 2]) {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await run.send("go", go);
+    }
+    assert.equal(await waiting, 3 + pad);
+    return { got: client.got.length - got, listed: client.listed.length - listed };
+  } finally {
+    await sub.close();
+    await other.close();
+  }
+}
+
+test("a result wait reads each commit from its listing", async () => {
+  const h3 = await FakeH3.start();
+  try {
+    const { got, listed } = await resultWait(h3, 0);
+    // § y025f8qen.f@fsxf3
+    assert.equal(got, 1, `the first read alone, then ${listed} listings`);
+    assert.ok(listed >= 2);
+  } finally {
+    await h3.close();
+  }
+});
+
+test("a head listed without its body is read", async () => {
+  // Past 64 KiB, the head carries no body; within it, none fits a budget of 0.
+  for (const [pad, budget] of [
+    [70_000, 1 << 20],
+    [0, 0],
+  ] as const) {
+    const h3 = await FakeH3.start();
+    try {
+      h3.inlineBudget = budget;
+      const { got, listed } = await resultWait(h3, pad);
+      assert.equal(got, 1 + listed, `a read after each listing, pad ${pad}`);
+      assert.ok(h3.listed.every((l) => l.inlined === 0));
+    } finally {
+      await h3.close();
+    }
+  }
+});
+
+test("a result wait on a server refusing bodies reads each commit", async () => {
+  for (const refusal of ["refused", "unknown"] satisfies Inline[]) {
+    const h3 = await FakeH3.start();
+    try {
+      h3.inline = refusal;
+      const { got, listed } = await resultWait(h3, 0);
+      assert.equal(got, 1 + listed, refusal);
+    } finally {
+      await h3.close();
+    }
+  }
+});
+
+const once = workflow("once", async (c: Context) => c.receive<number>("go"));
+
+test("a result wait ended on the same etag reads nothing", async () => {
+  const h3 = await FakeH3.start();
+  // No bodies, and holds cut short: each listing that ends unchanged would cost a read.
+  h3.inline = "unknown";
+  h3.maxHold = 0.2;
+  const url = h3.url(token());
+  const other = await Substantial.create(url, { credentials });
+  const client = new Recording(await openStore(url, credentials));
+  const sub = await createOn(client);
+  try {
+    await using _ = script(other, [once]);
+    const run = await other.start(once);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const got = client.got.length;
+    const waiting = sub.run(once, run.chain).result({ timeout: seconds(10) });
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    await run.send("go", 7);
+    assert.equal(await waiting, 7);
+    const head = h3.listed.filter((l) => l.prefix.endsWith(`runs/${run.chain}`));
+    const changed = head.filter((l) => l.headers["x-herald-wait-etag"] !== l.etag);
+    assert.ok(head.length - changed.length >= 2, "listings that ended unchanged");
+    // § y025f8qen.g@q3778
+    assert.equal(client.got.length - got, 1 + changed.length, "a read after each change alone");
+  } finally {
+    await sub.close();
+    await other.close();
+    await h3.close();
+  }
+});
 
 test("an immediate answer carries the etag", () =>
   withH3(async (h3, store) => {
@@ -316,7 +510,7 @@ test("a bucket is used whatever its versioning", () =>
   withH3(async (h3) => {
     // The fake answers no versioning request: an adapter reading it would fail to open.
     const url = h3.url("unversioned");
-    // § x79k6r9e5@b7d3r
+    // § x79k6r9e5@6gzj2
     await (await Substantial.create(url, { credentials })).close();
     await (await Substantial.open(url, { credentials })).close();
   }));

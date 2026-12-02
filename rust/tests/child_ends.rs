@@ -74,11 +74,11 @@ async fn a_completing_parent_cancels_its_running_child() {
         .unwrap();
     assert_eq!(run.result().await.unwrap(), "kid");
     env.settle().await.unwrap();
-    // § fca4h4ker@3epej
+    // § fca4h4ker@9shqd
     let status = env.run(&waiter(), "kid").status().await.unwrap();
     assert_eq!(status, RunStatus::Cancelled);
     // § end fca4h4ker
-    // § fca4h4ker.b@c3e2p
+    // § fca4h4ker.b@skqsd
     let reason = cancelled_with(&env).await;
     assert_eq!(reason, "the parent run p completed");
     // § end fca4h4ker.b
@@ -101,10 +101,9 @@ async fn a_failing_parent_cancels_its_running_child() {
         .unwrap();
     assert!(matches!(run.result().await, Err(Error::RunFailed { .. })));
     env.settle().await.unwrap();
-    // § fca4h4ker.a@d7qd4
     let reason = cancelled_with(&env).await;
+    // § one fca4h4ker.b@7gtvt
     assert_eq!(reason, "the parent run p failed");
-    // § end fca4h4ker.a
     worker.shutdown().await.unwrap();
     env.check().await.unwrap();
 }
@@ -160,7 +159,6 @@ async fn a_replay_claims_its_run_only_before_a_step() {
             other => panic!("runs/r: {other:?}"),
         }
     };
-    // § j1nq6rqpf@0t0x6
     assert_eq!(
         cased(),
         1,
@@ -170,9 +168,6 @@ async fn a_replay_claims_its_run_only_before_a_step() {
     run.send("go", ()).await.unwrap();
     assert_eq!(run.result().timeout(LONG).await.unwrap(), 1);
     assert_eq!(cased(), 3, "the lease before the step, then the end");
-    // § end j1nq6rqpf
-    // § j1nq6rqpf.c@595nj
     assert!(lease().await.is_none(), "the end drops the lease");
-    // § end j1nq6rqpf.c
     worker.shutdown().await.unwrap();
 }

@@ -107,7 +107,7 @@ class Prices:
 
     def _of(self, op: str, attempts: int) -> Amount:
         """What `attempts` requests of the store operation `op` cost."""
-        # § vg9yp9xsf@98gfz
+        # § vg9yp9xsf@dvsbp
         per_1000: int = getattr(self, op)
         return Amount(self.currency, -(-per_1000 // 1000) * attempts)
 
@@ -158,7 +158,7 @@ def _amounts(value: object, what: str) -> dict[str, int]:
     if not isinstance(value, dict):
         raise ProtocolError(f"{what} {value!r}")
     out: dict[str, int] = {}
-    # § hzh3dr6yh@v7kz2
+    # § hzh3dr6yh@6bmxk
     for currency, nano in value.items():
         if not isinstance(nano, str) or not (nano.isascii() and nano.isdigit()):
             raise ProtocolError(f"{what} {value!r}")

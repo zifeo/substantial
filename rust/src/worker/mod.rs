@@ -94,7 +94,7 @@ impl Worker {
                 ));
             }
         };
-        // § dh7y75pvn.a@yde29
+        // § dh7y75pvn.a@hzaj6
         tokio::select! {
             () = running.task.returned() => {
                 running.ended()?;
@@ -125,7 +125,6 @@ impl Worker {
     pub async fn drain(&self, within: std::time::Duration) -> Result<()> {
         match &self.0 {
             Kind::Real(r) => {
-                // § cjtegwkna.a@2fzqk
                 r.drain(within);
                 r.task.returned().await;
                 r.ended()

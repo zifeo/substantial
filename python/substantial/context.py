@@ -175,14 +175,14 @@ class Context:
             raise InvalidArgument(f"every is a positive timedelta, not {every!r}")
         if not isinstance(timeout, timedelta) or timeout < timedelta(0):
             raise InvalidArgument(f"timeout is a timedelta, not negative, not {timeout!r}")
-        # § c5kkpjdz5.a@2pafx
+        # § c5kkpjdz5.a@7r24e
         deadline = await self.now() + timeout
         # § end c5kkpjdz5.a
+        # § c5kkpjdz5@532g1
         while True:
-            # § c5kkpjdz5.b@vw730
+            # § c5kkpjdz5.b@rfpjf
             value = await self.step(name, fn, *args, retry=retry)
             # § end c5kkpjdz5.b
-            # § c5kkpjdz5@whz2h
             if value is not None:
                 return value
             left = deadline - await self.now()
@@ -232,13 +232,13 @@ class Context:
         if timeout is not None:
             millis(timeout)
             if counts.plain:
-                # § p6tzbmjaq.a@9hqjt
+                # § p6tzbmjaq.a@eqwbk
                 raise _both_pending(name)
             # Pending from the call, as a receive without timeout is, not from the first await.
             counts.timed += 1
             return self._receive_within(name, timeout, counts)
         if counts.timed:
-            # § p6tzbmjaq.a@h1984
+            # § p6tzbmjaq.a@ywqra
             raise _both_pending(name)
         received = self._shared.future(run.Call(receive=name), decode_json)
         counts.taken += 1
@@ -257,7 +257,7 @@ class Context:
             counts.timed -= 1
 
     async def _receive_claimed(self, name: str, timeout: timedelta, counts: Receives) -> Any:
-        # § p6tzbmjaq@qq56k
+        # § p6tzbmjaq@wnjrg
         if not counts.bound:
 
             def count(_: run.Message) -> None:
@@ -377,10 +377,10 @@ class Context:
     ) -> None:
         """Ends the run and starts the next of its chain with `input`, of `workflow` if given;
         it does not return."""
-        # § aaev3rs1q.b@8r9y6
+        # § aaev3rs1q.b@0yxxw
         data = child.input_object(input)
         # § end aaev3rs1q.b
-        # § gjnefe4w6@zw0d2
+        # § gjnefe4w6@exjv3
         if workflow is None:
             raise ContinuedAsNew(None, None, data)
         if not isinstance(workflow, Workflow):
@@ -389,5 +389,5 @@ class Context:
 
     async def cancel(self, reason: str) -> None:
         """Ends the run cancelled; it does not return."""
-        # § dxgjekysz.c@rm32s
+        # § dxgjekysz.c@c9c1d
         raise Cancelled(check_str("a reason", reason))

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from urllib.parse import parse_qsl, urlsplit
 
 from substantial.errors import ConfigError
-from substantial.stores.base import ListWait, Store, StoreFailure
+from substantial.stores.base import ListWait, Object, Store, StoreFailure
 from substantial.stores.retry import Permanent
 
 # ListObjectsV2 returns at most this many keys a page.
@@ -19,7 +19,11 @@ ATTEMPT_TIMEOUT = 60.0
 WAIT_SECONDS = "x-herald-wait-seconds"
 WAIT_ETAG = "x-herald-wait-etag"
 LISTING_ETAG = "x-herald-listing-etag"
+INLINE_BYTES = "x-herald-inline-bytes"
+INLINE_COUNT = "x-herald-inline-count"
 MAX_WAIT_SECONDS = 20
+# The largest object an h3 server inlines in a listing.
+MAX_INLINE_BYTES = 65_536
 # A region as AWS names them, a DNS label of lowercase letters, digits and hyphens.
 _REGION = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
 _REGION_RULE = (
@@ -52,7 +56,7 @@ class S3Location:
 
     @staticmethod
     def parse(url: str) -> S3Location:
-        # § e9ern38bz.b@e84ge
+        # § e9ern38bz.b@p78ka
         def invalid(why: str) -> ConfigError:
             return ConfigError(f"{url!r}: {why}")
 
@@ -76,7 +80,7 @@ class S3Location:
         bucket, _, namespace = parts.path.removeprefix("/").partition("/")
         if not bucket:
             raise invalid("names no bucket")
-        # § h1b3afst6@9tmbj
+        # § h1b3afst6@y92tz
         if bucket.endswith(DIRECTORY_BUCKET):
             raise invalid(DIRECTORY_REFUSED)
         # § end h1b3afst6
@@ -97,8 +101,9 @@ class S3Location:
         return S3Location(f"{protocol}://{host}", host, bucket, namespace, region, wait)
 
 
-def wait_headers(wait: ListWait | None, max_keys: int) -> dict[str, str]:
-    """The headers of a waiting listing, signed with the request."""
+def wait_headers(wait: ListWait | None, max_keys: int, inline: bool) -> dict[str, str]:
+    """The headers of a waiting listing, signed with the request, asking for the bodies of its
+    objects of at most `MAX_INLINE_BYTES` when `inline`."""
     if wait is None:
         return {}
     # The listing ETag covers one page, so a waiting listing is never continued.
@@ -113,20 +118,24 @@ def wait_headers(wait: ListWait | None, max_keys: int) -> dict[str, str]:
     )
     if not graphic:
         raise Permanent(f"the listing etag {wait.etag!r} cannot be sent in {WAIT_ETAG}")
-    # § gvqb04830.d@tfs6n
+    # § gvqb04830.d@bctxz
     headers = {WAIT_SECONDS: str(wait.seconds)}
     if wait.etag is not None:
         headers[WAIT_ETAG] = wait.etag
+    if inline:
+        # § yqchtxhbj@3fryn
+        headers[INLINE_BYTES] = str(MAX_INLINE_BYTES)
     return headers
 
 
-async def listing_changed(store: Store, key: str, etag: str | None) -> str:
+async def listing_changed(store: Store, key: str, etag: str | None) -> tuple[str, Object | None]:
     """The etag of a listing of `key` alone, waited on until it differs from `etag` or for
-    `MAX_WAIT_SECONDS`, and answered at once without one. A rewrite of the key changes the etag,
-    so a wait on a chain's head sees each commit as it lands, in one request per
-    `MAX_WAIT_SECONDS` meanwhile."""
+    `MAX_WAIT_SECONDS`, and answered at once without one, with the key's value when the store
+    inlined it. A rewrite of the key changes the etag, so a wait on a chain's head sees each
+    commit as it lands, in one request per `MAX_WAIT_SECONDS` meanwhile."""
     seconds = 0 if etag is None else MAX_WAIT_SECONDS
-    page = await store.list(key, start_after=None, max_keys=1, wait=ListWait(seconds, etag))
+    wait = ListWait(seconds, etag, inline=True)
+    page = await store.list(key, start_after=None, max_keys=1, wait=wait)
     if page.etag is None:
         raise StoreFailure(f"a waiting listing answered without {LISTING_ETAG}")
-    return page.etag
+    return page.etag, page.inline.get(key)

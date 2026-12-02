@@ -121,7 +121,7 @@ class Shared:
         self.start = data.start
         # A retry keeps the step keys of the first run of its line, so that a half-done effect
         # keeps its idempotency key.
-        # § b1cj6wtk9.a@c42sh
+        # § b1cj6wtk9.a@vnn7v
         self.line = data.start.line if data.start.HasField("line") else data.run
         # § end b1cj6wtk9.a
         self.input = input_json
@@ -210,7 +210,7 @@ class Shared:
             if not called.HasField("occurrence"):
                 raise self.protocol(f"step call answered without its occurrence: {called}")
             if which == "pending":
-                # § b1cj6wtk9@vbr6w
+                # § b1cj6wtk9@4bkw2
                 key = f"{self.line}/{call.step.name}/{called.occurrence}"
                 # § end b1cj6wtk9
                 options = call.step.options
@@ -242,7 +242,7 @@ class Shared:
     def bind(self, names: list[str], handler: Handler) -> None:
         """Binds `handler` to `names`: the messages consumed so far first, then each new one."""
         past = self.expect(run.Call(bind=run.Call.Bind(names=names)), "messages")
-        # § aeby9bgqd@w8q51
+        # § aeby9bgqd@te74k
         try:
             for m in past.messages:
                 handler(m)

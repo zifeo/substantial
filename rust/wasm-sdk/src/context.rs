@@ -74,7 +74,7 @@ impl Context {
         SendFromWorkflow {
             run: run.to_owned(),
             name: name.to_owned(),
-            // § one .:ea0fw6qrw.b@wfnn1
+            // § one .:ea0fw6qrw.b@p0fty
             value: to_text(&value)
                 .map_err(|e| Error::InvalidArgument(format!("the message is not JSON: {e}"))),
             id: None,
@@ -83,7 +83,7 @@ impl Context {
 
     /// Makes `value` the last one published under `key` by the chain.
     pub fn publish(&self, key: &str, value: impl Serialize) -> Result<()> {
-        // § one .:ea0fw6qrw.b@m6t8b
+        // § one .:ea0fw6qrw.b@99eda
         let value = to_text(&value)
             .map_err(|e| Error::InvalidArgument(format!("the published value is not JSON: {e}")))?;
         wit::publish(key, &value).map_err(Error::from)

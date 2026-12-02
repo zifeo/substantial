@@ -54,20 +54,20 @@ class MemoryStore:
         if not isinstance(ns, str) or not ns:
             raise ConfigError(f"a memory store needs a namespace, not {ns!r}")
         self._clock = clock
-        # § one e9ern38bz.d@8rspp
+        # § one e9ern38bz.d@z5ymm
         with _LOCK:
             self._objects = _NAMESPACES.setdefault(ns, {})
 
     def _live(self, key: str) -> _Entry | None:
         """The entry of `key` unless it expired: exact, as a store that expires keys itself."""
-        # § r4rsq6spn.b@7et2p
+        # § r4rsq6spn.b@zdhk2
         entry = self._objects.get(key)
         if entry is None or (entry.expires is not None and self._clock() >= entry.expires):
             return None
         return entry
 
     def _entry(self, data: bytes, expiry: int | None) -> _Entry:
-        # § r4rsq6spn.a@nhygt
+        # § r4rsq6spn.a@bn833
         check_days(expiry)
         expires = None if expiry is None else self._clock() + expiry * DAY_MS
         return _Entry(bytes(data), expires)
@@ -84,7 +84,7 @@ class MemoryStore:
 
     async def create(self, key: str, data: bytes, *, expiry: int | None) -> Create:
         entry = self._entry(data, expiry)
-        # § dfd6vt90h@w7am1
+        # § dfd6vt90h@131d3
         if self._live(key) is not None:
             return "exists"
         self._objects[key] = entry
@@ -92,9 +92,9 @@ class MemoryStore:
 
     async def cas(self, key: str, data: bytes, etag: str, *, expiry: int | None) -> Cas:
         entry = self._entry(data, expiry)
-        # § kkad6aqxp@9zts6
+        # § kkad6aqxp@3ddwc
         current = self._live(key)
-        # § one kkad6aqxp.a@my0zc
+        # § one kkad6aqxp.a@s320g
         if current is None or digest_etag(current.data) != etag:
             return "mismatch"
         self._objects[key] = entry

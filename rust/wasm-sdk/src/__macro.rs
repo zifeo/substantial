@@ -53,7 +53,7 @@ where
     let ran = serde_json::from_str::<I>(&input)
         .map_err(Error::from)
         .and_then(|input| block_on(f(Context::new(), input)));
-    // § one .:ea0fw6qrw.b@1m4xr
+    // § one .:ea0fw6qrw.b@tv4en
     let text = ran.and_then(|output| {
         to_text(&output).map_err(|e| Error::Json(format!("the result is not JSON: {e}")))
     });
@@ -72,7 +72,7 @@ where
 
 /// The JSON of a step's arguments, an array of them in order.
 pub fn encode_arguments<T: Serialize>(args: &T) -> Result<String> {
-    // § one .:ea0fw6qrw.b@t113d
+    // § one .:ea0fw6qrw.b@8a7b6
     to_text(args)
         .map_err(|e| Error::InvalidArgument(format!("the step's arguments are not JSON: {e}")))
 }
@@ -104,7 +104,7 @@ where
     E: Into<Box<dyn std::error::Error + Send + Sync>>,
 {
     match result {
-        // § one .:ztt9a58wy.c@jn6ma
+        // § one .:ztt9a58wy.c@fxh3a
         Ok(value) => to_text(&value).map_err(StepError::NotJson),
         Err(e) => {
             let e = e.into();
@@ -123,7 +123,7 @@ pub fn run_step(
     args: String,
 ) -> std::result::Result<String, StepError> {
     report_panics();
-    // § .:ztt9a58wy.d@zemyz
+    // § .:ztt9a58wy.d@dd7a2
     let Some(entry) = steps.iter().find(|s| s.name == name) else {
         return Err(StepError::Failed(StepFailure {
             message: format!("this Wasm workflow exports no step {name:?}: list it in export!"),

@@ -12,7 +12,7 @@ use syn::{Expr, FnArg, Ident, ItemFn, LitStr, Pat, Path, ReturnType, Token, Type
 use crate::names;
 
 pub fn workflow(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
-    // § c7aw13gws.d@e495s
+    // § c7aw13gws.d@9v5zm
     if !args.is_empty() {
         return Err(syn::Error::new(
             args.span(),
@@ -191,7 +191,7 @@ pub fn step(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
         #vis fn #ident(#(#args: #types),*) -> impl ::core::future::Future<
             Output = ::substantial::Result<#output>,
         > + use<> {
-            // § ztt9a58wy.a@8e0jn
+            // § ztt9a58wy.a@4jzwv
             let __args = ::substantial::__macro::encode_arguments(&(#(&#args,)*));
             // § end ztt9a58wy.a
             async move {
@@ -209,7 +209,7 @@ pub fn step(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
             #f
             ::substantial::__macro::StepEntry {
                 name: #name,
-                // § ztt9a58wy@neq09
+                // § ztt9a58wy@zqa7f
                 attempt: |__args| ::std::boxed::Box::pin(async move {
                     let (#(#args,)*): (#(#owned,)*) = ::substantial::__macro::decode_arguments(&__args)?;
                     ::substantial::__macro::step_outcome(#body(#(#lent),*).await)
