@@ -12,6 +12,7 @@ use serde::de::DeserializeOwned;
 use super::Retry;
 use super::context::Context;
 use crate::error::{Error, Result};
+use crate::time::call_millis;
 
 type Try<T> = Arc<dyn Fn(&Context) -> super::Step<Option<T>> + Send + Sync>;
 
@@ -87,12 +88,14 @@ impl<T: DeserializeOwned + Send + 'static> IntoFuture for Poll<T> {
             let timeout = self.timeout.ok_or_else(|| {
                 Error::InvalidArgument("timeout is a duration, not missing".into())
             })?;
+            call_millis(every)?;
+            call_millis(timeout)?;
             let c = self.ctx;
-            // § c5kkpjdz5.a@2g71x
+            // § c5kkpjdz5.a@ese94
             let deadline = c.now().await? + timeout;
             // § end c5kkpjdz5.a
             loop {
-                // § c5kkpjdz5.b@5nr5c
+                // § c5kkpjdz5.b@2zwq8
                 let mut attempt = (self.attempt)(&c);
                 if let Some(retry) = self.retry {
                     attempt = attempt.retry(retry);
@@ -101,7 +104,7 @@ impl<T: DeserializeOwned + Send + 'static> IntoFuture for Poll<T> {
                     return Ok(Some(value));
                 }
                 // § end c5kkpjdz5.b
-                // § c5kkpjdz5@rw2vq
+                // § c5kkpjdz5@we5ry
                 let left = deadline - c.now().await?;
                 // A negative left is not a std duration: the timeout passed.
                 let Ok(left) = left.to_std() else {

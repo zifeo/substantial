@@ -29,6 +29,7 @@ _REGION = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
 _REGION_RULE = (
     "1 to 63 lowercase letters, digits and hyphens, neither starting nor ending with a hyphen"
 )
+_COMPONENT = re.compile(r"[A-Za-z0-9._-]+")
 # The suffix of an S3 directory bucket's name.
 DIRECTORY_BUCKET = "--x-s3"
 DIRECTORY_REFUSED = (
@@ -56,7 +57,7 @@ class S3Location:
 
     @staticmethod
     def parse(url: str) -> S3Location:
-        # § e9ern38bz.b@p78ka
+        # § e9ern38bz.b@4kdss
         def invalid(why: str) -> ConfigError:
             return ConfigError(f"{url!r}: {why}")
 
@@ -77,15 +78,21 @@ class S3Location:
         host = f"[{parts.hostname}]" if ":" in parts.hostname else parts.hostname
         if port is not None:
             host = f"{host}:{port}"
-        bucket, _, namespace = parts.path.removeprefix("/").partition("/")
+        # The path as written: `urlsplit` drops tabs and newlines anywhere in the URL.
+        path = url.partition("://")[2].partition("?")[0].partition("/")[2]
+        bucket, _, namespace = path.partition("/")
         if not bucket:
             raise invalid("names no bucket")
-        # § h1b3afst6@y92tz
+        # § h1b3afst6@9vjjh
         if bucket.endswith(DIRECTORY_BUCKET):
             raise invalid(DIRECTORY_REFUSED)
         # § end h1b3afst6
         if any(c == "" for c in namespace.split("/")):
             raise invalid("names no namespace, or one with an empty component")
+        # § e9ern38bz.e@6qy3c
+        if any(not _COMPONENT.fullmatch(c) or c in (".", "..") for c in namespace.split("/")):
+            raise invalid("the namespace's components match [A-Za-z0-9._-]+, . and .. excepted")
+        # § end e9ern38bz.e
         query: dict[str, str] = {}
         for name, value in parse_qsl(parts.query, keep_blank_values=True):
             if name in query:

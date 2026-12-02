@@ -2,6 +2,7 @@
 import { InvalidArgument } from "./errors.ts";
 
 /** Run and message ids, workflow names and published keys, which go into store keys. */
+// § px8dv58y7@0hdar
 export function checkKey(what: string, value: unknown): string {
   // § px8dv58y7.a@42v4k
   // § one px8dv58y7.b@7qkq6
@@ -20,6 +21,7 @@ export function checkKey(what: string, value: unknown): string {
 }
 
 /** Step and message names. */
+// § px8dv58y7@81prv
 export function checkName(what: string, value: unknown): string {
   // § px8dv58y7.a@ksvm2
   if (typeof value === "string" && /^[A-Za-z0-9._-]{1,128}$/.test(value)) return value;

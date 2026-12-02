@@ -13,16 +13,22 @@ from test_replay import Harness
 from substantial import (
     Context,
     InvalidArgument,
+    Retry,
     StepFailed,
     Substantial,
     ValueTooLarge,
     _proto,
     child,
+    days,
+    hours,
+    minutes,
+    seconds,
     step,
     workflow,
 )
 from substantial._proto import MAX_VALUE
 from substantial.durations import millis
+from substantial.settings import Settings
 from substantial.stores.memory import MemoryStore
 
 # Its JSON encoding, quoted, is two bytes past the cap.
@@ -218,3 +224,57 @@ def test_a_duration_past_the_longest_is_refused() -> None:
     assert millis(timedelta(milliseconds=2**53 - 1)) == 2**53 - 1
     with pytest.raises(InvalidArgument, match="longer than the longest"):
         millis(timedelta(milliseconds=2**53))
+
+
+FRACTION = "a duration is a whole number of milliseconds, not "
+
+
+async def _fraction_target(c: Context) -> None:
+    pass
+
+
+def test_a_duration_is_a_whole_number_of_milliseconds() -> None:
+    # § b60bm4szk.a@2ayn1
+    assert millis(seconds(1.1)) == 1100
+    policy = Retry(3, seconds(1.1), seconds(1.1), 1, deadline=seconds(1.1)).policy()
+    assert (policy.initial_ms, policy.max_ms, policy.deadline_ms) == (1100, 1100, 1100)
+    for fraction in (seconds(0.0016), timedelta(microseconds=400)):
+        with pytest.raises(InvalidArgument, match=FRACTION):
+            Retry(3, seconds(1), seconds(1), 1, deadline=fraction)
+        with pytest.raises(InvalidArgument, match=FRACTION):
+            Retry(3, fraction, seconds(1), 1)
+        with pytest.raises(InvalidArgument, match=FRACTION):
+            Settings.preset("script", waiting_store=False).override(max_idle=fraction)
+        with pytest.raises(InvalidArgument, match=FRACTION):
+            workflow(step_timeout=fraction)(_fraction_target)
+        with pytest.raises(InvalidArgument, match=FRACTION):
+            workflow(heartbeat_timeout=fraction)(_fraction_target)
+    for n in (math.nan, math.inf, -math.inf):
+        for unit in (seconds, minutes, hours, days):
+            with pytest.raises(InvalidArgument, match="a duration takes a finite number, not"):
+                unit(n)
+
+
+async def test_a_fraction_of_a_millisecond_raises_in_the_code_and_the_client() -> None:
+    @workflow
+    async def fractions(c: Context) -> list[str]:
+        out = []
+        for call in (
+            lambda: c.sleep(seconds(0.0016)),
+            lambda: c.receive("m", timeout=seconds(0.0016)),
+            lambda: c.step("x", lambda: None, timeout=seconds(0.0016)),
+        ):
+            try:
+                call()
+            except InvalidArgument as e:
+                out.append(str(e))
+        return out
+
+    sub = await Substantial.create("memory://values-fractions")
+    run = await sub.start(fractions)
+    for wait in ({"timeout": seconds(0.0016)}, {"max_interval": seconds(0.0016)}):
+        with pytest.raises(InvalidArgument, match=FRACTION):
+            await run.result(**wait)
+    async with script(sub, [fractions]):
+        # § b60bm4szk.a@3jf47
+        assert await run.result(timeout=LONG) == [f"{FRACTION}0:00:00.001600"] * 3

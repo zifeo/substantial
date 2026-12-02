@@ -670,7 +670,7 @@ async fn fs_expires_keys_exactly_and_sweeps_them() {
     let store = FsStore::with_clock(dir.path(), retry(), clock).unwrap();
     exact_expiry(Arc::new(store.clone()), now.clone()).await;
     store.create("runs/swept", b("x"), Some(2)).await.unwrap();
-    // § qf98sbvzj@csxrt
+    // § qf98sbvzj@485xd
     let file = std::fs::read(version_file(dir.path(), "runs/swept", 0)).unwrap();
     let at = T0 + 100 * DAY_MS as i64 + 2 * DAY_MS as i64;
     assert_eq!(file[..8], at.to_be_bytes(), "the expiry heads the version");
@@ -688,8 +688,6 @@ async fn fs_expires_keys_exactly_and_sweeps_them() {
         "a tombstone over the expired key"
     );
     assert_eq!(header_of(&version_file(dir.path(), "runs/swept", 1)), -1);
-    let s: Arc<dyn Store> = Arc::new(store.clone());
-    assert_eq!(value(&s, "runs/swept").await, None);
     // The fake clock is past the real time of every link: what they superseded is old enough,
     // and so is the tombstone, which the next sweep reclaims with its directory.
     assert!(!version_file(dir.path(), "runs/swept", 0).exists());
@@ -700,6 +698,9 @@ async fn fs_expires_keys_exactly_and_sweeps_them() {
         version_file(dir.path(), "runs/kept", 1).exists(),
         "the latest stays"
     );
+    // Last: an operation starts the daily sweep in a thread, which would race the ones above.
+    let s: Arc<dyn Store> = Arc::new(store.clone());
+    assert_eq!(value(&s, "runs/swept").await, None);
 }
 
 #[tokio::test]
@@ -1042,7 +1043,7 @@ async fn s3_checks_a_lifecycle_rule_expires_each_retention() {
     for variable in [common::S3_URL] {
         let url = s3_url_of(variable, "s3");
         let s = internal::open(&url, &s3_credentials(), retry()).unwrap();
-        // § cfdckf61n@k1ef6
+        // § cfdckf61n@4e4zn
         s.check_expiry(&[1, 30, 1]).await.unwrap();
         let Err(Error::ConfigError(m)) = s.check_expiry(&[30, 7, 365]).await else {
             panic!("no rule expires 7 or 365 days")
@@ -1053,7 +1054,8 @@ async fn s3_checks_a_lifecycle_rule_expires_each_retention() {
             r#"{{"Expiration":{{"Days":7}},"Filter":{{"And":{{"Prefix":"{ns}/","Tags":[{{"Key":"substantial-retention","Value":"7d"}}]}}}},"ID":"substantial-expire-7d","Status":"Enabled"}}"#
         );
         assert!(m.contains(&rule), "{m}");
-        assert!(!m.contains("30d"), "{m}");
+        // The rule's id, not "30d" alone, which the namespace's random hex may hold.
+        assert!(!m.contains("substantial-expire-30d"), "{m}");
         let elsewhere = url.replace("/tests/", "/elsewhere-");
         let s = internal::open(&elsewhere, &s3_credentials(), retry()).unwrap();
         let Err(Error::ConfigError(m)) = s.check_expiry(&[1]).await else {

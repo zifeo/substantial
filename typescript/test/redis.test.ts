@@ -21,7 +21,7 @@ import { openStore } from "../src/stores/open.ts";
 import { parseRedisUrl, type RedisLocation, WAITAOF_MS } from "../src/stores/redis.ts";
 import { RedisStore } from "../src/stores/redis_store.ts";
 import { StoreFailure } from "../src/stores/store.ts";
-import { eachAdapter, eventually, LONG, redisUrl, script, token, value } from "./helpers.ts";
+import { eachAdapter, eventually, kind, LONG, redisUrl, script, token, value } from "./helpers.ts";
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 
@@ -62,6 +62,8 @@ test("urls need every part", () => {
     ],
   );
   assert.equal(parseRedisUrl("redis://h:1/ns?db=0&replicas=all").replicas, "all");
+  const widest = parseRedisUrl("redis://h:1/ns?db=4294967295&replicas=4294967295");
+  assert.deepEqual([widest.db, widest.replicas], [4294967295, 4294967295]);
   for (const url of [
     "redis://h:1/ns?db=0",
     "redis://h:1/ns?replicas=0",
@@ -75,6 +77,8 @@ test("urls need every part", () => {
     "redis://h:1/ns?db=0&replicas=\u0661",
     "redis://h:\u0661/ns?db=0&replicas=0",
     "redis://h:1/ns?db=0&replicas=-1",
+    "redis://h:1/ns?db=4294967296&replicas=0",
+    "redis://h:1/ns?db=0&replicas=99999999999999999999",
     "redis://h:1/ns?db=0&db=1&replicas=0",
     "redis://h:1/ns?db=0&replicas=0&timeout=1",
     "redis://u:p@h:1/ns?db=0&replicas=0",
@@ -225,6 +229,35 @@ eachAdapter(
   },
   ["redis", "redis-sentinel", "redis-cluster"],
 );
+
+test("more than 100 waiting listings leave the store answering", async () => {
+  const store = await openStore(await redisUrl("redis"), undefined);
+  try {
+    const prefixes = Array.from({ length: 110 }, (_, i) => `w${i}/`);
+    const listed = await Promise.all(
+      prefixes.map((prefix) => store.list(prefix, { maxKeys: 1, wait: { seconds: 0 } })),
+    );
+    let returned = 0;
+    const held = prefixes.map((prefix, i) =>
+      store
+        .list(prefix, { maxKeys: 1, wait: { seconds: 5, etag: listed[i]?.etag } })
+        .finally(() => {
+          returned += 1;
+        }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const began = performance.now();
+    // § x2qrbh9jk.a@8cv89
+    assert.equal(await value(store, "other/a"), undefined);
+    assert.equal(kind(await store.create("other/a", bytes("a"), undefined)), "created");
+    assert.ok(performance.now() - began < 1000, `${performance.now() - began} ms`);
+    // § end x2qrbh9jk.a
+    assert.equal(returned, 0, "the listings were held meanwhile");
+    await Promise.all(held);
+  } finally {
+    await store.close();
+  }
+});
 
 test("a waiting listing on a closed store fails at once", async () => {
   const store = await openStore(await redisUrl("redis"), undefined);

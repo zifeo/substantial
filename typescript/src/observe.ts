@@ -2,7 +2,7 @@
 // blocked runs, history limits neared and runs left for a clock behind.
 import { type Amount, Prices, priceOf } from "./cost.ts";
 import { ConfigError, type Failure } from "./errors.ts";
-import { measured, Sent } from "./stores/attempts.ts";
+import { abandoned, measured, Sent } from "./stores/attempts.ts";
 import type {
   Capabilities,
   Cas,
@@ -72,15 +72,16 @@ export class Attempt {
   }
 }
 
-/** A replay a worker ran, once it ended: `idle` found nothing new, `dropped` lost a race, or was
- * stopped or shut down. */
+/** A replay a worker ran, once it ended: `suspended`, `ended`, `blocked` by an error of its code
+ * that is no end or a divergence (`Blocked`), `idle` (nothing new) or `dropped` (a lost race, a
+ * stop, a shutdown). */
 export class Replay {
   readonly workflow: string;
   /** How late it started after the earliest due entry it serves; `undefined` when it serves
    * none. */
   readonly delay: number | undefined;
   readonly seconds: number;
-  readonly end: "suspended" | "ended" | "idle" | "dropped";
+  readonly end: "suspended" | "ended" | "blocked" | "idle" | "dropped";
 
   constructor(workflow: string, delay: number | undefined, seconds: number, end: Replay["end"]) {
     this.workflow = workflow;
@@ -191,7 +192,8 @@ export class Metering {
   }
 }
 
-/** A store whose every operation is told to an observer once it answered. */
+/** A store whose every operation is told to an observer once it answered; one abandoned, by its
+ * signal or by the result wait it serves, is not told. */
 class ObservingStore implements Store {
   readonly #inner: Store;
   readonly #observe: (event: Observed) => unknown;
@@ -211,18 +213,20 @@ class ObservingStore implements Store {
     op: StoreOp["op"],
     call: () => Promise<T>,
     outcome: (result: T) => StoreOp["outcome"],
+    signal?: AbortSignal,
   ): Promise<T> {
-    // § yp7fv5sa7.a@neyff
+    // § yp7fv5sa7.a@0xak0
     const started = performance.now();
     const sent = new Sent();
     let result: T;
+    const told = () => !signal?.aborted && !abandoned();
     try {
       result = await measured(sent, call);
     } catch (e) {
-      this.#tell(op, started, sent.n, "failed");
+      if (told()) this.#tell(op, started, sent.n, "failed");
       throw e;
     }
-    this.#tell(op, started, sent.n, outcome(result));
+    if (told()) this.#tell(op, started, sent.n, outcome(result));
     return result;
   }
 
@@ -269,6 +273,7 @@ class ObservingStore implements Store {
       "list",
       () => this.#inner.list(prefix, options),
       () => "listed",
+      options.signal,
     );
   }
 

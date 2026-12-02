@@ -88,6 +88,23 @@ fn urls_need_every_part() {
             "{url}"
         );
     }
+    let largest = RedisLocation::parse("redis://h:1/ns?db=4294967295&replicas=4294967295");
+    let largest = largest.unwrap();
+    assert_eq!((largest.db, largest.replicas), (u32::MAX, Some(u32::MAX)));
+    // § e9ern38bz.b@8hcqc
+    for (url, why) in [
+        (
+            "redis://h:1/ns?db=4294967296&replicas=0",
+            r#"db is a database number, not "4294967296""#,
+        ),
+        (
+            "redis://h:1/ns?db=0&replicas=99999999999999999999",
+            r#"replicas is a number or all, not "99999999999999999999""#,
+        ),
+    ] {
+        let m = config_error(RedisLocation::parse(url));
+        assert!(m.ends_with(why), "{m}");
+    }
 }
 
 fn config_error<T>(opened: substantial::Result<T>) -> String {
@@ -138,7 +155,15 @@ async fn admin() -> MultiplexedConnection {
     let location = RedisLocation::parse(&redis_url("redis")).unwrap();
     let (host, port) = &location.nodes[0];
     let client = redis::Client::open(format!("redis://{host}:{port}")).unwrap();
-    client.get_multiplexed_async_connection().await.unwrap()
+    // redis-rs answers "timed out" past 500 ms by default, which a loaded CI runner reaches on
+    // `CLIENT LIST`: the tests bound their own waits.
+    let config = redis::AsyncConnectionConfig::new()
+        .set_connection_timeout(Some(Duration::from_secs(10)))
+        .set_response_timeout(Some(Duration::from_secs(10)));
+    client
+        .get_multiplexed_async_connection_with_config(&config)
+        .await
+        .unwrap()
 }
 
 /// Sets a server parameter for the length of `f`.
@@ -387,6 +412,39 @@ async fn a_waiting_listing_wakes_on_a_cas_of_a_key_it_lists() {
     }
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn more_than_a_hundred_waiting_listings_leave_room_for_other_operations() {
+    let url = redis_url("redis");
+    let _shared = (SERVER.read().await, failover_lock(false));
+    let store = internal::open(&url, &Credentials::None, retry()).unwrap();
+    let mut held = Vec::new();
+    for i in 0..110 {
+        let prefix = format!("held-{i}/");
+        let first = store.list(&prefix, None, 1, wait(0, &None)).await.unwrap();
+        let store = store.clone();
+        held.push(tokio::spawn(async move {
+            store.list(&prefix, None, 1, wait(10, &first.etag)).await
+        }));
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(held.iter().all(|h| !h.is_finished()), "every listing waits");
+    // § x2qrbh9jk.a@e6adx
+    let started = Instant::now();
+    store
+        .create("other/k", Bytes::from_static(b"k"), None)
+        .await
+        .unwrap();
+    assert!(store.get("other/k").await.unwrap().is_some());
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "no cap on the connections: {:?}",
+        started.elapsed()
+    );
+    for h in held {
+        h.abort();
+    }
+}
+
 /// The ids of the subscribed connections of `user`.
 async fn subscribers(admin: &mut MultiplexedConnection, user: &str) -> Vec<u64> {
     let clients: String = redis::cmd("CLIENT")
@@ -581,7 +639,7 @@ async fn an_expiry_is_the_servers_own() {
         at.arg(&expiries).arg("runs/e");
         at.query_async(admin).await.unwrap()
     };
-    // § hxvcx7f2a@0s159
+    // § hxvcx7f2a@ry54q
     store
         .create("runs/e", Bytes::from_static(b"one"), Some(1))
         .await

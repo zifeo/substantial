@@ -3,6 +3,7 @@
 use crate::error::{Error, Result};
 
 /// Run and message ids, workflow names and published keys, which go into store keys.
+// § px8dv58y7@7cdv6
 pub(crate) fn check_key(what: &str, value: &str) -> Result<()> {
     // § px8dv58y7.a@z1696
     let allowed = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b);
@@ -22,6 +23,7 @@ pub(crate) fn check_key(what: &str, value: &str) -> Result<()> {
 }
 
 /// Step and message names.
+// § px8dv58y7@w15kd
 pub(crate) fn check_name(what: &str, value: &str) -> Result<()> {
     // § px8dv58y7.a@qq2vr
     let allowed = |b: u8| b.is_ascii_alphanumeric() || b"._-".contains(&b);

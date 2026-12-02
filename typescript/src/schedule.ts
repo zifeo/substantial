@@ -497,7 +497,7 @@ export async function* schedule(
         await c.waitUntil(() => configs.length > 0, { timeout: wait });
       }
     }
-    // § vnykycs34@ejx7p
+    // § vnykycs34@eq1sc
     const at = st.pending.shift() as string;
     st.last = at;
     // § ey8zhz0kq.d@z46vn

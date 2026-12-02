@@ -52,12 +52,13 @@ async fn listed<O>(env: &Env, workflow: &Workflow<O>) -> Vec<RunInfo> {
 async fn an_error_of_the_code_blocks_the_run_until_a_fix() {
     let doubled = Arc::new(Mutex::new(Vec::new()));
     let told = Arc::new(Mutex::new(Vec::new()));
-    let seen = told.clone();
+    let ends = Arc::new(Mutex::new(Vec::new()));
+    let (seen, ended) = (told.clone(), ends.clone());
     let env = Env::open(t0())
-        .observe(move |e| {
-            if let Observed::Blocked(b) = e {
-                seen.lock().unwrap().push(b.clone());
-            }
+        .observe(move |e| match e {
+            Observed::Blocked(b) => seen.lock().unwrap().push(b.clone()),
+            Observed::Replay(r) => ended.lock().unwrap().push(r.end),
+            _ => {}
         })
         .await
         .unwrap();
@@ -65,7 +66,7 @@ async fn an_error_of_the_code_blocks_the_run_until_a_fix() {
     let worker = env.worker(&broken).preset(Preset::Script).start().unwrap();
     let run = env.start(&broken, json!({"n": 2})).id("d").await.unwrap();
     env.settle().await.unwrap();
-    // § hzew2nw4v@1k12a
+    // § hzew2nw4v@mqvkq
     assert_eq!(run.status().await.unwrap(), RunStatus::Blocked);
     let [info] = <[RunInfo; 1]>::try_from(listed(&env, &broken).await).unwrap();
     assert_eq!(info.waiting_on, WaitingOn::Blocked);
@@ -90,6 +91,8 @@ async fn an_error_of_the_code_blocks_the_run_until_a_fix() {
             error,
         }]
     );
+    // § yp7fv5sa7@prh6y
+    assert_eq!(*ends.lock().unwrap(), ["blocked"]);
     env.advance(seconds(1)).await.unwrap();
     let [info] = <[RunInfo; 1]>::try_from(listed(&env, &broken).await).unwrap();
     assert_eq!(
@@ -103,7 +106,7 @@ async fn an_error_of_the_code_blocks_the_run_until_a_fix() {
     let worker = env.worker(&fixed).preset(Preset::Script).start().unwrap();
     env.advance(seconds(2)).await.unwrap();
     assert_eq!(run.result().await.unwrap(), 4);
-    // § s8czpwhjh@akmbj
+    // § s8czpwhjh@r2s45
     let (_, head) = env
         .__objects()
         .into_iter()

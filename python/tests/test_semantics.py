@@ -314,6 +314,27 @@ async def test_published_values_are_read_by_clients(store: Store) -> None:
         await run.read("Not A Key")
 
 
+async def test_a_published_key_is_checked_at_the_call() -> None:
+    @workflow
+    async def publisher(c: Context) -> list[str]:
+        out = []
+        for key in ("Bad Key", "substantial.x", ".."):
+            try:
+                c.publish(key, 1)
+            except InvalidArgument as e:
+                out.append(str(e))
+        return out
+
+    sub = await Substantial.create("memory://semantics-published-key")
+    async with script(sub, [publisher]):
+        messages = await (await sub.start(publisher)).result(timeout=LONG)
+    rule = "must match [a-z0-9._-]{1,100}, . and .. excepted, and not start with substantial."
+    # § px8dv58y7.a@831fa
+    assert messages == [
+        f"published key {key!r} {rule}" for key in ("Bad Key", "substantial.x", "..")
+    ]
+
+
 async def test_a_published_value_is_read_while_its_run_waits(store: Store) -> None:
     @workflow
     async def waiting_publisher(c: Context) -> int:

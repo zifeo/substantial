@@ -458,6 +458,73 @@ async fn a_childs_cost_reaches_its_parent() {
     env.close().await;
 }
 
+/// How a child's run ended: `completed`, or the type of its error.
+async fn outcome(child: substantial::Child<Cost>) -> substantial::Result<String> {
+    match child.result().await {
+        Ok(_) => Ok("completed".into()),
+        Err(Error::RunFailed { error, .. }) => Ok(error.kind),
+        Err(e) => Err(e),
+    }
+}
+
+#[tokio::test]
+async fn a_child_start_takes_its_own_budget_else_its_workflows() {
+    let env = Env::open(t0()).await.unwrap();
+    let kid = payer("kid").with_budget([("USD", 100)]);
+    let k = kid.clone();
+    let parent = Workflow::without_input("parent", move |c| {
+        let k = k.clone();
+        async move {
+            // The second payment's attempt does not start past the limit.
+            let own = c.start(&k, json!({ "n": 2 })).budget([("USD", 5)]).await?;
+            let declared = c.start(&k, json!({ "n": 2 })).await?;
+            Ok((outcome(own).await?, outcome(declared).await?))
+        }
+    });
+    let worker = env
+        .worker((parent.clone(), kid))
+        .preset(Preset::Service)
+        .start()
+        .unwrap();
+    let ended = env
+        .start(&parent, ())
+        .await
+        .unwrap()
+        .result()
+        .await
+        .unwrap();
+    assert_eq!(ended, ("BudgetExceeded".into(), "completed".into()));
+    worker.shutdown().await.unwrap();
+    env.check().await.unwrap();
+    env.close().await;
+}
+
+#[tokio::test]
+async fn a_child_never_takes_its_parents_budget() {
+    let env = Env::open(t0()).await.unwrap();
+    let kid = payer("kid");
+    let k = kid.clone();
+    let parent = Workflow::without_input("parent", move |c| {
+        let k = k.clone();
+        async move {
+            let child = c.start(&k, json!({ "n": 3 })).await?;
+            c.publish("child", outcome(child).await?)
+        }
+    });
+    let worker = env
+        .worker((parent.clone(), kid))
+        .preset(Preset::Service)
+        .start()
+        .unwrap();
+    let run = env.start(&parent, ()).budget([("USD", 10)]).await.unwrap();
+    env.settle().await.unwrap();
+    // § evdz71nzb@4rtk6
+    let child: String = run.read("child").await.unwrap().unwrap();
+    assert_eq!(child, "completed");
+    worker.shutdown().await.unwrap();
+    env.close().await;
+}
+
 #[tokio::test]
 async fn a_child_start_past_the_budget_raises_at_once() {
     let env = Env::open(t0()).await.unwrap();

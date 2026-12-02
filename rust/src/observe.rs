@@ -60,7 +60,8 @@ pub struct Replay {
     /// How late it started after the earliest due entry it serves; `None` when it serves none.
     pub delay: Option<f64>,
     pub seconds: f64,
-    /// `suspended`, `ended`, `idle` (nothing new) or `dropped` (a lost race, a stop, a shutdown).
+    /// `suspended`, `ended`, `blocked` (its code raised an error that is no end, or diverged),
+    /// `idle` (nothing new) or `dropped` (a lost race, a stop, a shutdown).
     pub end: &'static str,
 }
 

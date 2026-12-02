@@ -36,8 +36,8 @@ New code that no longer matches the history of a run in flight diverges at the r
 
 - (a) ~~It reads the source store with get and list alone, and copies each run's keys, its claims excepted, with those of the run a retry resumes or a continuation follows, into the environment's namespace in memory.~~
 
-- (d) It reads the source store with gets alone, writing nothing to it, and copies each run's head, without its lease and its block, into the environment's namespace in memory.
-
 - (b) A replay stops at the end of its history, or at its divergence or any other error that blocks it: no step runs and nothing past the history is recorded.
 
 - (c) A run the source does not hold raises `RunNotFound`, a run of a workflow and version none of the code given serves raises `InvalidArgument`, and a source of another layout raises `LayoutError`.
+
+- (d) It reads the source store with gets alone, writing nothing to it, and copies each run's head, without its lease and its block, into the environment's namespace in memory.

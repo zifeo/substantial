@@ -110,7 +110,7 @@ impl<T: DeserializeOwned + 'static> IntoFuture for ChainResult<T> {
             check_key("run id", &self.chain)?;
             let call = b::call::ChainResult {
                 chain: self.chain.clone(),
-                timeout_ms: self.timeout.map(call_millis),
+                timeout_ms: self.timeout.map(call_millis).transpose()?,
             };
             let resolved = self.ctx.resolved(Call::ChainResult(call)).await;
             failure_read(&self.ctx, &self.chain, &resolved);

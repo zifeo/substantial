@@ -16,6 +16,8 @@ A store is its URL, and the URL with `credentials` is all that defines it (I-16)
 
 - (d) `memory://<ns>` names one namespace shared by every `Substantial` of the process that opens that name.
 
+- (e) Each component of an `s3://` or `h3://` namespace, as the URL writes it, matches `[A-Za-z0-9._-]+`, `.` and `..` excepted, and any other raises `ConfigError`.
+
 Temporary keys from a role or a web identity expire. Refreshing before expiry rather than after a refused request keeps requests from failing at every rotation (I-16, the credentials provider). The margin is in the reference.
 
 **§ <a id="kesrnhfsp">kesrnhfsp</a> A credentials provider is called at open, and again before a request made shortly before the last keys' `expires_at`, so keys are refreshed before they expire, and keys without one are never refreshed.**

@@ -56,10 +56,14 @@ class Retry:
             raise InvalidArgument(f"multiplier is a number, not {self.multiplier!r}")
         if not math.isfinite(self.multiplier) or self.multiplier < 1:
             raise InvalidArgument(f"multiplier must be at least 1: {self.multiplier!r}")
+        # § s0a5x1qed.a@3vd1t
         if self.deadline is not None and (
             not isinstance(self.deadline, timedelta) or self.deadline <= timedelta(0)
         ):
             raise InvalidArgument(f"deadline is a positive timedelta, not {self.deadline!r}")
+        for d in (self.initial, self.max, self.deadline):
+            if d is not None:
+                millis(d)
 
     def policy(self) -> run.RetryPolicy:
         return run.RetryPolicy(

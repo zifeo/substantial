@@ -351,7 +351,7 @@ async def test_fs_expires_keys_exactly_and_sweeps_them(tmp_path: Path) -> None:
     store = FsStore(tmp_path, clock=clock)
     await exact_expiry(store, clock)
     await store.create("runs/swept", b"x", expiry=2)
-    # § qf98sbvzj@tczm5
+    # § qf98sbvzj@rjc99
     file = version_file(tmp_path, "runs/swept", 0).read_bytes()
     at = T0 + 102 * DAY_MS
     assert file[:8] == at.to_bytes(8, "big"), "the expiry heads the version"
@@ -361,7 +361,6 @@ async def test_fs_expires_keys_exactly_and_sweeps_them(tmp_path: Path) -> None:
     # § one qf98sbvzj.a@16t2g
     assert store.sweep() == 1, "a tombstone over the expired key"
     assert header_of(version_file(tmp_path, "runs/swept", 1)) == -1
-    assert await value(store, "runs/swept") is None
     # The fake clock is past the real time of every link: what they superseded is old enough,
     # and so is the tombstone, which the next sweep reclaims with its directory.
     assert not version_file(tmp_path, "runs/swept", 0).exists()
@@ -369,6 +368,8 @@ async def test_fs_expires_keys_exactly_and_sweeps_them(tmp_path: Path) -> None:
     assert not (tmp_path / "runs/swept").exists(), "reclaimed"
     assert not version_file(tmp_path, "runs/kept", 0).exists()
     assert version_file(tmp_path, "runs/kept", 1).exists(), "the latest stays"
+    # Last: an operation starts the daily sweep in a thread, which would race the ones above.
+    assert await value(store, "runs/swept") is None
 
 
 async def test_fs_keeps_a_key_as_numbered_versions(tmp_path: Path) -> None:
@@ -574,7 +575,7 @@ async def test_s3_checks_a_lifecycle_rule_expires_each_retention(variable: str) 
     store = open_store(url, "env")
     elsewhere = open_store(url.replace("/tests/", "/elsewhere-"), "env")
     try:
-        # § cfdckf61n@9n2t4
+        # § cfdckf61n@1m8s0
         await store.check_expiry([1, 30, 1])
         with pytest.raises(ConfigError) as refused:
             await store.check_expiry([30, 7, 365])
@@ -593,7 +594,8 @@ async def test_s3_checks_a_lifecycle_rule_expires_each_retention(variable: str) 
             "Status": "Enabled",
         }
         assert json.dumps(rule, separators=(",", ":")) in message, message
-        assert "30d" not in message, message
+        # The rule's id, not "30d" alone, which the namespace's random hex may hold.
+        assert "substantial-expire-30d" not in message, message
         with pytest.raises(ConfigError, match="substantial-retention=1d"):
             await elsewhere.check_expiry([1])
     finally:

@@ -107,7 +107,14 @@ async fn proxied() -> Proxied {
         }
     });
     let client = redis::Client::open(format!("redis://{host}:{port}")).unwrap();
-    let admin = client.get_multiplexed_async_connection().await.unwrap();
+    // redis-rs answers "timed out" past 500 ms by default, which a loaded CI runner reaches.
+    let config = redis::AsyncConnectionConfig::new()
+        .set_connection_timeout(Some(Duration::from_secs(10)))
+        .set_response_timeout(Some(Duration::from_secs(10)));
+    let admin = client
+        .get_multiplexed_async_connection_with_config(&config)
+        .await
+        .unwrap();
     Proxied {
         url: url.replacen(&format!("{host}:{port}"), &format!("127.0.0.1:{local}"), 1),
         proxy,

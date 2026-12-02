@@ -61,7 +61,7 @@ export async function withRetry<T>(
   op: () => Promise<T>,
   wait: Sleep = sleep,
 ): Promise<T> {
-  // § zemxe46k3@46myf
+  // § zemxe46k3@my1qw
   const backoff = new Backoff(policy, wait);
   for (;;) {
     sent();
@@ -88,7 +88,7 @@ export async function create(
   get: () => Promise<StoreObject | undefined>,
   wait: Sleep = sleep,
 ): Promise<Create> {
-  // § pnvmmdmz4@27hch
+  // § pnvmmdmz4@ydske
   const backoff = new Backoff(policy, wait);
   let ambiguous = false;
   // An earlier attempt left unanswered may land after the get, so a later "exists" is checked.
@@ -146,7 +146,7 @@ export async function cas(
   get: () => Promise<StoreObject | undefined>,
   wait: Sleep = sleep,
 ): Promise<Cas> {
-  // § dqf0ythhp@crxsq
+  // § dqf0ythhp@6cy6w
   const backoff = new Backoff(policy, wait);
   let ambiguous = false;
   let wasAmbiguous = false;

@@ -42,12 +42,18 @@ async fn names_outside_the_rules_state_the_rule() {
         started.to_string(),
         r#"invalid argument: run id "Bad Id" must match [a-z0-9._-]{1,100}, . and .. excepted, and not start with substantial."#
     );
-    let upper = Workflow::without_input("Upper", |_c| async { Ok(1) });
-    let named = sub.start(&upper, ()).await.unwrap_err().to_string();
-    assert!(
-        named.contains(r#"workflow name "Upper" must match"#),
-        "{named}"
-    );
+    for declared in [
+        std::panic::catch_unwind(|| Workflow::without_input("Upper", |_c| async { Ok(1) })),
+        std::panic::catch_unwind(|| Workflow::new("Upper", |_c, _: ()| async { Ok(1) })),
+    ] {
+        let panic = declared.err().expect("a name outside the rules panics");
+        assert_eq!(
+            panic.downcast_ref::<String>().map(String::as_str),
+            Some(
+                r#"invalid argument: workflow name "Upper" must match [a-z0-9._-]{1,100}, . and .. excepted, and not start with substantial."#
+            )
+        );
+    }
     let run = sub.start(&w, ()).id("fine").await.unwrap();
     let sent = run.send("a b", ()).await.unwrap_err().to_string();
     assert!(sent.ends_with("must match [A-Za-z0-9._-]{1,128}"), "{sent}");
@@ -283,6 +289,24 @@ fn a_zero_workflow_step_timeout_is_refused_at_its_declaration() {
     let _ = Workflow::without_input("zero", |_c| async { Ok(1) }).with_step_timeout(Duration::ZERO);
 }
 
+#[test]
+#[should_panic(
+    expected = "step_timeout: invalid argument: a duration is a whole number of milliseconds, not 1.6ms"
+)]
+fn a_workflow_step_timeout_with_a_fraction_is_refused_at_its_declaration() {
+    let _ = Workflow::without_input("fraction", |_c| async { Ok(1) })
+        .with_step_timeout(Duration::from_micros(1600));
+}
+
+#[test]
+#[should_panic(
+    expected = "heartbeat_timeout: invalid argument: a duration is a whole number of milliseconds, not 400µs"
+)]
+fn a_workflow_heartbeat_timeout_with_a_fraction_is_refused_at_its_declaration() {
+    let _ = Workflow::without_input("fraction", |_c| async { Ok(1) })
+        .with_heartbeat_timeout(Duration::from_micros(400));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_step_refuses_an_invalid_retry() {
     let sub = Substantial::create("memory://errors-retry").await.unwrap();
@@ -495,5 +519,98 @@ async fn an_uninterruptible_step_runs_to_its_end_with_its_outcome_dropped() {
     assert_eq!(cause.map(|c| c.kind).as_deref(), Some("StepTimeout"));
     tokio::time::sleep(Duration::from_millis(600)).await;
     assert_eq!(finished.load(Ordering::SeqCst), 1);
+    worker.shutdown().await.unwrap();
+}
+
+const FRACTION: &str = "a duration is a whole number of milliseconds, not ";
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fraction_of_a_millisecond_raises_in_the_code_and_the_client() {
+    let sub = Substantial::create("memory://errors-fractions")
+        .await
+        .unwrap();
+    let fraction = Duration::from_micros(1600);
+    let with_deadline = |deadline| Retry {
+        max_attempts: 3,
+        initial: Duration::from_secs(1),
+        max: Duration::from_secs(1),
+        multiplier: 1.0,
+        deadline: Some(deadline),
+    };
+    let w = Workflow::without_input("fractions", move |c| async move {
+        let ok = || async { Ok::<_, Error>(()) };
+        let calls = [
+            c.sleep(fraction).await,
+            c.receive::<()>("m").timeout(fraction).await,
+            c.step("timed", ok).timeout(fraction).await,
+            c.step("x", ok).heartbeat_timeout(fraction).await,
+            c.step("x", ok).retry(with_deadline(fraction)).await,
+            c.step("x", ok)
+                .retry(with_deadline(Duration::from_micros(400)))
+                .await,
+        ];
+        let refused = calls.into_iter().map(|r| match r {
+            Err(Error::InvalidArgument(m)) => m,
+            other => format!("unexpected {other:?}"),
+        });
+        let refused: Vec<String> = refused.collect();
+        // Float error, below the microsecond, is no fraction.
+        let deadline = with_deadline(Duration::from_secs_f64(1.1));
+        c.step("y", ok).retry(deadline).await?;
+        Ok(refused)
+    });
+    let run = sub.start(&w, ()).await.unwrap();
+    let Err(Error::InvalidArgument(m)) = run.result().timeout(fraction).await else {
+        panic!("a result timeout is a whole number of milliseconds")
+    };
+    assert_eq!(m, format!("{FRACTION}1.6ms"));
+    let Err(Error::InvalidArgument(m)) = run.result().max_interval(fraction).await else {
+        panic!("a max_interval is a whole number of milliseconds")
+    };
+    assert_eq!(m, format!("{FRACTION}1.6ms"));
+    let worker = script(&sub, &w).start().unwrap();
+    let refused = run.result().timeout(LONG).await.unwrap();
+    // § b60bm4szk.a@6r4qe
+    assert_eq!(
+        refused,
+        [
+            format!("{FRACTION}1.6ms"),
+            format!("{FRACTION}1.6ms"),
+            format!("{FRACTION}1.6ms"),
+            format!("{FRACTION}1.6ms"),
+            format!("{FRACTION}1.6ms"),
+            format!("{FRACTION}400µs"),
+        ]
+    );
+    let Err(Error::InvalidArgument(m)) = worker.drain(fraction).await else {
+        panic!("a drain's within is a whole number of milliseconds")
+    };
+    assert_eq!(m, format!("{FRACTION}1.6ms"));
+    worker.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_published_key_outside_the_rules_states_the_rule() {
+    let sub = Substantial::create("memory://errors-published")
+        .await
+        .unwrap();
+    let w = Workflow::without_input("publishing", |c| async move {
+        let refused = ["Bad Key", "substantial.x", ".."].map(|key| match c.publish(key, 1) {
+            Err(Error::InvalidArgument(m)) => m,
+            other => format!("unexpected {other:?}"),
+        });
+        Ok(refused)
+    });
+    let worker = script(&sub, &w).start().unwrap();
+    let run = sub.start(&w, ()).await.unwrap();
+    let refused = run.result().timeout(LONG).await.unwrap();
+    // § one px8dv58y7.a@dg7zz
+    assert_eq!(
+        refused,
+        ["Bad Key", "substantial.x", ".."].map(|key| format!(
+            "published key {key:?} must match [a-z0-9._-]{{1,100}}, . and .. excepted, and not \
+             start with substantial."
+        ))
+    );
     worker.shutdown().await.unwrap();
 }

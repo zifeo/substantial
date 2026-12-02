@@ -21,20 +21,22 @@ export async function runPlan(
   store: Store,
   input: plan.PlanInput,
   read?: Read,
+  signal?: AbortSignal,
 ): Promise<Outcome> {
-  for await (const outcome of planOutcomes(core, store, input, read)) return outcome;
+  for await (const outcome of planOutcomes(core, store, input, read, signal)) return outcome;
   throw new ProtocolError("a plan without outcome");
 }
 
 /** The outcomes of a plan, the store steps between them performed, for a plan answered in pages.
  * The machine goes on only when the next outcome is asked for, and is dropped once the caller
- * stops. An `INVALID` answer, or input refused, is the caller's argument, its names, ids and
- * budget, not a bug of the host. An observer that raises fails the plan with its error. */
+ * stops, or once `signal` aborts, before its next store step. An `INVALID` answer, or input
+ * refused, is the caller's argument, its names, ids and budget, not a bug of the host. An observer that raises fails the plan with its error. */
 export async function* planOutcomes(
   core: Core,
   store: Store,
   input: plan.PlanInput,
   read?: Read,
+  signal?: AbortSignal,
 ): AsyncGenerator<Outcome, void, undefined> {
   let machine: PlanMachine | undefined;
   let known = read;
@@ -51,7 +53,7 @@ export async function* planOutcomes(
               ? op.value.key
               : undefined;
         if (known !== undefined && key === known[0]) {
-          // § y025f8qen.f@3rfkv
+          // § y025f8qen.f@sjvx3
           const [, object] = known;
           known = undefined;
           if (op.case === "get") {
@@ -61,6 +63,7 @@ export async function* planOutcomes(
             continue;
           }
         }
+        signal?.throwIfAborted();
         machine.feed(await perform(store, step.value));
         continue;
       }

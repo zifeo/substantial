@@ -321,6 +321,26 @@ async def test_a_child_start_takes_its_own_budget_else_its_workflows() -> None:
         await env.check()
 
 
+async def test_a_child_never_takes_its_parents_budget() -> None:
+    kid = payer("kid")
+
+    @s.workflow
+    async def parent(c: s.Context) -> None:
+        child = await c.start(kid, {"n": 3})
+        outcome = "completed"
+        try:
+            await child.result()
+        except s.RunFailed as e:
+            outcome = e.error.type
+        c.publish("child", outcome)
+
+    async with s.testing.Env.open(now=T0) as env, env.worker([parent, kid], preset="service"):
+        run = await env.start(parent, budget={"USD": 10})
+        await env.settle()
+        # § evdz71nzb@a68vs
+        assert await run.read("child") == "completed"
+
+
 async def test_a_child_start_past_the_budget_raises_at_once() -> None:
     kid = payer("kid")
 

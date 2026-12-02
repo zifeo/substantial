@@ -17,6 +17,7 @@ use crate::proto::boundary::v1::{
 };
 use crate::proto::layout::v1::Status;
 use crate::store::{Object, h3};
+use crate::time::call_millis;
 use crate::workflow::{decode, json};
 
 /// The status of a chain's last run (I-17).
@@ -282,6 +283,7 @@ impl<O> Run<O> {
                     (e.run, result)
                 }
                 run_result::Result::NotEnded(live) => return Ok(Ended::Live(live)),
+                // § one hnjtggsx7.a@mdqra
                 run_result::Result::NoChain(_) => return Err(self.not_found()),
                 run_result::Result::Failed(f) => return Err(Error::StoreError(f.message)),
             },
@@ -510,16 +512,21 @@ impl<T: DeserializeOwned + Send + 'static> IntoFuture for ResultWait<T> {
                 return Box::pin(async { Err(refused) });
             }
         };
+        for d in [Some(cap), self.timeout].into_iter().flatten() {
+            if let Err(e) = call_millis(d) {
+                return Box::pin(async { Err(e) });
+            }
+        }
         #[cfg(feature = "testing")]
         if let Some(env) = self.run.sub.env().cloned() {
             return Box::pin(settled(self.run, env, self.timeout));
         }
         Box::pin(async move {
             let mut died = self.run.sub.0.died.subscribe();
-            // § y025f8qen.b@ktd9k
+            // § y025f8qen.b@cqm55
             let store = &*self.run.sub.0.store;
             let polled = async {
-                // § y025f8qen@4kxtc
+                // § y025f8qen@ej18f
                 let (mut delay, mut last, mut etag) = (FIRST_POLL.min(cap), None, None);
                 let mut head: Option<(String, Object)> = None;
                 loop {
@@ -532,8 +539,9 @@ impl<T: DeserializeOwned + Send + 'static> IntoFuture for ResultWait<T> {
                         // The first listing waits for nothing: it takes the etag the next one waits
                         // on, and the read after it sees any commit that landed before it. A wait
                         // that ends on the same etag saw no write of the head: no read.
-                        // § y025f8qen.g@ydwph
+                        // § y025f8qen.g@gw13d
                         loop {
+                            // § hnjtggsx7.a@201b2
                             let changed =
                                 h3::listing_changed(store, &live.result_key, etag.clone());
                             let changed =
@@ -541,7 +549,7 @@ impl<T: DeserializeOwned + Send + 'static> IntoFuture for ResultWait<T> {
                             let same = etag.as_ref() == Some(&changed.etag);
                             etag = Some(changed.etag);
                             if !same {
-                                // § y025f8qen.f@ekr07
+                                // § y025f8qen.f@px5g5
                                 head = changed.value.map(|v| (live.result_key.clone(), v));
                                 break;
                             }

@@ -316,21 +316,34 @@ impl<T: DeserializeOwned + Send + 'static> IntoFuture for Step<T> {
         {
             return Box::pin(async { Err(e) });
         }
-        let retry = self.retry.map(|r| b::RetryPolicy {
-            max_attempts: r.max_attempts,
-            initial_ms: call_millis(r.initial),
-            max_ms: call_millis(r.max),
-            multiplier: r.multiplier,
-            deadline_ms: r.deadline.map(call_millis),
+        let retry = self.retry.map(|r| {
+            Ok::<_, Error>(b::RetryPolicy {
+                max_attempts: r.max_attempts,
+                initial_ms: call_millis(r.initial)?,
+                max_ms: call_millis(r.max)?,
+                multiplier: r.multiplier,
+                deadline_ms: r.deadline.map(call_millis).transpose()?,
+            })
         });
-        // § aym52h8ch@a0yz7
+        let retry = match retry.transpose() {
+            Ok(retry) => retry,
+            Err(e) => return Box::pin(async { Err(e) }),
+        };
+        // § aym52h8ch@gj5pr
         let timeout = call_millis(self.timeout.unwrap_or(self.ctx.shared.step_timeout()));
         // § end aym52h8ch
-        // § vvp37rp40@5arp0
+        let timeout = match timeout {
+            Ok(timeout) => timeout,
+            Err(e) => return Box::pin(async { Err(e) }),
+        };
+        // § vvp37rp40@m1228
         let heartbeat = self
             .heartbeat_timeout
             .or(self.ctx.shared.heartbeat_timeout());
         // § end vvp37rp40
+        if let Some(Err(e)) = heartbeat.map(call_millis) {
+            return Box::pin(async { Err(e) });
+        }
         if heartbeat.is_some_and(|h| h.is_zero()) {
             return Box::pin(async {
                 Err(Error::InvalidArgument(
@@ -352,10 +365,10 @@ impl<T: DeserializeOwned + Send + 'static> IntoFuture for Step<T> {
         let spec = StepSpec {
             body: self.body,
             heartbeat,
-            // § one vvp37rp40.b@0cgva
+            // § one vvp37rp40.b@wgwn6
             undo: self.undo.map(|u| (u, retry, timeout, heartbeat)),
         };
-        // § vjy5p3exq@h1sba
+        // § vjy5p3exq@j7s38
         let future = CallFuture::new(self.ctx.shared.clone(), call, Some(spec));
         Box::pin(async move { decode(value(future.await?)?) })
         // § end vjy5p3exq

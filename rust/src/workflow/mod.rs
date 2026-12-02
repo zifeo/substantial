@@ -94,18 +94,27 @@ impl<O> Clone for Workflow<O> {
 
 impl<O: Serialize + Send + 'static> Workflow<O> {
     /// A workflow whose input deserializes into `I`.
+    ///
+    /// # Panics
+    ///
+    /// If `name` does not match `[a-z0-9._-]{1,100}`, is `.` or `..`, or starts with
+    /// `substantial.`, as a declaration error.
     pub fn new<I, F, Fut>(name: &str, f: F) -> Self
     where
         I: DeserializeOwned + Send + 'static,
         F: Fn(Context, I) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<O>> + Send + 'static,
     {
+        // § px8dv58y7.a@jfdb9
+        if let Err(e) = crate::names::check_key("workflow name", name) {
+            panic!("{e}");
+        }
         let f = Arc::new(f);
         let run = move |c: Context, input: Vec<u8>| -> BoxFuture<'static, Result<Vec<u8>>> {
             let f = f.clone();
             Box::pin(async move {
                 let input: I = serde_json::from_slice(&input)?;
-                // § one dxgjekysz.a@w9asw
+                // § one dxgjekysz.a@jsmn2
                 Ok(to_json(&f(c, input).await?)?)
             })
         };
@@ -122,6 +131,10 @@ impl<O: Serialize + Send + 'static> Workflow<O> {
     }
 
     /// A workflow that takes no input (it is given `{}`).
+    ///
+    /// # Panics
+    ///
+    /// As `new`, for a name outside the rules.
     pub fn without_input<F, Fut>(name: &str, f: F) -> Self
     where
         F: Fn(Context) -> Fut + Send + Sync + 'static,
@@ -142,13 +155,16 @@ impl<O> Workflow<O> {
     /// worker's `step_timeout`.
     /// # Panics
     ///
-    /// If `timeout` is zero, as a declaration error.
+    /// If `timeout` is zero or not a whole number of milliseconds, as a declaration error.
     pub fn with_step_timeout(mut self, timeout: Duration) -> Self {
         assert!(
             !timeout.is_zero(),
             "workflow {:?}: step_timeout must be positive",
             self.name
         );
+        if let Err(e) = crate::time::call_millis(timeout) {
+            panic!("workflow {:?}: step_timeout: {e}", self.name);
+        }
         self.step_timeout = Some(timeout);
         self
     }
@@ -157,13 +173,16 @@ impl<O> Workflow<O> {
     /// `s::heartbeat()`; none unless set.
     /// # Panics
     ///
-    /// If `timeout` is zero, as a declaration error.
+    /// If `timeout` is zero or not a whole number of milliseconds, as a declaration error.
     pub fn with_heartbeat_timeout(mut self, timeout: Duration) -> Self {
         assert!(
             !timeout.is_zero(),
             "workflow {:?}: heartbeat_timeout must be positive",
             self.name
         );
+        if let Err(e) = crate::time::call_millis(timeout) {
+            panic!("workflow {:?}: heartbeat_timeout: {e}", self.name);
+        }
         self.heartbeat_timeout = Some(timeout);
         self
     }

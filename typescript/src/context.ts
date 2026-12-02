@@ -22,7 +22,7 @@ import {
 import { Iteration } from "./iterate.ts";
 import { type Log, runLog } from "./log.ts";
 import { type HandleOptions, handle, handleAll } from "./messages.ts";
-import { checkName, checkStepName } from "./names.ts";
+import { checkKey, checkName, checkStepName } from "./names.ts";
 import { decodeValue, encodeJson, jsonValue, type layout, time } from "./proto.ts";
 import { rollback, saga } from "./saga.ts";
 import { schedule } from "./schedule.ts";
@@ -246,9 +246,9 @@ export class RunContext implements Context {
     const deadline = (await this.now()).getTime() + timeout.ms;
     for (;;) {
       // Not ready is the recorded `null`, which `decode` never sees.
-      // § one c5kkpjdz5.b@8jr27
+      // § one c5kkpjdz5.b@gkdp7
       const value = await this.step(name, fn, retry === undefined ? {} : { retry });
-      // § c5kkpjdz5@5p402
+      // § c5kkpjdz5@84zwz
       if (value !== null && value !== undefined) {
         return decode === undefined ? (value as T) : decode(value);
       }
@@ -402,7 +402,11 @@ export class RunContext implements Context {
   }
 
   publish(key: string, value: unknown): void {
-    const published = { key: text(key, "a key"), value: jsonValue(encodeJson(value, "the value")) };
+    const published = {
+      // § one px8dv58y7.a@3fyj9
+      key: checkKey("published key", key),
+      value: jsonValue(encodeJson(value, "the value")),
+    };
     this.#shared.expect(makeCall({ case: "publish", value: published }), "done");
   }
 

@@ -115,6 +115,62 @@ async fn a_state_that_is_not_json_blocks_a_compression_not_compressible() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_initial_state_that_is_not_json_is_an_invalid_argument() {
+    let opaque = Workflow::without_input("opaque-init", |c| async move {
+        let looped = c
+            .iterate(Floats { x: vec![f64::NAN] }, |_c, s| async move {
+                Ok(ControlFlow::Break(s))
+            })
+            .await;
+        Ok(match looped {
+            Err(Error::InvalidArgument(m)) => m,
+            other => format!("unexpected {:?}", other.map(|s| s.x)),
+        })
+    });
+    let ns = namespaces().remove(0);
+    let sub = internal::create(ns.store).await.unwrap();
+    let worker = script(&sub, &opaque).start().unwrap();
+    let run = sub.start(&opaque, ()).await.unwrap();
+    let refused = run.result().timeout(LONG).await.unwrap();
+    assert!(
+        refused.starts_with("the state of iterate is not JSON: "),
+        "{refused}"
+    );
+    worker.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_continued_loop_starts_from_the_carried_state_alone() {
+    type State = serde_json::Map<String, serde_json::Value>;
+    let shrinking = Workflow::without_input("shrinking", |c| async move {
+        let initial: State = serde_json::from_value(serde_json::json!({"i": 0, "x": 1}))?;
+        c.iterate(initial, |c, mut s| async move {
+            c.step("tick", || async { Ok::<_, Error>(()) }).await?;
+            s.remove("x");
+            let i = s["i"].as_u64().unwrap_or_default() + 1;
+            s.insert("i".into(), i.into());
+            Ok(if i == 3 {
+                ControlFlow::Break(s)
+            } else {
+                ControlFlow::Continue(s)
+            })
+        })
+        .await
+    });
+    let ns = namespaces().remove(0);
+    let sub = internal::create(ns.store).await.unwrap();
+    let worker = script(&sub, &shrinking)
+        .set("continue_as_new_after", 0)
+        .start()
+        .unwrap();
+    let run = sub.start(&shrinking, ()).await.unwrap();
+    // § hy3f1z5jj@xdb5c
+    let last = run.result().timeout(LONG).await.unwrap();
+    assert_eq!(serde_json::Value::Object(last), serde_json::json!({"i": 3}));
+    worker.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_loop_compresses_at_every_boundary() {
     let keys = Arc::new(Mutex::new(Vec::<String>::new()));
     let k = keys.clone();

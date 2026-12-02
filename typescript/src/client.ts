@@ -321,7 +321,7 @@ export class Substantial {
     options: StartOptions,
     upgrade: boolean,
   ): Promise<{ run: Run<O>; versioned?: plan.Started_Versioned }> {
-    // § bxb0ygj7m@a8syn
+    // § bxb0ygj7m@2418n
     if (!(workflow instanceof Workflow)) {
       throw new InvalidArgument(`start takes a workflow, not ${workflow}`);
     }
@@ -408,7 +408,7 @@ export class Substantial {
     checkConfig(revision, cron, backfill);
     const wanted = config(revision, cron, backfill);
     const published = await this.run(workflow, id).read<Record<string, unknown>>("schedule");
-    // § ey8zhz0kq.b@6gyrp
+    // § ey8zhz0kq.b@xyb24
     if (published !== undefined) {
       const applied = {
         revision: published.revision ?? null,
@@ -452,7 +452,8 @@ export class Substantial {
   run<I, O>(workflow: Workflow<I, O>, id: string): Run<O> {
     const namespace = {
       store: this.#store,
-      plan: (input: plan.PlanInput, read?: Read) => this.#plan(input, read),
+      plan: (input: plan.PlanInput, read?: Read, signal?: AbortSignal) =>
+        this.#plan(input, read, signal),
       wake: (workflow: string) => this.#wake(workflow),
       died: () => this.#death.promise,
       now: () => time(this.#host.now()),
@@ -461,8 +462,8 @@ export class Substantial {
     return this.#host.handle<O>(namespace, workflow, id);
   }
 
-  #plan(input: plan.PlanInput, read?: Read): ReturnType<typeof runPlan> {
-    return runPlan(this.#core, this.#store, input, read);
+  #plan(input: plan.PlanInput, read?: Read, signal?: AbortSignal): ReturnType<typeof runPlan> {
+    return runPlan(this.#core, this.#store, input, read, signal);
   }
 
   /** Wakes the workers of this process serving `workflow`, which then list its due entries at

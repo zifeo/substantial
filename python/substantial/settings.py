@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 
+from substantial.durations import millis
 from substantial.errors import ConfigError
 from substantial.stores.base import EXPIRY_MAX_DAYS
 
@@ -156,6 +157,8 @@ class Settings:
                 raise ConfigError(f"{f.name} must be a timedelta, not {value!r}")
             if expected is not None and value < expected(0):
                 raise ConfigError(f"{f.name} must not be negative: {value!r}")
+            if expected is timedelta:
+                millis(value)
         for name in (
             "concurrency",
             "due_page",

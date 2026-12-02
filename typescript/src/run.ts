@@ -2,7 +2,7 @@
 // act on its last run.
 import { create } from "@bufbuild/protobuf";
 import { type Budget, budgetProto } from "./cost.ts";
-import { Duration, delay } from "./durations.ts";
+import { Duration, delay, MAX_TIMER_MS } from "./durations.ts";
 import {
   InvalidArgument,
   onlyOptions,
@@ -26,6 +26,7 @@ import {
   parseJson,
   plan,
 } from "./proto.ts";
+import { abandonedOn } from "./stores/attempts.ts";
 import { type Changed, listingChanged } from "./stores/s3.ts";
 import { type Store, StoreFailure } from "./stores/store.ts";
 import type { AnyWorkflow } from "./workflow.ts";
@@ -87,14 +88,30 @@ function historyEvent(event: plan.HistoryEvent): HistoryEvent {
 /** What a handle needs of its namespace. */
 export interface Namespace {
   readonly store: Store;
-  /** `read` answers the plan's get of its key. */
-  plan(input: plan.PlanInput, read?: Read): ReturnType<typeof runPlan>;
+  /** `read` answers the plan's get of its key; `signal` stops the plan before its next store
+   * step. */
+  plan(input: plan.PlanInput, read?: Read, signal?: AbortSignal): ReturnType<typeof runPlan>;
   /** Wakes the workers of this process serving `workflow`. */
   wake(workflow: string): void;
   /** Rejected with the error of the next worker of the namespace that dies. */
   died(): Promise<never>;
   now(): layout.Time;
   ulid(ms: number): string;
+}
+
+/** Aborts `controller` with `reason()` once `deadline` of `performance.now()` passed, past the
+ * longest timer; the function returned disarms it. */
+function abortAt(controller: AbortController, deadline: number, reason: () => Error): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const arm = () => {
+    const left = deadline - performance.now();
+    timer = setTimeout(
+      () => (performance.now() >= deadline ? controller.abort(reason()) : arm()),
+      Math.min(Math.max(0, left), MAX_TIMER_MS),
+    );
+  };
+  arm();
+  return () => clearTimeout(timer);
 }
 
 /** `listingChanged` until `signal`, its failure the caller's `StoreError`. */
@@ -345,8 +362,37 @@ export class Run<O = unknown> {
     }
     const cap = maxIntervalMs(options.maxInterval);
     const deadline = timeout === undefined ? undefined : performance.now() + timeout.ms;
+    const timedOut = () => new WaitTimeout(`run ${this.chain} did not end within ${timeout}`);
+    // Cuts the whole wait at the deadline: the read or listing in flight is abandoned, and no
+    // other starts.
+    // § hnjtggsx7@jqch1
+    const cut = new AbortController();
+    const expired = new Promise<never>((_, reject) => {
+      cut.signal.addEventListener("abort", () => reject(cut.signal.reason), { once: true });
+    });
+    expired.catch(() => {});
+    const disarm = deadline === undefined ? () => {} : abortAt(cut, deadline, timedOut);
+    try {
+      return await Promise.race([
+        abandonedOn(cut.signal, () => this.#wait(cap, deadline, timedOut, cut.signal, expired)),
+        expired,
+      ]);
+    } finally {
+      disarm();
+      cut.abort();
+    }
+    // § end hnjtggsx7
+  }
+
+  async #wait(
+    cap: number,
+    deadline: number | undefined,
+    timedOut: () => WaitTimeout,
+    signal: AbortSignal,
+    expired: Promise<never>,
+  ): Promise<O> {
     const died = this.#ns.died();
-    // § y025f8qen@tvw70
+    // § y025f8qen@ef51t
     let wait = Math.min(10, cap);
     // § end y025f8qen
     let last: string | undefined;
@@ -356,10 +402,10 @@ export class Run<O = unknown> {
     /** A wait that ends on the same etag saw no write of the head: no read. */
     let same = false;
     for (;;) {
-      // § y025f8qen@3mht5
+      // § y025f8qen@k849p
       if (!same || ended === undefined) {
-        // § y025f8qen.b@s4y2n
-        const read = await this.#ended(last, head);
+        // § y025f8qen.b@yzeqw
+        const read = await this.#ended(last, head, signal);
         head = undefined;
         if (read.done) return read.value as O;
         // § end y025f8qen.b
@@ -369,23 +415,23 @@ export class Run<O = unknown> {
       same = false;
       const { resultKey } = ended;
       const left = deadline === undefined ? Number.POSITIVE_INFINITY : deadline - performance.now();
-      if (left <= 0) throw new WaitTimeout(`run ${this.chain} did not end within ${timeout}`);
+      if (left <= 0) throw timedOut();
       const { store } = this.#ns;
-      // § y025f8qen.g@0r86f
+      // § y025f8qen.g@cn8kf
       const pause = delay(store.capabilities.wait ? left : Math.min(wait, left));
       // Ends the waiting listings once the race is settled, as Python cancels them.
       const settled = new AbortController();
-      const ends: Promise<unknown>[] = [pause.promise, died];
+      const ends: Promise<unknown>[] = [pause.promise, died, expired];
       if (store.capabilities.wait) {
         // The first listing waits for nothing: it takes the etag the next one waits on, and the
         // read after it sees any commit that landed before it.
-        // § one hnjtggsx7.a@66cyy
-        const listed = changed(store, resultKey, etag, settled.signal);
+        // § one hnjtggsx7.a@krbvs
+        const listed = changed(store, resultKey, etag, AbortSignal.any([settled.signal, signal]));
         ends.push(
           listed.then((next) => {
             same = next.etag === etag;
             etag = next.etag;
-            // § y025f8qen.f@0y9mq
+            // § y025f8qen.f@kcst4
             // A head from a listing that saw no change could reach a read the deadline forces.
             head = same || next.value === undefined ? undefined : [resultKey, next.value];
           }),
@@ -404,18 +450,18 @@ export class Run<O = unknown> {
   /** The chain's end, or its last run while it has none: `last` is the run the poll before
    * answered, whose `result` alone the core then gets. `read` is a key's value already read,
    * which answers the plan's get of that key. */
-  async #ended(last: string | undefined, read?: Read): Promise<Ended> {
+  async #ended(last: string | undefined, read?: Read, signal?: AbortSignal): Promise<Ended> {
     const value = {
       prefix: "",
       chain: checkKey("run id", this.chain),
       run: last,
     };
     const input = create(plan.PlanInputSchema, { plan: { case: "result", value } });
-    const result = outcomeOf("result", await this.#ns.plan(input, read), "result").result;
+    const result = outcomeOf("result", await this.#ns.plan(input, read, signal), "result").result;
     switch (result.case) {
       case "notEnded":
         return { done: false, run: result.value.run, resultKey: result.value.resultKey };
-      // § one hnjtggsx7.a@cr7gp
+      // § one hnjtggsx7.a@qmk07
       case "noChain":
         throw this.#notFound();
       case "failed":

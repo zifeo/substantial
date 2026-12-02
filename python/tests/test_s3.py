@@ -73,6 +73,22 @@ def test_urls_need_every_part() -> None:
             S3Location.parse(url)
 
 
+def test_namespace_components_are_taken_as_written() -> None:
+    # § e9ern38bz.e@06mha
+    assert S3Location.parse("s3://h/b/a.b-c_D/e9?region=r").namespace == "a.b-c_D/e9"
+    for url in [
+        "s3://h/b/my ns?region=r",
+        "s3://h/b/caf%C3%A9?region=r",
+        "s3://h/b/a/../c?region=r",
+        "s3://h/b/./c?region=r",
+        "s3://h/b/c/.?region=r",
+        "h3://h/b/a b?region=r",
+        "s3://h/b/a\tb?region=r",
+    ]:
+        with pytest.raises(ConfigError, match=r"components match \[A-Za-z0-9._-\]\+"):
+            S3Location.parse(url)
+
+
 def test_s3_urls_without_the_extra_name_it(monkeypatch: pytest.MonkeyPatch) -> None:
     for package in ("aiohttp", "botocore"):
         monkeypatch.delitem(sys.modules, "substantial.stores.s3_store", raising=False)

@@ -8,12 +8,27 @@ export class Sent {
 }
 
 const measuring = new AsyncLocalStorage<Sent>();
+const abandoning = new AsyncLocalStorage<AbortSignal>();
 
 /** Counts one request of the operation being measured; called by the adapters' shared retry layer
- * for each attempt it makes. */
+ * for each attempt it makes. Throws instead, sending nothing, once the wait the operation serves
+ * was abandoned. */
 export function sent(): void {
+  abandoning.getStore()?.throwIfAborted();
   const running = measuring.getStore();
   if (running !== undefined) running.n += 1;
+}
+
+/** Performs `op`, whose store operations make no further attempt once `signal` aborts: a get
+ * takes no signal, so this is how an abandoned wait stops its retries, as Python's cancellation
+ * and Rust's dropped future do. */
+export function abandonedOn<T>(signal: AbortSignal, op: () => Promise<T>): Promise<T> {
+  return abandoning.run(signal, op);
+}
+
+/** Whether the wait the running operation serves was abandoned. */
+export function abandoned(): boolean {
+  return abandoning.getStore()?.aborted === true;
 }
 
 /** Performs the store operation `op`, failed or not, counting its requests in `into`. An adapter

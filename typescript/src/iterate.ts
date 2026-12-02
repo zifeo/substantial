@@ -19,14 +19,25 @@ function fields(state: unknown): unknown {
   return object ? { ...state } : state;
 }
 
-function encodeState(state: unknown, error: (message: string) => Error): Uint8Array {
+function encodeState(state: unknown, error: (cause: string) => Error): Uint8Array {
   let json: Uint8Array;
   try {
     json = encoder.encode(jsonText(fields(state)));
   } catch (e) {
-    throw error(`the state of iterate does not serialize to JSON: ${messageOf(e)}`);
+    throw error(messageOf(e));
   }
   return capped(json, "the state of iterate");
+}
+
+/** Makes `target` hold the fields of `source` alone: a continued loop starts from the carried
+ * state, never merged with the one the code rebuilt. */
+// § hy3f1z5jj@0jgkx
+function replaceFields(target: object, source: object): void {
+  for (const key of Object.keys(target)) {
+    // Only those the source lacks: a sealed state keeps its keys and stays writable.
+    if (!Object.hasOwn(source, key)) delete target[key as keyof typeof target];
+  }
+  Object.assign(target, source);
 }
 
 /** The chain's input, which each run of a loop starts with. */
@@ -36,8 +47,8 @@ function chainInput(shared: Shared): Uint8Array {
   return input?.kind.case === "json" ? input.kind.value : encoder.encode("{}");
 }
 
-/** `for await (const s of c.iterate(init))`: `init` itself at each iteration, its fields those
- * a previous run of the chain carried, if any. */
+/** `for await (const s of c.iterate(init))`: `init` itself at each iteration, its fields
+ * replaced by those a previous run of the chain carried, if any. */
 export class Iteration<S extends object> implements AsyncIterableIterator<S> {
   readonly #shared: Shared;
   readonly #state: S;
@@ -58,7 +69,10 @@ export class Iteration<S extends object> implements AsyncIterableIterator<S> {
     const shared = this.#shared;
     if (!this.#started) {
       this.#started = true;
-      const initial = encodeState(this.#state, (m) => new InvalidArgument(m));
+      const initial = encodeState(
+        this.#state,
+        (cause) => new InvalidArgument(`the state of iterate is not JSON: ${cause}`),
+      );
       const value = shared.expect(
         makeCall({ case: "iterate", value: jsonValue(initial) }),
         "value",
@@ -67,13 +81,17 @@ export class Iteration<S extends object> implements AsyncIterableIterator<S> {
       if (typeof carried !== "object" || carried === null || Array.isArray(carried)) {
         throw shared.protocol(`iterate answered ${JSON.stringify(carried)}`);
       }
-      Object.assign(this.#state, carried);
+      replaceFields(this.#state, carried);
       return { value: this.#state, done: false };
     }
+    // § hy3f1z5jj@b6e39
     if (shouldContinueAsNew(shared, this.#upgrade)) {
-      // § hy3f1z5jj.c@8mgc6
-      const state = encodeState(this.#state, (m) => new NotCompressible(m));
-      // § one hy3f1z5jj.b@pbc7v
+      // § hy3f1z5jj.c@4ez8d
+      const state = encodeState(
+        this.#state,
+        (cause) => new NotCompressible(`the state of iterate does not serialize to JSON: ${cause}`),
+      );
+      // § one hy3f1z5jj.b@gckmn
       throw new ContinuedAsNew(undefined, undefined, chainInput(shared), state, this.#upgrade);
     }
     return { value: this.#state, done: false };

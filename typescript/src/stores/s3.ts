@@ -62,7 +62,7 @@ export interface S3Location {
 }
 
 export function parseS3Url(url: string): S3Location {
-  // § e9ern38bz.b@3wcym
+  // § e9ern38bz.b@kytpg
   const invalid = (why: string) => new ConfigError(`${url}: ${why}`);
   let parsed: URL;
   try {
@@ -80,14 +80,21 @@ export function parseS3Url(url: string): S3Location {
   const defaultPort = scheme.protocol === "https" ? "443" : "80";
   const port = parsed.port === "" || parsed.port === defaultPort ? "" : `:${parsed.port}`;
   const host = `${parsed.hostname}${port}`;
-  const [bucket = "", ...rest] = parsed.pathname.replace(/^\//, "").split("/");
+  // The path as written: `URL` percent-encodes it and resolves `.` and `..`.
+  const path = url.slice(parsed.protocol.length + 2 + authority.length).split("?", 1)[0] ?? "";
+  const [bucket = "", ...rest] = path.replace(/^\//, "").split("/");
   if (bucket === "") throw invalid("names no bucket");
-  // § h1b3afst6@1eag3
+  // § h1b3afst6@0kxyp
   if (bucket.endsWith(DIRECTORY_BUCKET)) throw invalid(DIRECTORY_REFUSED);
   // § end h1b3afst6
   if (rest.length === 0 || rest.some((c) => c === "")) {
     throw invalid("names no namespace, or one with an empty component");
   }
+  // § e9ern38bz.e@ckzd5
+  if (rest.some((c) => !/^[A-Za-z0-9._-]+$/.test(c) || c === "." || c === "..")) {
+    throw invalid("the namespace's components match [A-Za-z0-9._-]+, . and .. excepted");
+  }
+  // § end e9ern38bz.e
   const query = new Map<string, string>();
   // forEach, not for-of: Deno checks with TypeScript 5.9, whose `dom` lib has no iterable
   // URLSearchParams.
@@ -313,14 +320,19 @@ export class S3Store implements Store {
       useDualstackEndpoint: false,
       useArnRegion: false,
       disableS3ExpressSessionAuth: false,
+      // Spread: the SDK at the floor of the peer range has no such setting, and reads none.
+      ...{ disableClockSkewCorrection: false },
       authSchemePreference: [],
+      // A provider of nothing, as no setting: `undefined` itself would be loaded.
+      userAgentAppId: async () => undefined,
+      sigv4aSigningRegionSet: async () => undefined,
       requestHandler: {
         connectionTimeout: CONNECT_MS,
         requestTimeout: ATTEMPT_MS,
         // No cap, as in every host: a waiting listing holds its socket up to 20 s, one per
         // workflow served and per `result` waiter, and the SDK's cap of 50 would
         // queue every other request behind them.
-        // § x2qrbh9jk.a@d23qn
+        // § x2qrbh9jk.a@nq64e
         httpAgent: { maxSockets: Number.POSITIVE_INFINITY },
         httpsAgent: { maxSockets: Number.POSITIVE_INFINITY },
         // § end x2qrbh9jk.a
@@ -484,7 +496,7 @@ export class S3Store implements Store {
   }
 
   async #listOnce(prefix: string, options: ListOptions): Promise<Listing> {
-    // § dfd6vt90h.c@86hye
+    // § dfd6vt90h.c@yendc
     const { startAfter, maxKeys, wait } = options;
     const keys: string[] = [];
     const inlined = new Map<string, StoreObject>();
@@ -546,7 +558,7 @@ export class S3Store implements Store {
         );
       } catch (e) {
         const r = refusal(what, e);
-        // § yqchtxhbj.b@za3dt
+        // § yqchtxhbj.b@p97tt
         if (!(inline && r.status === 501)) throw statusFault(r);
         this.#inlineRefused = true;
         inline = false;
@@ -669,6 +681,7 @@ export class S3Store implements Store {
     return retry.withRetry(this.#retry, () => this.#remove(key));
   }
 
+  // § one x79k6r9e5@2byb5
   async open(): Promise<void> {}
 
   /** Aborts the requests in flight; any later operation fails. */

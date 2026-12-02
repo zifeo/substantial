@@ -77,6 +77,32 @@ fn urls_need_every_part() {
     assert_eq!(S3Location::parse(&longest).unwrap().region, "r".repeat(63));
 }
 
+#[test]
+fn a_namespace_is_taken_as_written() {
+    // § e9ern38bz.e@r0qdj
+    for url in [
+        "s3://h/b/my ns?region=r",
+        "s3://h/b/caf%C3%A9?region=r",
+        "s3://h/b/a/../c?region=r",
+        "s3://h/b/./c?region=r",
+        "s3://h/b/c/.?region=r",
+        "h3://h/b/a b?region=r",
+    ] {
+        let Err(Error::ConfigError(m)) = S3Location::parse(url) else {
+            panic!("{url} is refused")
+        };
+        assert!(
+            m.ends_with("the namespace's components match [A-Za-z0-9._-]+, . and .. excepted"),
+            "{m}"
+        );
+    }
+    let ok = S3Location::parse("s3://h/b/a.b-c_D/e9?region=r").unwrap();
+    assert_eq!(
+        (ok.bucket.as_str(), ok.namespace.as_str()),
+        ("b", "a.b-c_D/e9")
+    );
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn create_and_open_run_the_probe() {
     let url = s3_url("s3");

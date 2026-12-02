@@ -59,6 +59,7 @@ def _namespace(url: str, rest: str) -> str:
     return rest
 
 
+# § x2qrbh9jk@vng3k
 def open_store(url: str, credentials: CredentialsArg) -> Store:
     """Opens the adapter a URL names (I-16); the scheme alone picks it, nothing is detected."""
     # § e9ern38bz@c61ax

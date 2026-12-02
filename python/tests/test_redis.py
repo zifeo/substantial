@@ -26,6 +26,7 @@ from substantial.stores import (
     redis_notify,
     redis_store,
 )
+from substantial.stores.attempts import measured
 from substantial.stores.redis_store import RedisStore
 from substantial.stores.retry import StoreRetry
 
@@ -42,6 +43,8 @@ def test_urls_need_every_part() -> None:
         None,
     )
     assert RedisLocation.parse("redis://h:1/ns?db=0&replicas=all").replicas is None
+    widest = RedisLocation.parse(f"redis://h:1/ns?db={2**32 - 1}&replicas={2**32 - 1}")
+    assert (widest.db, widest.replicas) == (2**32 - 1, 2**32 - 1)
     for url in [
         "redis://h:1/ns?db=0",
         "redis://h:1/ns?replicas=0",
@@ -55,6 +58,8 @@ def test_urls_need_every_part() -> None:
         "redis://h:1/ns?db=0&replicas=\u0661",
         "redis://h:\u0661/ns?db=0&replicas=0",
         "redis://h:1/ns?db=0&replicas=-1",
+        "redis://h:1/ns?db=4294967296&replicas=0",
+        "redis://h:1/ns?db=0&replicas=99999999999999999999",
         "redis://h:1/ns?db=0&db=1&replicas=0",
         "redis://h:1/ns?db=0&replicas=0&timeout=1",
         "redis://u:p@h:1/ns?db=0&replicas=0",
@@ -249,6 +254,39 @@ async def test_a_waiting_listing_on_a_closed_store_fails_at_once() -> None:
     with pytest.raises(StoreFailure, match="closed"):
         await store.list("q/", start_after=None, max_keys=10, wait=ListWait(1))
     assert time.monotonic() - started < 1
+
+
+async def test_no_cap_on_connections() -> None:
+    # § x2qrbh9jk.a@3gpdf
+    store = open_store(require_redis("redis"), None)
+
+    async def attempts_of_a_get(key: str) -> int:
+        with measured() as sent:
+            assert await store.get(key) is None
+        return sent.n
+
+    first = await store.list("held/", start_after=None, max_keys=1, wait=ListWait(0))
+    held = [
+        asyncio.create_task(
+            store.list(f"held/{i}/", start_after=None, max_keys=1, wait=ListWait(5, first.etag))
+        )
+        for i in range(110)
+    ]
+    await asyncio.sleep(0.5)
+    started = time.monotonic()
+    async with asyncio.timeout(1):
+        assert await store.get("held/k") is None
+        assert isinstance(await store.create("held/k", b"k", expiry=None), Created)
+        # More commands in flight at once than redis-py's pool holds unless given a size, each
+        # answered at its first attempt.
+        gets = await asyncio.gather(*(attempts_of_a_get(f"other/{i}") for i in range(150)))
+        assert gets == [1] * 150
+    assert time.monotonic() - started < 1
+    assert not any(task.done() for task in held)
+    for task in held:
+        task.cancel()
+    await asyncio.gather(*held, return_exceptions=True)
+    await store.close()
 
 
 @contextlib.asynccontextmanager

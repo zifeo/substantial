@@ -14,7 +14,7 @@ use super::scheduler::{Answer, CallFuture, Receives, Shared};
 use super::{decode, json};
 use crate::cost::Cost;
 use crate::error::{Error, Result};
-use crate::names::check_name;
+use crate::names::{check_key, check_name};
 use crate::proto::boundary::v1::{self as b, call::Call, called::Called};
 use crate::proto::layout::v1::{self as layout, Time, Value};
 use crate::time::call_millis;
@@ -65,7 +65,9 @@ impl Context {
     }
 
     pub async fn sleep(&self, d: Duration) -> Result<()> {
-        self.resolved(Call::SleepMs(call_millis(d))).await.map(drop)
+        self.resolved(Call::SleepMs(call_millis(d)?))
+            .await
+            .map(drop)
     }
 
     /// Sleeps until `t`; a time that has passed fires at once.
@@ -89,7 +91,9 @@ impl Context {
 
     /// Makes `value` the last one published under `key` by the chain.
     pub fn publish(&self, key: &str, value: impl Serialize) -> Result<()> {
-        // § h8wg39cct.c@8g01h
+        // § one px8dv58y7.a@ryecv
+        check_key("published key", key)?;
+        // § h8wg39cct.c@3ea9v
         let published = layout::Published {
             key: key.to_owned(),
             value: Some(json(super::argument_json(&value, "the value")?)?),
@@ -181,6 +185,7 @@ impl<T: DeserializeOwned + 'static> IntoFuture for Receive<T> {
         } = self;
         Box::pin(async move {
             check_name("message name", &name)?;
+            timeout.map(call_millis).transpose()?;
             let counts = ctx.shared.receives(&name);
             let _pending = Pending::new(&counts, &name, timeout.is_some())?;
             let Some(timeout) = timeout else {
@@ -195,7 +200,7 @@ impl<T: DeserializeOwned + 'static> IntoFuture for Receive<T> {
                 })?;
                 counts.lock().expect(POISONED).bound = true;
             }
-            // § p6tzbmjaq@3q2b0
+            // § p6tzbmjaq@01dnn
             let claimed = Arc::new(AtomicBool::new(false));
             // Claiming in the predicate keeps two receives woken by one message from both taking
             // it.
@@ -214,7 +219,7 @@ impl<T: DeserializeOwned + 'static> IntoFuture for Receive<T> {
             if !claim() {
                 ctx.wait_until(claim).timeout(timeout).await?;
             }
-            // § p6tzbmjaq@npvde
+            // § p6tzbmjaq@fh267
             if !claimed.load(Ordering::Relaxed) {
                 return Err(Error::WaitTimeout);
             }
@@ -281,11 +286,11 @@ impl IntoFuture for WaitUntil {
     type IntoFuture = BoxFuture<'static, Result<bool>>;
 
     fn into_future(self) -> Self::IntoFuture {
-        let call = Call::Wait(b::call::Wait {
-            timeout_ms: self.timeout.map(call_millis),
-        });
         let shared = self.ctx.shared.clone();
         Box::pin(async move {
+            let call = Call::Wait(b::call::Wait {
+                timeout_ms: self.timeout.map(call_millis).transpose()?,
+            });
             let mut predicate = Some(self.predicate);
             let mut future = std::pin::pin!(CallFuture::new(shared.clone(), call, None));
             let answer = std::future::poll_fn(|cx| {

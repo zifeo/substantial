@@ -78,9 +78,8 @@ impl S3Location {
             _ => return Err(invalid("not an s3:// or h3:// URL")),
         };
         // The raw authority: `Url` drops an empty userinfo, as in `s3://@host`.
-        let authority = url.split_once("://").map_or("", |(_, rest)| {
-            rest.split(['/', '?', '#']).next().unwrap_or_default()
-        });
+        let rest = url.split_once("://").map_or("", |(_, rest)| rest);
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
         if authority.contains('@') {
             return Err(invalid("credentials go in `credentials`, not in the URL"));
         }
@@ -95,12 +94,17 @@ impl S3Location {
             Some(port) => format!("{protocol}://{host}:{port}"),
             None => format!("{protocol}://{host}"),
         };
-        let path = parsed.path().strip_prefix('/').unwrap_or_default();
+        // The path as written: `Url` percent-encodes it and resolves `.` and `..`.
+        let path = rest[authority.len()..]
+            .split(['?', '#'])
+            .next()
+            .unwrap_or_default();
+        let path = path.strip_prefix('/').unwrap_or_default();
         let (bucket, namespace) = path.split_once('/').unwrap_or((path, ""));
         if bucket.is_empty() {
             return Err(invalid("names no bucket"));
         }
-        // § h1b3afst6@q2tq4
+        // § h1b3afst6@474qw
         if bucket.ends_with(DIRECTORY_BUCKET) {
             return Err(invalid(DIRECTORY_REFUSED));
         }
@@ -110,7 +114,17 @@ impl S3Location {
                 "names no namespace, or one with an empty component",
             ));
         }
-        // § e9ern38bz.b@vphhr
+        let allowed = |b: u8| b.is_ascii_alphanumeric() || b"._-".contains(&b);
+        // § e9ern38bz.e@3cmab
+        if namespace
+            .split('/')
+            .any(|c| c == "." || c == ".." || !c.bytes().all(allowed))
+        {
+            return Err(invalid(
+                "the namespace's components match [A-Za-z0-9._-]+, . and .. excepted",
+            ));
+        }
+        // § e9ern38bz.b@7pvcz
         let mut query = BTreeMap::new();
         for (name, value) in parsed.query_pairs() {
             if query.insert(name.to_string(), value.to_string()).is_some() {

@@ -43,8 +43,9 @@ async function loadRedis(url: string): Promise<RedisModule> {
 }
 
 /** The adapter a URL names; the scheme alone picks it, nothing is detected. */
+// § x2qrbh9jk@tvq3q
 export async function openStore(url: string, credentials: CredentialsArg): Promise<Store> {
-  // § x2qrbh9jk@t2e5p
+  // § e9ern38bz@qfd21
   if (typeof url !== "string") throw new ConfigError(`a store URL is a string, not ${url}`);
   if (url.startsWith("memory://")) {
     const ns = namespace(url, url.slice("memory://".length));

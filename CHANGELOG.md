@@ -6,6 +6,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 Release notes are also published on [GitHub Releases](https://github.com/zifeo/substantial/releases).
 
+## [Unreleased]
+
+### Added
+
+- On `h3://`, a `result` wait reads each commit of the chain's head from the listing it holds, which carries the head's body up to 64 KiB, instead of a GET after each listing.
+
+### Changed
+
+- **Breaking:** a duration that, taken to the microsecond, is not a whole number of milliseconds raises `InvalidArgument` wherever it is given, to a verb, a retry policy, a setting or a client wait, instead of being truncated (Python, Rust) or rounded (TypeScript). In Python, a duration of NaN or infinity raises `InvalidArgument`.
+- **Breaking:** each component of an `s3://` or `h3://` namespace, as the URL writes it, matches `[A-Za-z0-9._-]+`, `.` and `..` excepted, and any other raises `ConfigError`: hosts encoded such components differently, so one URL named different prefixes.
+- **Breaking:** the key given to `publish` is checked as other keys, raising `InvalidArgument` that states the rule, and Rust's `Workflow::new` and `Workflow::without_input` panic on a name outside the rules instead of failing at start.
+- A Redis `db` or `replicas` past 4294967295 raises `ConfigError` in Python and TypeScript, as in Rust.
+
+### Fixed
+
+- Python opens as many Redis connections as it needs: redis-py 8 capped its pool at 100 and failed past it.
+- TypeScript's S3 client no longer reads `~/.aws/config` or `AWS_CONFIG_FILE`, which could add an app id to its user agent.
+- TypeScript's `result(timeout=)` raises `WaitTimeout` at the deadline, abandoning the read in flight and its retries, and tells the observer nothing of the operations it abandoned.
+- After a continuation of `iterate`, TypeScript starts the loop from the carried state alone, instead of merging it into the initial one, and Python rebuilds the nested dataclasses of a dataclass state.
+- TypeScript tells a replay that blocks as `Replay` with `end = "blocked"`, as Python and Rust do.
+- Rust raises `InvalidArgument` for an initial `iterate` state that is not JSON, as Python and TypeScript do.
+
 ## [0.4.1] - 2026-11-23
 
 ### Fixed
