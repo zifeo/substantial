@@ -104,7 +104,7 @@ export type InternalOptions = { readonly preset: Preset } & {
 };
 
 /** The adapters' retries of transient failures (I-26). */
-// § one zemxe46k3@yw24v
+// § one zemxe46k3@84q67
 export const STORE_RETRY: StoreRetry = Object.freeze({
   attempts: 5,
   initial: milliseconds(100),
@@ -119,11 +119,11 @@ export function presetSettings(preset: Preset, waitingStore: boolean): Settings 
   const service = preset === "service";
   return {
     concurrency: service ? 16 : 1,
-    // § one ry26kkc7v.a@vz0as
+    // § one ry26kkc7v.a@k53ca
     commitEvery: milliseconds(0),
     shutdownGrace: seconds(service ? 25 : 5),
     claimTtl: seconds(30),
-    // § one ry26kkc7v.b@d0xnb
+    // § one ry26kkc7v.b@3ta24
     claimSkew: seconds(5),
     maxIdle: !service ? seconds(1) : waitingStore ? minutes(5) : seconds(30),
     wait: seconds(20),
@@ -131,11 +131,11 @@ export function presetSettings(preset: Preset, waitingStore: boolean): Settings 
     duePage: 1000,
     duePages: 10,
     continueAsNewAfter: { segments: 1000, bytes: 8 * MIB },
-    // § one ry26kkc7v.c@tgfs5
+    // § one ry26kkc7v.c@wgm8e
     dedupWindow: days(7),
     stepTimeout: minutes(5),
     retention: 30,
-    // § ksmvx2mfk@wy0mv
+    // § ksmvx2mfk@ny082
     blockedInitial: seconds(service ? 10 : 1),
     blockedMax: minutes(service ? 10 : 1),
     blockedMultiplier: 2,
@@ -246,7 +246,7 @@ export function resolveSettings(
   waitingStore: boolean,
   internal: boolean,
 ): Settings {
-  // § yxy5pzfkp.a@qk04v
+  // § yxy5pzfkp.a@4q50n
   if (typeof options !== "object" || options === null || !("preset" in options)) {
     throw new ConfigError("a worker needs a preset, script or service");
   }

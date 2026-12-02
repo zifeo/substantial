@@ -26,4 +26,4 @@ A duration has a bound as well: 2^53 - 1 milliseconds, the largest integer TypeS
 
 **§ <a id="b60bm4szk">b60bm4szk</a> A duration the workflow code gives a verb is at most 2^53 - 1 milliseconds, and a longer one raises `InvalidArgument`.**
 
-- (a) A duration given anywhere, to a verb, a retry policy or a setting, that taken to the microsecond is not a whole number of milliseconds raises `InvalidArgument`.
+- (a) A duration given anywhere, to a verb, a retry policy or a setting, that taken to the microsecond is not a whole number of milliseconds raises `InvalidArgument`; a Rust workflow's step or heartbeat timeout, given at its declaration, panics with that error instead.

@@ -218,6 +218,16 @@ async def test_a_state_whose_types_do_not_resolve_is_an_invalid_argument() -> No
 @dataclass
 class Inner:
     n: int
+    seen: int = field(init=False, default=0)
+
+
+@dataclass(frozen=True)
+class Mark:
+    n: int
+    double: int = field(init=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "double", 2 * self.n)
 
 
 @dataclass
@@ -226,6 +236,7 @@ class Outer:
     items: list[Inner]
     maybe: Inner | None = None
     named: dict[str, Inner] = field(default_factory=dict)
+    mark: Mark = field(default_factory=lambda: Mark(5))
 
 
 async def test_a_dataclass_state_crosses_with_its_nested_dataclasses() -> None:
@@ -234,8 +245,16 @@ async def test_a_dataclass_state_crosses_with_its_nested_dataclasses() -> None:
         async for s in c.iterate(Outer(inner=Inner(n=1), items=[Inner(n=2)])):
             if s.inner.n == 3:
                 assert s.maybe is not None
-                return [s.inner.n, s.items[0].n, s.maybe.n, s.named["k"].n]
+                return [
+                    s.inner.n,
+                    s.items[0].n,
+                    s.maybe.n,
+                    s.named["k"].n,
+                    s.inner.seen,
+                    s.mark.double,
+                ]
             s.inner.n += 1
+            s.inner.seen += 1
             s.maybe = Inner(n=s.inner.n)
             s.named = {"k": Inner(n=s.items[0].n)}
         raise AssertionError("the loop ended")
@@ -243,8 +262,8 @@ async def test_a_dataclass_state_crosses_with_its_nested_dataclasses() -> None:
     sub = await Substantial.create("memory://iterate-nested")
     async with script(sub, [nested], continue_as_new_after=0):
         result = await (await sub.start(nested)).result(timeout=LONG)
-    # § hy3f1z5jj@2xfpt
-    assert result == [3, 2, 3, 2]
+    # § hy3f1z5jj@k1j0j
+    assert result == [3, 2, 3, 2, 2, 10], "fields outside the constructor cross too"
 
 
 @dataclass

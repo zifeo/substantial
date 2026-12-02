@@ -17,11 +17,9 @@ export class Duration {
     }
     // § end b60bm4szk
     // Taken to the microsecond, so that float error, as in `seconds(1.1)`, is no fraction.
-    // § b60bm4szk.a@nmnfs
+    // § b60bm4szk.a@6aa1x
     if (Math.round(Math.abs(ms - this.ms) * 1000) !== 0) {
-      throw new InvalidArgument(
-        `a duration is a whole number of milliseconds, not ${Math.round(ms * 1000) / 1000} ms`,
-      );
+      throw new InvalidArgument(`a duration is a whole number of milliseconds, not ${ms} ms`);
     }
   }
 

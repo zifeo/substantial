@@ -50,7 +50,14 @@ def _decode(hint: Any, value: Any) -> Any:
             raise InvalidArgument(
                 f"the state of iterate, a {hint.__name__}, names a type that does not resolve: {e}"
             ) from None
-        return hint(**{k: _decode(hints.get(k), v) for k, v in value.items()})
+        fields = {f.name: f for f in dataclasses.fields(hint)}
+        decoded = {k: _decode(hints.get(k), v) for k, v in value.items()}
+        state = hint(**{k: v for k, v in decoded.items() if k not in fields or fields[k].init})
+        for k, v in decoded.items():
+            if k in fields and not fields[k].init:
+                # The constructor takes no such field, and a frozen dataclass refuses setattr.
+                object.__setattr__(state, k, v)
+        return state
     origin, args = typing.get_origin(hint), typing.get_args(hint)
     if origin in (typing.Union, types.UnionType):
         present = [a for a in args if a is not types.NoneType]
@@ -82,7 +89,7 @@ class Iteration:
             self._started = True
             initial = encode(_fields(self._init), "the state of iterate")
             value = shared.expect(run.Call(iterate=json_value(initial)), "value")
-            # § hy3f1z5jj@gsba4
+            # § hy3f1z5jj@17vx9
             self._state = _decode(type(self._init), decode_json(value))
             return self._state
         if should_continue_as_new(shared, self._upgrade):

@@ -234,7 +234,7 @@ async def _fraction_target(c: Context) -> None:
 
 
 def test_a_duration_is_a_whole_number_of_milliseconds() -> None:
-    # § b60bm4szk.a@fr0mm
+    # § b60bm4szk.a@2ayn1
     assert millis(seconds(1.1)) == 1100
     policy = Retry(3, seconds(1.1), seconds(1.1), 1, deadline=seconds(1.1)).policy()
     assert (policy.initial_ms, policy.max_ms, policy.deadline_ms) == (1100, 1100, 1100)
@@ -276,5 +276,5 @@ async def test_a_fraction_of_a_millisecond_raises_in_the_code_and_the_client() -
         with pytest.raises(InvalidArgument, match=FRACTION):
             await run.result(**wait)
     async with script(sub, [fractions]):
-        # § b60bm4szk.a@ztcex
+        # § b60bm4szk.a@3jf47
         assert await run.result(timeout=LONG) == [f"{FRACTION}0:00:00.001600"] * 3

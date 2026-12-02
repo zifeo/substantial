@@ -79,7 +79,7 @@ const fractional = s.workflow("fractional", async (c) => {
 test(
   "a duration is a whole number of milliseconds",
   withEnv(async (env) => {
-    // § b60bm4szk.a@29wd1
+    // § b60bm4szk.a@xbjey
     await using _worker = env.worker([fractional], { preset: "script" });
     const run = await env.start(fractional);
     await env.settle();

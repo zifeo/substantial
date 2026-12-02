@@ -137,6 +137,24 @@ eachAdapter(
 );
 
 eachAdapter(
+  "a sealed state crosses a continuation",
+  async (store) => {
+    const sealed = workflow("sealed", async (c: Context) => {
+      const s = Object.seal({ i: 0 });
+      for await (const _ of c.iterate(s)) {
+        if (s.i === 3) break;
+        s.i += 1;
+      }
+      return s;
+    });
+    const sub = await createOn(store);
+    await using _ = script(sub, [sealed], { continueAsNewAfter: 0 });
+    assert.deepEqual(await (await sub.start(sealed)).result({ timeout: LONG }), { i: 3 });
+  },
+  ["memory"],
+);
+
+eachAdapter(
   "an initial state that is not JSON is an invalid argument",
   async (store) => {
     const opaque = workflow("opaque-start", async (c: Context) => {

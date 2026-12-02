@@ -133,6 +133,8 @@ const twice = workflow("twice", async (c: Context, input: { pad: string }) => {
 
 test("a waiting listing abandoned by a result timeout is not told", async () => {
   const h3 = await FakeH3.start();
+  // Answers the held listing soon after the timeout abandoned it.
+  h3.maxHold = 1;
   const told: Observed[] = [];
   const sub = await Substantial.create(h3.url(token()), {
     credentials,
@@ -141,13 +143,16 @@ test("a waiting listing abandoned by a result timeout is not told", async () => 
   try {
     const run = await sub.start(twice, { pad: "" });
     await assert.rejects(run.result({ timeout: milliseconds(300) }), WaitTimeout);
+    // The server records a listing once it answers: the held one, past its hold.
+    const before = h3.listed.length;
+    while (h3.listed.length === before) await new Promise((resolve) => setTimeout(resolve, 50));
     await new Promise((resolve) => setTimeout(resolve, 200));
-    assert.ok(h3.listed.length > 0);
     const lists = told.filter((e): e is StoreOp => e instanceof StoreOp && e.op === "list");
-    // § yp7fv5sa7@rpwfe
-    assert.deepEqual(
-      lists.filter((e) => e.outcome === "failed"),
-      [],
+    // Every listing the server received is told but the one the timeout abandoned.
+    // § yp7fv5sa7@wdg8d
+    assert.equal(
+      lists.reduce((n, e) => n + e.attempts, 0),
+      h3.listed.length - 1,
     );
   } finally {
     await sub.close();
@@ -184,7 +189,7 @@ test("a result wait reads each commit from its listing", async () => {
   const h3 = await FakeH3.start();
   try {
     const { got, listed } = await resultWait(h3, 0);
-    // § y025f8qen.f@afdj2
+    // § y025f8qen.f@0ysqj
     assert.equal(got, 1, `the first read alone, then ${listed} listings`);
     assert.ok(listed >= 2);
   } finally {
@@ -246,7 +251,7 @@ test("a result wait ended on the same etag reads nothing", async () => {
     const head = h3.listed.filter((l) => l.prefix.endsWith(`runs/${run.chain}`));
     const changed = head.filter((l) => l.headers["x-herald-wait-etag"] !== l.etag);
     assert.ok(head.length - changed.length >= 2, "listings that ended unchanged");
-    // § y025f8qen.g@npza6
+    // § y025f8qen.g@hkv91
     assert.equal(client.got.length - got, 1 + changed.length, "a read after each change alone");
   } finally {
     await sub.close();
@@ -545,7 +550,7 @@ test("a bucket is used whatever its versioning", () =>
   withH3(async (h3) => {
     // The fake answers no versioning request: an adapter reading it would fail to open.
     const url = h3.url("unversioned");
-    // § x79k6r9e5@av1j5
+    // § x79k6r9e5@h7wa9
     await (await Substantial.create(url, { credentials })).close();
     await (await Substantial.open(url, { credentials })).close();
   }));

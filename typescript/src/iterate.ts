@@ -31,9 +31,12 @@ function encodeState(state: unknown, error: (cause: string) => Error): Uint8Arra
 
 /** Makes `target` hold the fields of `source` alone: a continued loop starts from the carried
  * state, never merged with the one the code rebuilt. */
-// § hy3f1z5jj@kf1dg
+// § hy3f1z5jj@0jgkx
 function replaceFields(target: object, source: object): void {
-  for (const key of Object.keys(target)) delete target[key as keyof typeof target];
+  for (const key of Object.keys(target)) {
+    // Only those the source lacks: a sealed state keeps its keys and stays writable.
+    if (!Object.hasOwn(source, key)) delete target[key as keyof typeof target];
+  }
   Object.assign(target, source);
 }
 

@@ -570,7 +570,7 @@ async fn a_fraction_of_a_millisecond_raises_in_the_code_and_the_client() {
     assert_eq!(m, format!("{FRACTION}1.6ms"));
     let worker = script(&sub, &w).start().unwrap();
     let refused = run.result().timeout(LONG).await.unwrap();
-    // § b60bm4szk.a@vyb2e
+    // § b60bm4szk.a@6r4qe
     assert_eq!(
         refused,
         [
