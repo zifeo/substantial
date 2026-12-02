@@ -574,7 +574,7 @@ async def test_s3_checks_a_lifecycle_rule_expires_each_retention(variable: str) 
     store = open_store(url, "env")
     elsewhere = open_store(url.replace("/tests/", "/elsewhere-"), "env")
     try:
-        # § cfdckf61n@9n2t4
+        # § cfdckf61n@1m8s0
         await store.check_expiry([1, 30, 1])
         with pytest.raises(ConfigError) as refused:
             await store.check_expiry([30, 7, 365])
@@ -593,7 +593,8 @@ async def test_s3_checks_a_lifecycle_rule_expires_each_retention(variable: str) 
             "Status": "Enabled",
         }
         assert json.dumps(rule, separators=(",", ":")) in message, message
-        assert "30d" not in message, message
+        # The rule's id, not "30d" alone, which the namespace's random hex may hold.
+        assert "substantial-expire-30d" not in message, message
         with pytest.raises(ConfigError, match="substantial-retention=1d"):
             await elsewhere.check_expiry([1])
     finally:
