@@ -6,7 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 Release notes are also published on [GitHub Releases](https://github.com/zifeo/substantial/releases).
 
-## [Unreleased]
+## [0.5.0] - 2026-12-03
+
+Substantial 0.5.0 makes the three hosts decide alike: a duration, a namespace or a key one host took and another refused, or read otherwise, is now refused by all of them, and `h3://` result waits read the head from their listing.
 
 ### Added
 
@@ -27,6 +29,8 @@ Release notes are also published on [GitHub Releases](https://github.com/zifeo/s
 - After a continuation of `iterate`, TypeScript starts the loop from the carried state alone, instead of merging it into the initial one, and Python rebuilds the nested dataclasses of a dataclass state.
 - TypeScript tells a replay that blocks as `Replay` with `end = "blocked"`, as Python and Rust do.
 - Rust raises `InvalidArgument` for an initial `iterate` state that is not JSON, as Python and TypeScript do.
+
+[0.5.0]: https://github.com/zifeo/substantial/compare/v0.4.1...v0.5.0
 
 ## [0.4.1] - 2026-11-23
 

@@ -1662,7 +1662,7 @@ async fn three_workers_at_a_timer() {
     });
     let script = |sub: &Substantial| sub.worker(&wf).preset(Preset::Script).set("max_idle", "1h");
     let fleet = fleet(&b, 3, script).await;
-    // § qsw5w98x3.a@99gq3
+    // § qsw5w98x3.a@c9ena
     let run = b.sub.start(&wf, ()).await.unwrap();
     internal::wake(&fleet[0].1);
     quiet(&fleet[0].0).await;
@@ -1718,7 +1718,8 @@ async fn three_workers_at_a_timer() {
             // loses reads the head, and its cas of the lease may find the winner's: it reads the
             // head again. A head it reads ended, it redoes the end's last steps, the listing of
             // the watchers and the delete of the entry; a head under a live lease, it skips the
-            // run and, once it let it go, lists again: the scan at the timer and that one.
+            // run and, once it let it go, lists again: the scan at the timer and that one. The
+            // worker holding the head makes no read before its cas, only the one after it lost.
             if replayed(w) {
                 assert!(
                     [ops(0, 2, 0, 1, 1, 4), ops(0, 2, 1, 1, 1, 5)].contains(t),
@@ -1726,8 +1727,16 @@ async fn three_workers_at_a_timer() {
                 );
                 assert_eq!(w.scans, 1, "{w:?}");
             } else {
-                let ended = [ops(0, 1, 2, 1, 1, 5), ops(0, 0, 1, 1, 1, 3)];
-                let leased = [ops(0, 1, 2, 0, 0, 3), ops(0, 0, 1, 0, 0, 1)];
+                let ended = [
+                    ops(0, 1, 2, 1, 1, 5),
+                    ops(0, 1, 1, 1, 1, 4),
+                    ops(0, 0, 1, 1, 1, 3),
+                ];
+                let leased = [
+                    ops(0, 1, 2, 0, 0, 3),
+                    ops(0, 1, 1, 0, 0, 2),
+                    ops(0, 0, 1, 0, 0, 1),
+                ];
                 assert!(ended.contains(t) || leased.contains(t), "{w:?}");
                 assert_eq!(w.scans, if leased.contains(t) { 2 } else { 1 }, "{w:?}");
                 // A cas is its own lease's, which found the run leased since its read: dropped
