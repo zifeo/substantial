@@ -72,7 +72,7 @@ impl FsStore {
 
     /// Starts a sweep in a thread of its own at open and then daily.
     fn sweep_when_due(&self) {
-        // § qf98sbvzj.a@a8cyp
+        // § qf98sbvzj.a@0t3t7
         let now = (self.clock)();
         {
             let mut swept = self.swept.lock().expect("never poisoned");
@@ -116,7 +116,7 @@ fn sync_dir(dir: &Path) -> std::io::Result<()> {
 /// Creates the missing directories between `root` and `dir`, each fsynced in its parent; false
 /// when a sweep removed one of them meanwhile, for the caller to try again.
 fn ensure_dirs(root: &Path, dir: &Path) -> Result<bool, Fault> {
-    // § c7pz5rk26.b@bgfrf
+    // § c7pz5rk26.b@nx3wd
     let mut missing = Vec::new();
     let mut at = dir;
     while at != root && !at.is_dir() {
@@ -219,7 +219,7 @@ struct Version {
 
 /// A version, `None` when it is missing.
 fn read(path: &Path) -> Result<Option<Version>, Fault> {
-    // § qf98sbvzj@z4tx9
+    // § qf98sbvzj@bsehm
     let mut file = match fs::read(path) {
         Ok(file) => file,
         Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
@@ -260,7 +260,7 @@ fn gone(at: i64, now: i64) -> bool {
 /// its start, and the next ones are found by name. A version gone when read was superseded, and
 /// is listed again.
 fn latest(dir: &Path) -> Result<Option<(u64, Version)>, Fault> {
-    // § j4b9rkhg8.c@v3x9z
+    // § j4b9rkhg8.c@mrtvj
     'listing: loop {
         let started = Instant::now();
         let Some(mut n) = versions(dir)?.last().copied() else {
@@ -317,7 +317,7 @@ enum Link {
 /// Writes version `n` of the key directory `dir` by linking `tmp` to it, which fails if the
 /// version exists.
 fn link(tmp: &Path, dir: &Path, n: u64) -> Result<Link, Fault> {
-    // § j4b9rkhg8@xmhxs
+    // § j4b9rkhg8@kc0qb
     let path = dir.join(version(n));
     match fs::hard_link(tmp, &path) {
         Ok(()) => {}
@@ -333,7 +333,7 @@ fn link(tmp: &Path, dir: &Path, n: u64) -> Result<Link, Fault> {
         // On NFS a link that succeeded may still report an error.
         Err(e) => return Err(Fault::Ambiguous(format!("link {}: {e}", path.display()))),
     }
-    // § one kkad6aqxp.c@vmwzf
+    // § one kkad6aqxp.c@hx0vx
     sync_dir(dir)
         .map_err(|e| Fault::Ambiguous(format!("sync directory {}: {e}", dir.display())))?;
     Ok(Link::Done)
@@ -351,7 +351,7 @@ fn linked_at(path: &Path) -> Result<Option<i64>, Fault> {
 /// Removes the versions below the latest whose successor is `SUPERSEDED_KEPT` old at `now`, the
 /// store's clock, the lowest first, so a version is gone only once every version below it is.
 fn clean(dir: &Path, now: i64) -> Result<(), Fault> {
-    // § j4b9rkhg8.b@4zjse
+    // § j4b9rkhg8.b@c1hzf
     let listed = versions(dir)?;
     let kept = SUPERSEDED_KEPT.as_millis() as i64;
     for pair in listed.windows(2) {
@@ -401,10 +401,10 @@ fn write_after_latest(
 }
 
 fn create(root: &Path, key: &str, bytes: &[u8], at: i64, now: i64) -> Result<Create, Fault> {
-    // § c7pz5rk26@w29wd
+    // § c7pz5rk26@wqyn5
     check_key(key)?;
     let dir = root.join(key);
-    // § one j4b9rkhg8.d@28peb
+    // § one j4b9rkhg8.d@tfcnt
     let inc: Incarnation = rand::random();
     let tmp = write_temporary(root, bytes, at, &inc)?;
     let created = write_after_latest(root, &dir, &tmp, now, |live| live.is_none());
@@ -421,7 +421,7 @@ fn create(root: &Path, key: &str, bytes: &[u8], at: i64, now: i64) -> Result<Cre
 }
 
 fn cas(root: &Path, key: &str, bytes: &[u8], etag: &str, at: i64, now: i64) -> Result<Cas, Fault> {
-    // § j4b9rkhg8@42mas
+    // § j4b9rkhg8@4dx2t
     check_key(key)?;
     let dir = root.join(key);
     let Some((inc, n)) = parse_etag(etag) else {
@@ -435,9 +435,9 @@ fn cas(root: &Path, key: &str, bytes: &[u8], etag: &str, at: i64, now: i64) -> R
             return Ok(false);
         }
         match read(&dir.join(version(n)))? {
-            // § one j4b9rkhg8.d@8dp08
+            // § one j4b9rkhg8.d@z6s0g
             Some(found) if found.inc == inc && !gone(found.at, now) => {}
-            // § one kkad6aqxp.a@x5zwf
+            // § one kkad6aqxp.a@c77aw
             _ => return Ok(false),
         }
         if started.elapsed() >= SUPERSEDED_KEPT {
@@ -456,7 +456,7 @@ fn cas(root: &Path, key: &str, bytes: &[u8], etag: &str, at: i64, now: i64) -> R
 }
 
 fn get(root: &Path, key: &str, now: i64) -> Result<Option<Object>, Fault> {
-    // § dfd6vt90h.a@tcesq
+    // § dfd6vt90h.a@csded
     check_key(key)?;
     match latest(&root.join(key))? {
         Some((n, found)) if !gone(found.at, now) => Ok(Some(Object {
@@ -471,7 +471,7 @@ fn get(root: &Path, key: &str, now: i64) -> Result<Option<Object>, Fault> {
 /// `now`, or, with `only_expired`, as past its expiry: a write naming an earlier version then
 /// finds its successor taken.
 fn bury(root: &Path, dir: &Path, now: i64, only_expired: bool) -> Result<bool, Fault> {
-    // § j4b9rkhg8.a@gh55r
+    // § j4b9rkhg8.a@9bcg8
     let mut tmp = None;
     let buried = (|| loop {
         let started = Instant::now();
@@ -509,7 +509,7 @@ fn bury(root: &Path, dir: &Path, now: i64, only_expired: bool) -> Result<bool, F
 }
 
 fn delete(root: &Path, key: &str, now: i64) -> Result<(), Fault> {
-    // § dfd6vt90h.d@h5s9e
+    // § dfd6vt90h.d@detxa
     check_key(key)?;
     bury(root, &root.join(key), now, false).map(|_| ())
 }
@@ -521,7 +521,7 @@ fn delete(root: &Path, key: &str, now: i64) -> Result<(), Fault> {
 /// directory goes only by `rmdir`, which fails while it holds anything, so it never takes a
 /// version linked into it; a link that finds its directory gone makes it again.
 fn reclaim(root: &Path, dir: &Path, now: i64) -> Result<(), Fault> {
-    // § w8a4smsae@c8dxn
+    // § w8a4smsae@vehxj
     let listed = versions(dir)?;
     if let [t] = listed[..] {
         let path = dir.join(version(t));
@@ -540,7 +540,7 @@ fn reclaim(root: &Path, dir: &Path, now: i64) -> Result<(), Fault> {
             Err(e) => return Err(transient("delete", &path)(e)),
         }
     }
-    // § one w8a4smsae.a@29ddd
+    // § one w8a4smsae.a@vvpg3
     let mut at = dir;
     while at != root {
         match fs::remove_dir(at) {
@@ -557,7 +557,7 @@ fn reclaim(root: &Path, dir: &Path, now: i64) -> Result<(), Fault> {
 /// buried long enough with their empty parents; how many keys it buried. Every step is a link
 /// that may fail or a removal that may find nothing, so sweeps of several processes may overlap.
 fn sweep(root: &Path, now: i64) -> Result<usize, Fault> {
-    // § qf98sbvzj.a@mn48h
+    // § qf98sbvzj.a@g49bw
     let mut dirs = Vec::new();
     key_dirs(root, true, &mut dirs)?;
     let mut buried = 0;

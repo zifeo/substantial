@@ -247,7 +247,7 @@ test("more than 100 waiting listings leave the store answering", async () => {
     );
     await new Promise((resolve) => setTimeout(resolve, 500));
     const began = performance.now();
-    // § x2qrbh9jk.a@8cv89
+    // § x2qrbh9jk.a@76rsx
     assert.equal(await value(store, "other/a"), undefined);
     assert.equal(kind(await store.create("other/a", bytes("a"), undefined)), "created");
     assert.ok(performance.now() - began < 1000, `${performance.now() - began} ms`);
@@ -432,7 +432,7 @@ test("an expiry is the server's own", async () => {
   const server = await admin();
   const [object, expiries] = [`{${ns}}:o:runs/e`, `{${ns}}:e`];
   try {
-    // § hxvcx7f2a@k6539
+    // § hxvcx7f2a@rj8te
     await store.create("runs/e", new TextEncoder().encode("one"), 1);
     const day = 86_400_000;
     const left = await server.pTTL(object);

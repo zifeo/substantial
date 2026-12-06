@@ -68,7 +68,7 @@ async function shipped(name: string): Promise<Script> {
 
 /** The expiry of a write in ms for the scripts, 0 for none. */
 function expiryMs(expiry: number | undefined): string {
-  // § hxvcx7f2a@n174p
+  // § hxvcx7f2a@zny2k
   return String(expiry === undefined ? 0 : expiry * DAY_MS);
 }
 
@@ -97,7 +97,7 @@ let scripts: Promise<Scripts> | undefined;
 
 /** The scripts of `redis/`, as the package ships them, read once per process. */
 function shippedScripts(): Promise<Scripts> {
-  // § htbc4k715.f@amyfp
+  // § htbc4k715.f@dq3p3
   scripts ??= Promise.all([shipped("create.lua"), shipped("cas.lua"), shipped("delete.lua")]).then(
     ([create, cas, remove]) => ({ create, cas, delete: remove }),
   );
@@ -199,7 +199,7 @@ class Pool {
 
   async execute<T>(fn: (conn: Connection) => Promise<T>): Promise<T> {
     if (this.#destroyed) throw new Transient("the connections to the primary were closed");
-    // § x2qrbh9jk.a@cwj3c
+    // § x2qrbh9jk.a@nv3bs
     let client = this.#idle.pop();
     if (client === undefined) {
       client = this.#open();
@@ -359,7 +359,7 @@ class Connector {
       await within(ATTEMPT_MS, `connect ${where}`, () => pool.connect());
       info = parseInfo(await pool.sendCommand(INFO));
       this.#check(where, info);
-      // § htbc4k715.b@t0jg3
+      // § htbc4k715.b@3mzen
       try {
         await pool.sendCommand(["WAITAOF", "1", "0", String(WAITAOF_MS)]);
       } catch (e) {
@@ -386,7 +386,7 @@ class Connector {
   /** The checks at open (I-26): a server that loses or evicts keys is not a store. */
   #check(where: string, info: Map<string, unknown>): void {
     const { topology } = this.#location;
-    // § htbc4k715.b@7c87n
+    // § htbc4k715.b@k3hzn
     if (info.get("aof_enabled") !== "1") {
       throw new ConfigError(`${where} has no AOF: set appendonly yes and appendfsync always`);
     }
@@ -693,7 +693,7 @@ export class RedisStore implements Store {
     this.#redis = redis;
     this.#retry = storeRetry;
     this.#waitaofMs = waitaofMs;
-    // § htbc4k715.d@0mhn6
+    // § htbc4k715.d@hd9mn
     const tag = `{${location.namespace}}`;
     this.#object = `${tag}:o:`;
     this.#index = `${tag}:i`;
@@ -777,7 +777,7 @@ export class RedisStore implements Store {
    * A separate round trip: with the write in the same pipeline, replicas acknowledge their fsync
    * only at their next second. */
   async #durable(primary: Primary, conn: Connection, what: string, created: boolean) {
-    // § htbc4k715@d4ktb
+    // § htbc4k715@170wt
     const fault = (message: string) => (created ? new Ambiguous(message) : new Transient(message));
     let replicas: number;
     try {
@@ -794,7 +794,7 @@ export class RedisStore implements Store {
         String(replicas),
         String(this.#waitaofMs),
       ])) as [number, number];
-      // § one dfd6vt90h.e@re7yd
+      // § one dfd6vt90h.e@d21nv
       if (local >= 1 && remote >= replicas) return;
       waited = `[${local}, ${remote}]`;
     } catch (e) {
@@ -815,7 +815,7 @@ export class RedisStore implements Store {
     if (replicas !== "all") return replicas;
     if (performance.now() - primary.countedAt >= RECOUNT_EVERY_MS) await this.#count(primary);
     if (primary.replicas === 0 && topology !== "standalone") {
-      // § htbc4k715.c@g2my1
+      // § htbc4k715.c@sy6hf
       throw new Transient(`${primary.where} has no replica online`);
     }
     return primary.replicas;
@@ -867,7 +867,7 @@ export class RedisStore implements Store {
     etag: string,
     expiry: number | undefined,
   ): Promise<Cas> {
-    // § rz3se15bd@78my4
+    // § rz3se15bd@09h5e
     await this.#replicas(primary);
     return primary.pool.execute(async (conn: Connection) => {
       const written = await conn.sendCommand([
@@ -886,7 +886,7 @@ export class RedisStore implements Store {
         this.#channel,
         this.#publish,
       ]);
-      // § htbc4k715.g@fh185
+      // § htbc4k715.g@vcz4t
       const outcome: Cas = written === 1 ? { etag: sha1Etag(data) } : "mismatch";
       await this.#durable(primary, conn, `cas ${key}`, outcome !== "mismatch");
       return outcome;
@@ -906,7 +906,7 @@ export class RedisStore implements Store {
     resolving: boolean,
   ): Promise<unknown> {
     return primary.pool.execute(async (conn: Connection) => {
-      // § htbc4k715.a@9ah1h
+      // § htbc4k715.a@wf46m
       const [found] = await Promise.all([
         conn.sendCommand(command, options),
         conn.sendCommand(["INCR", this.#fence]),
@@ -1037,7 +1037,7 @@ export class RedisStore implements Store {
             this.#channel,
             this.#publish,
           ]);
-          // § htbc4k715.a@23sse
+          // § htbc4k715.a@rb0sx
           await this.#durable(p, conn, `delete ${key}`, false);
         }),
       ),

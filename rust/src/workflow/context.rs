@@ -91,9 +91,9 @@ impl Context {
 
     /// Makes `value` the last one published under `key` by the chain.
     pub fn publish(&self, key: &str, value: impl Serialize) -> Result<()> {
-        // § one px8dv58y7.a@ryecv
+        // § one px8dv58y7.a@1pveq
         check_key("published key", key)?;
-        // § h8wg39cct.c@3ea9v
+        // § h8wg39cct.c@b3mcd
         let published = layout::Published {
             key: key.to_owned(),
             value: Some(json(super::argument_json(&value, "the value")?)?),
@@ -114,7 +114,7 @@ impl Context {
 
     /// Ends the run cancelled, once returned as the workflow's error: `return Err(c.cancel(..).await)`.
     pub async fn cancel(&self, reason: &str) -> Error {
-        // § dxgjekysz.c@r7sph
+        // § dxgjekysz.c@j54vb
         Error::Cancelled(reason.to_owned())
     }
 
@@ -200,7 +200,7 @@ impl<T: DeserializeOwned + 'static> IntoFuture for Receive<T> {
                 })?;
                 counts.lock().expect(POISONED).bound = true;
             }
-            // § p6tzbmjaq@01dnn
+            // § p6tzbmjaq@ffmjt
             let claimed = Arc::new(AtomicBool::new(false));
             // Claiming in the predicate keeps two receives woken by one message from both taking
             // it.
@@ -219,7 +219,7 @@ impl<T: DeserializeOwned + 'static> IntoFuture for Receive<T> {
             if !claim() {
                 ctx.wait_until(claim).timeout(timeout).await?;
             }
-            // § p6tzbmjaq@fh267
+            // § p6tzbmjaq@5g896
             if !claimed.load(Ordering::Relaxed) {
                 return Err(Error::WaitTimeout);
             }
@@ -239,7 +239,7 @@ struct Pending {
 
 impl Pending {
     fn new(counts: &Arc<std::sync::Mutex<Receives>>, name: &str, timed: bool) -> Result<Self> {
-        // § p6tzbmjaq.a@ecd9j
+        // § p6tzbmjaq.a@aqrh8
         let mut c = counts.lock().expect(POISONED);
         if (if timed { c.plain } else { c.timed }) > 0 {
             return Err(Error::InvalidArgument(format!(

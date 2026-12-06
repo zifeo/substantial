@@ -5,7 +5,7 @@
 --
 -- An existing key may be another writer's create not yet fsynced: the fence written here puts a
 -- write behind it, so the WAITAOF that follows on this connection covers it too.
--- § dfd6vt90h@m02sq
+-- § dfd6vt90h@h2cha
 local ms = tonumber(ARGV[5])
 local created
 if ms == 0 then
@@ -15,10 +15,10 @@ else
 end
 if created then
   redis.call('ZADD', KEYS[2], 0, ARGV[1])
-  -- § bdh1dmwjr.a@3y730
+  -- § bdh1dmwjr.a@z1fb6
   redis.call('HSET', KEYS[5], ARGV[1], redis.sha1hex(ARGV[2]))
   -- § end bdh1dmwjr.a
-  -- § hxvcx7f2a@d7ngj
+  -- § hxvcx7f2a@vpjpv
   local t = redis.call('TIME')
   local now = t[1] * 1000 + math.floor(t[2] / 1000)
   if ms == 0 then

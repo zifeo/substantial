@@ -18,7 +18,7 @@ _U64 = 0xFFFF_FFFF_FFFF_FFFF
 
 
 class Kind(IntEnum):
-    # § fsvns3j6x.a@j37yx
+    # § fsvns3j6x.a@jqsxa
     RUN = 1
     AGENT = 2
     PLAN = 3
@@ -41,7 +41,7 @@ def shipped_files() -> tuple[bytes, str]:
 
 def verify(wasm: bytes, sums: str) -> None:
     """Checks that the sha256 of `wasm` is the one the `substantial.wasm` line of `sums` names."""
-    # § hs5x9cc61@dxrew
+    # § hs5x9cc61@m04vp
     expected = None
     for line in sums.splitlines():
         parts = line.split(maxsplit=1)
@@ -59,23 +59,23 @@ class CoreModule:
     """The compiled core module, shared by every instance of the process."""
 
     def __init__(self, wasm: bytes, sums: str) -> None:
-        # § one hs5x9cc61@e5q4d
+        # § one hs5x9cc61@hgwd9
         # silcrow:follow
         verify(wasm, sums)
         self._engine = wasmtime.Engine()
         try:
             self._module = wasmtime.Module(self._engine, wasm)
         except wasmtime.WasmtimeError as e:
-            # § hs5x9cc61@fssph
+            # § hs5x9cc61@fx0cg
             raise ModuleError(str(e)) from e
         if self._module.imports:
-            # § gpzydmca3@ysgkq
+            # § gpzydmca3@ehwd9
             raise ModuleError("the core must import nothing")
 
     @staticmethod
     @functools.cache
     def shipped() -> CoreModule:
-        # § fsvns3j6x@eq9xc
+        # § fsvns3j6x@be3c7
         return CoreModule(*shipped_files())
 
     def instantiate(self) -> Core:
@@ -105,7 +105,7 @@ class Core:
         def export(name: str, kind: type) -> object:
             item = exports.get(name)
             if not isinstance(item, kind):
-                # § hs5x9cc61@78mza
+                # § hs5x9cc61@3f0sk
                 raise ModuleError(f"missing export {name}")
             return item
 
@@ -123,7 +123,7 @@ class Core:
         return CoreModule.shipped().instantiate()
 
     def _guard(self, func: object, *args: int) -> int:
-        # § b80k2s0e4@cpwp6
+        # § b80k2s0e4@f7p3j
         if self._trapped is not None:
             raise Trap(self._trapped)
         try:

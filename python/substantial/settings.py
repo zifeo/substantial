@@ -16,7 +16,7 @@ from substantial.stores.base import EXPIRY_MAX_DAYS
 KIB = 1024
 MIB = 1024 * KIB
 PRESETS = ("script", "service")
-# § yxy5pzfkp@4w1p8
+# § yxy5pzfkp@ad4hp
 PUBLIC = (
     "concurrency",
     "max_idle",
@@ -28,14 +28,14 @@ PUBLIC = (
 )
 # § end yxy5pzfkp
 # The longest retention, 100 years of days, the longest expiry a store write carries.
-# § one pnctq6tx8@9f53y
+# § one pnctq6tx8@hb22a
 RETENTION_MAX_DAYS = EXPIRY_MAX_DAYS
 
 
 def check_retention(days: object, what: str) -> None:
     """Refuses a retention, how many whole days an ended run is kept (I-16), under 1 or over
     36,500."""
-    # § pnctq6tx8@bgggs
+    # § pnctq6tx8@5prmr
     if not _is_int(days) or not 1 <= days <= RETENTION_MAX_DAYS:
         raise ConfigError(f"{what} must be whole days from 1 to {RETENTION_MAX_DAYS}, not {days!r}")
 
@@ -94,36 +94,36 @@ class Settings:
             max_idle = timedelta(minutes=5) if waiting_store else timedelta(seconds=30)
         return Settings(
             concurrency=16 if service else 1,
-            # § one ry26kkc7v.a@m5x60
+            # § one ry26kkc7v.a@83n3s
             commit_every=timedelta(0),
             shutdown_grace=timedelta(seconds=25 if service else 5),
             claim_ttl=timedelta(seconds=30),
-            # § one ry26kkc7v.b@8etvx
+            # § one ry26kkc7v.b@497fb
             claim_skew=timedelta(seconds=5),
             max_idle=max_idle,
             wait=timedelta(seconds=20),
-            # § one ry26kkc7v.e@fbh16
+            # § one ry26kkc7v.e@y0r05
             due_page=1000,
             due_pages=10,
             continue_as_new_after=ContinueAsNewAfter(segments=1000, bytes=8 * MIB),
-            # § one ry26kkc7v.c@jbpsd
+            # § one ry26kkc7v.c@160za
             dedup_window=timedelta(days=7),
             step_timeout=timedelta(minutes=5),
             retention=30,
-            # § ksmvx2mfk@pgnae
+            # § ksmvx2mfk@914c2
             blocked_initial=timedelta(seconds=10 if service else 1),
             blocked_max=timedelta(minutes=10 if service else 1),
             blocked_multiplier=2.0,
             # § end ksmvx2mfk
-            # § one ry26kkc7v.f@f2gj9
+            # § one ry26kkc7v.f@s6chc
             max_history_bytes=128 * MIB,
-            # § one ry26kkc7v.g@3sycp
+            # § one ry26kkc7v.g@9h2fa
             max_history_events=100_000,
-            # § one ry26kkc7v.h@jn3s5
+            # § one ry26kkc7v.h@js8s3
             max_replay_inbox=10_000,
-            # § one ry26kkc7v.i@w3rtv
+            # § one ry26kkc7v.i@n3d9z
             max_seen=100_000,
-            # § one ry26kkc7v.j@qr03x
+            # § one ry26kkc7v.j@4n1py
             history_warn_percent=80,
         )
 
@@ -135,7 +135,7 @@ class Settings:
         boundary; `retention` whole days, an `int`.
         """
         unknown = sorted(set(settings) - set(PUBLIC))
-        # § one yxy5pzfkp.a@dzt5q, yxy5pzfkp.b@0yfg4
+        # § one yxy5pzfkp.a@0ny6z, yxy5pzfkp.b@dgsv0
         if unknown:
             raise ConfigError(f"unknown settings {unknown}")
         if settings.get("continue_as_new_after") == 0 and _is_int(

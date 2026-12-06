@@ -17,7 +17,7 @@ where
     T: DeserializeOwned,
     F: FnMut(T) + Send + 'static,
 {
-    // § aeby9bgqd.d@a0t7p
+    // § aeby9bgqd.d@r37s3
     Box::new(move |m: &b::Message| {
         let failed = |why: String| {
             failure(
@@ -93,7 +93,7 @@ impl Context {
             Called::Messages(m) => m.messages,
             other => return Err(Error::Protocol(format!("bind answered {other:?}"))),
         };
-        // § aeby9bgqd@gjfcm
+        // § aeby9bgqd@x9czm
         for m in &past {
             let (_, h) = handlers
                 .iter_mut()

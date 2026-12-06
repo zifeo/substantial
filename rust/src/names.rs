@@ -3,11 +3,11 @@
 use crate::error::{Error, Result};
 
 /// Run and message ids, workflow names and published keys, which go into store keys.
-// § px8dv58y7@7cdv6
+// § px8dv58y7@0hffy
 pub(crate) fn check_key(what: &str, value: &str) -> Result<()> {
-    // § px8dv58y7.a@z1696
+    // § px8dv58y7.a@4vh6w
     let allowed = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b);
-    // § one px8dv58y7.b@g3cnz
+    // § one px8dv58y7.b@s69v4
     if (1..=100).contains(&value.len())
         && value.bytes().all(allowed)
         && value != "."
@@ -23,9 +23,9 @@ pub(crate) fn check_key(what: &str, value: &str) -> Result<()> {
 }
 
 /// Step and message names.
-// § px8dv58y7@w15kd
+// § px8dv58y7@3pw7p
 pub(crate) fn check_name(what: &str, value: &str) -> Result<()> {
-    // § px8dv58y7.a@qq2vr
+    // § px8dv58y7.a@d6t78
     let allowed = |b: u8| b.is_ascii_alphanumeric() || b"._-".contains(&b);
     if (1..=128).contains(&value.len()) && value.bytes().all(allowed) {
         return Ok(());
@@ -38,7 +38,7 @@ pub(crate) fn check_name(what: &str, value: &str) -> Result<()> {
 /// The name of a message sent, by a client or a workflow.
 pub(crate) fn check_sent_name(value: &str) -> Result<()> {
     check_name("message name", value)?;
-    // § j69rwh8x9@epagq
+    // § j69rwh8x9@m44nx
     if value.starts_with("substantial.") {
         return Err(Error::InvalidArgument(format!(
             "message name {value:?} starts with substantial., which is reserved"
@@ -51,7 +51,7 @@ pub(crate) fn check_sent_name(value: &str) -> Result<()> {
 /// A step name of the code, at its first call: the macro checks a declared step's as it compiles.
 pub(crate) fn check_step_name(value: &str) -> Result<()> {
     check_name("step name", value)?;
-    // § px8dv58y7.c@t4e3f
+    // § px8dv58y7.c@3k609
     if value.starts_with("substantial.") {
         return Err(Error::InvalidArgument(format!(
             "step name {value:?} starts with substantial., which is reserved"

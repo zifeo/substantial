@@ -35,12 +35,27 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: zifeo/silcrow@v0.2.3
+      - uses: zifeo/silcrow@v0.4.0
         with:
-          version: 0.2.3
+          version: 0.4.0
           # Outside the checkout the check reads.
           out-dir: ${{ runner.temp }}/silcrow-bin
-      - run: silcrow check --all
+      # `check` passes with warnings and drafts, so they are gated here. Until Silcrow pins Lua,
+      # protobuf and WIT, the warning that these files fall back to a coarse pin is the one exception.
+      - shell: bash
+        run: |
+          status=0
+          silcrow check --all --json > "$RUNNER_TEMP/silcrow.json" || status=$?
+          jq -r '.findings[].text' "$RUNNER_TEMP/silcrow.json"
+          jq -r '.counts | "\(.errors) error(s), \(.warnings) warning(s), \(.drafts) draft(s)"' "$RUNNER_TEMP/silcrow.json"
+          [ "$status" -eq 0 ]
+          jq -e '
+            ["proto/substantial/layout/v1/layout.proto", "redis/cas.lua", "redis/create.lua", "redis/delete.lua", "wit/workflow.wit"] as $fallback
+            | [.findings[]
+                | select(.kind == "draft" or .kind == "warning")
+                | select((.kind == "warning" and .project == "." and (.path | IN($fallback[])) and (.text | contains("has no tested grammar"))) | not)]
+            | if length == 0 then true else (map(.text) | join("\n") | "not allowed:\n" + . | halt_error) end
+          ' "$RUNNER_TEMP/silcrow.json" > /dev/null
 
   rust:
     runs-on: ubuntu-latest

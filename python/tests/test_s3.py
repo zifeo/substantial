@@ -74,7 +74,7 @@ def test_urls_need_every_part() -> None:
 
 
 def test_namespace_components_are_taken_as_written() -> None:
-    # § e9ern38bz.e@06mha
+    # § e9ern38bz.e@z8zen
     assert S3Location.parse("s3://h/b/a.b-c_D/e9?region=r").namespace == "a.b-c_D/e9"
     for url in [
         "s3://h/b/my ns?region=r",
@@ -378,7 +378,7 @@ async def test_create_and_open_run_the_probe() -> None:
     await created.close()
     await opened.close()
     store = open_store(url, "env")
-    # § mgfgmd25p.e@qa738
+    # § mgfgmd25p.e@hkccm
     probes = await store.list("probe/", start_after=None, max_keys=10, wait=None)
     assert probes.keys == [], "the probe keys, deleted after the probes"
     await store.close()

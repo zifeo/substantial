@@ -177,7 +177,7 @@ impl Time {
 
     /// Returns once the gate is open and the owner not paused.
     pub(super) async fn passing(&self, owner: &Incarnation) {
-        // § x55x5yqy4.a@3mgtn
+        // § x55x5yqy4.a@3skd4
         let blocked = {
             let st = self.lock();
             !st.open || owner.paused()
@@ -306,7 +306,7 @@ impl Time {
         what: &str,
         mut skip: impl FnMut(&mut State, i64),
     ) -> Result<()> {
-        // § x55x5yqy4.d@aqpnd
+        // § x55x5yqy4.d@gwt79
         outside()?;
         let _settling = self.settling.lock().await;
         self.settled().await?;
@@ -328,7 +328,7 @@ impl Time {
 
     /// Moves to each deadline up to `target`, settling there.
     async fn move_to(&self, target: i64, skip: &mut impl FnMut(&mut State, i64)) -> Result<()> {
-        // § x55x5yqy4.b@mcdeg
+        // § x55x5yqy4.b@077q8
         loop {
             {
                 let mut st = self.lock();

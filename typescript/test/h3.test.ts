@@ -92,7 +92,7 @@ test("a count that differs from the bodies is a store failure", () =>
   withH3(async (h3, store) => {
     await fiveKeys(store);
     h3.inline = "miscounted";
-    // § yqchtxhbj.a@a7wnd
+    // § yqchtxhbj.a@8nnmf
     await assert.rejects(
       list(store, inline(0)),
       (e) => e instanceof StoreFailure && /x-herald-inline-count/.test(e.message),
@@ -104,7 +104,7 @@ test("a server refusing bodies answers listings without them", () =>
   withH3(async (h3, store) => {
     await store.create("q/a", bytes("a"), undefined);
     h3.inline = "refused";
-    // § yqchtxhbj.b@p1c7w
+    // § yqchtxhbj.b@gt772
     const listed = await list(store, inline(0));
     assert.deepEqual(listed.keys, ["q/a"]);
     assert.ok(listed.etag !== undefined && listed.inline === undefined);
@@ -149,7 +149,7 @@ test("a waiting listing abandoned by a result timeout is not told", async () => 
     await new Promise((resolve) => setTimeout(resolve, 200));
     const lists = told.filter((e): e is StoreOp => e instanceof StoreOp && e.op === "list");
     // Every listing the server received is told but the one the timeout abandoned.
-    // § yp7fv5sa7@wdg8d
+    // § yp7fv5sa7@v12cv
     assert.equal(
       lists.reduce((n, e) => n + e.attempts, 0),
       h3.listed.length - 1,
@@ -189,7 +189,7 @@ test("a result wait reads each commit from its listing", async () => {
   const h3 = await FakeH3.start();
   try {
     const { got, listed } = await resultWait(h3, 0);
-    // § y025f8qen.f@0ysqj
+    // § y025f8qen.f@mxj7z
     assert.equal(got, 1, `the first read alone, then ${listed} listings`);
     assert.ok(listed >= 2);
   } finally {
@@ -251,7 +251,7 @@ test("a result wait ended on the same etag reads nothing", async () => {
     const head = h3.listed.filter((l) => l.prefix.endsWith(`runs/${run.chain}`));
     const changed = head.filter((l) => l.headers["x-herald-wait-etag"] !== l.etag);
     assert.ok(head.length - changed.length >= 2, "listings that ended unchanged");
-    // § y025f8qen.g@hkv91
+    // § y025f8qen.g@z1yh2
     assert.equal(client.got.length - got, 1 + changed.length, "a read after each change alone");
   } finally {
     await sub.close();
@@ -550,7 +550,7 @@ test("a bucket is used whatever its versioning", () =>
   withH3(async (h3) => {
     // The fake answers no versioning request: an adapter reading it would fail to open.
     const url = h3.url("unversioned");
-    // § x79k6r9e5@h7wa9
+    // § x79k6r9e5@v0bcq
     await (await Substantial.create(url, { credentials })).close();
     await (await Substantial.open(url, { credentials })).close();
   }));

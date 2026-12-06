@@ -74,11 +74,11 @@ async fn a_completing_parent_cancels_its_running_child() {
         .unwrap();
     assert_eq!(run.result().await.unwrap(), "kid");
     env.settle().await.unwrap();
-    // § fca4h4ker@9shqd
+    // § fca4h4ker@5zrmd
     let status = env.run(&waiter(), "kid").status().await.unwrap();
     assert_eq!(status, RunStatus::Cancelled);
     // § end fca4h4ker
-    // § fca4h4ker.b@skqsd
+    // § fca4h4ker.b@b5ara
     let reason = cancelled_with(&env).await;
     assert_eq!(reason, "the parent run p completed");
     // § end fca4h4ker.b
@@ -102,7 +102,7 @@ async fn a_failing_parent_cancels_its_running_child() {
     assert!(matches!(run.result().await, Err(Error::RunFailed { .. })));
     env.settle().await.unwrap();
     let reason = cancelled_with(&env).await;
-    // § one fca4h4ker.b@7gtvt
+    // § one fca4h4ker.b@c0e1x
     assert_eq!(reason, "the parent run p failed");
     worker.shutdown().await.unwrap();
     env.check().await.unwrap();
@@ -120,7 +120,7 @@ async fn an_abandoned_child_goes_on_and_ends_on_its_own() {
     assert_eq!(run.result().await.unwrap(), "kid");
     env.settle().await.unwrap();
     let child = env.run(&waiter(), "kid");
-    // § fca4h4ker@n1910
+    // § fca4h4ker@sn3en
     let status = child.status().await.unwrap();
     assert_eq!(
         status,

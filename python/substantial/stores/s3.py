@@ -12,7 +12,7 @@ from substantial.stores.retry import Permanent
 
 # ListObjectsV2 returns at most this many keys a page.
 PAGE = 1000
-# § gvqb04830.b@hyfp9
+# § gvqb04830.b@3aj0t
 CONNECT_TIMEOUT = 5.0
 ATTEMPT_TIMEOUT = 60.0
 # § end gvqb04830.b
@@ -57,7 +57,7 @@ class S3Location:
 
     @staticmethod
     def parse(url: str) -> S3Location:
-        # § e9ern38bz.b@4kdss
+        # § e9ern38bz.b@qddnf
         def invalid(why: str) -> ConfigError:
             return ConfigError(f"{url!r}: {why}")
 
@@ -83,13 +83,13 @@ class S3Location:
         bucket, _, namespace = path.partition("/")
         if not bucket:
             raise invalid("names no bucket")
-        # § h1b3afst6@9vjjh
+        # § h1b3afst6@tdfq8
         if bucket.endswith(DIRECTORY_BUCKET):
             raise invalid(DIRECTORY_REFUSED)
         # § end h1b3afst6
         if any(c == "" for c in namespace.split("/")):
             raise invalid("names no namespace, or one with an empty component")
-        # § e9ern38bz.e@6qy3c
+        # § e9ern38bz.e@zs1r4
         if any(not _COMPONENT.fullmatch(c) or c in (".", "..") for c in namespace.split("/")):
             raise invalid("the namespace's components match [A-Za-z0-9._-]+, . and .. excepted")
         # § end e9ern38bz.e
@@ -125,12 +125,12 @@ def wait_headers(wait: ListWait | None, max_keys: int, inline: bool) -> dict[str
     )
     if not graphic:
         raise Permanent(f"the listing etag {wait.etag!r} cannot be sent in {WAIT_ETAG}")
-    # § gvqb04830.d@bctxz
+    # § gvqb04830.d@jvc2r
     headers = {WAIT_SECONDS: str(wait.seconds)}
     if wait.etag is not None:
         headers[WAIT_ETAG] = wait.etag
     if inline:
-        # § yqchtxhbj@3fryn
+        # § yqchtxhbj@3rk4c
         headers[INLINE_BYTES] = str(MAX_INLINE_BYTES)
     return headers
 

@@ -48,7 +48,7 @@ from substantial.stores.retry import STORE_RETRY, Ambiguous, Fault, Permanent, T
 
 def _expiry_ms(expiry: int | None) -> int:
     """The expiry of a write in ms for the scripts, 0 for none."""
-    # § hxvcx7f2a@hz6s8
+    # § hxvcx7f2a@6dcjs
     return 0 if expiry is None else expiry * DAY_MS
 
 
@@ -86,7 +86,7 @@ class RedisStore:
         if not isinstance(location, RedisLocation):
             raise ConfigError(f"a Redis store needs a RedisLocation, not {location!r}")
         self._location = location
-        # § htbc4k715.d@gc21m
+        # § htbc4k715.d@99ekj
         tag = f"{{{location.namespace}}}"
         # § end htbc4k715.d
         self._object = f"{tag}:o:".encode()
@@ -159,13 +159,13 @@ class RedisStore:
 
         A separate round trip: with the write in the same pipeline, replicas acknowledge their
         fsync only at their next second."""
-        # § htbc4k715@13w22
+        # § htbc4k715@kxxcz
         fault = Ambiguous if created else Transient
         try:
             replicas = await self._replicas(primary)
         except Transient as e:
             raise fault(f"{what}: {e}") from None
-        # § one dfd6vt90h.e@c01rs
+        # § one dfd6vt90h.e@0gemj
         try:
             waited: Any = await conn.execute_command("WAITAOF", 1, replicas, WAITAOF_MS)
             if waited[0] >= 1 and waited[1] >= replicas:
@@ -187,7 +187,7 @@ class RedisStore:
         if asyncio.get_running_loop().time() - primary.counted_at >= RECOUNT_EVERY:
             await self._count(primary)
         if primary.replicas == 0 and self._location.topology != "standalone":
-            # § htbc4k715.c@syyhg
+            # § htbc4k715.c@9e7e5
             raise Transient(f"{primary.where} has no replica online")
         return primary.replicas
 
@@ -213,13 +213,13 @@ class RedisStore:
     async def _put_if_match(
         self, primary: Primary, key: str, data: bytes, etag: str, expiry: int | None
     ) -> Cas:
-        # § rz3se15bd@rszee
+        # § rz3se15bd@qy1e9
         await self._replicas(primary)
         async with primary.client.client() as conn:
             keys = (self._key(key), self._index, self._fence, self._expiries, self._etags)
             args = (key, data, etag, _expiry_ms(expiry), self._channel, self._publish)
             written = await conn.evalsha(CAS.sha, 5, *keys, *args)
-            # § htbc4k715.g@enkxv
+            # § htbc4k715.g@11v02
             outcome: Cas = Written(_sha1_etag(data)) if written == 1 else "mismatch"
             await self._durable(primary, conn, f"cas {key}", created=outcome != "mismatch")
             return outcome
@@ -231,7 +231,7 @@ class RedisStore:
         as deletes wait for the same fsync. `resolving` marks the get that resolves an ambiguous
         create, ambiguous again when the fence falls short."""
         async with primary.client.client() as conn:
-            # § htbc4k715.a@gr7cy
+            # § htbc4k715.a@0qnrc
             pipe = conn.pipeline(transaction=False)
             pipe.execute_command(*command)
             pipe.incr(self._fence)
@@ -345,7 +345,7 @@ class RedisStore:
     async def delete(self, key: str) -> None:
         async def remove(p: Primary) -> None:
             async with p.client.client() as conn:
-                # § htbc4k715.a@eq7vv
+                # § htbc4k715.a@vka4g
                 keys = (self._key(key), self._index, self._fence, self._expiries, self._etags)
                 await conn.evalsha(DELETE.sha, 5, *keys, key, self._channel, self._publish)
                 await self._durable(p, conn, f"delete {key}", created=False)

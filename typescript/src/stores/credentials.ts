@@ -108,11 +108,11 @@ export type CredentialsArg =
   | PasswordProvider
   | undefined;
 
-// § one kesrnhfsp@wvsx0
+// § one kesrnhfsp@2k099
 const REFRESH_MS = 5 * 60_000;
 
 export function refuse(url: string, credentials: CredentialsArg): void {
-  // § e9ern38bz.c@6w0de
+  // § e9ern38bz.c@fgwhr
   if (credentials !== undefined) {
     throw new ConfigError(`${url} takes no credentials`);
   }
@@ -127,7 +127,7 @@ function required(name: string): string {
 }
 
 function fixed(credentials: CredentialsArg): Credentials | undefined {
-  // § e9ern38bz.c@nt2qg
+  // § e9ern38bz.c@6pgqk
   if (credentials === undefined) {
     throw new ConfigError(
       'an S3 store needs credentials, "env", new Credentials(...) or a provider',
@@ -141,7 +141,7 @@ function fixed(credentials: CredentialsArg): Credentials | undefined {
       `credentials are "env", new Credentials(...) or a provider, not ${credentials}`,
     );
   }
-  // § kesrnhfsp.b@7hgya
+  // § kesrnhfsp.b@j9c1n
   const sessionToken = process.env.AWS_SESSION_TOKEN;
   return new Credentials({
     accessKeyId: required("AWS_ACCESS_KEY_ID"),
@@ -163,7 +163,7 @@ export function resolvePassword(
       `a Redis store takes "env", new Password(...), a provider or undefined, not ${credentials}`,
     );
   }
-  // § kesrnhfsp.b@0v9x5
+  // § kesrnhfsp.b@gh3mp
   const username = process.env.REDIS_USERNAME;
   return new Password({
     password: required("REDIS_PASSWORD"),
@@ -200,7 +200,7 @@ class Refreshed<T> {
   }
 
   get(): Promise<T> {
-    // § kesrnhfsp@ve4vf
+    // § kesrnhfsp@my0nk
     const c = this.#current;
     if (c !== undefined && (c.expiresAt === undefined || c.expiresAt - Date.now() >= REFRESH_MS)) {
       return Promise.resolve(c.value);
@@ -234,7 +234,7 @@ class Refreshed<T> {
 }
 
 async function ask<T>(provider: () => T | Promise<T>): Promise<T> {
-  // § kesrnhfsp.a@k7ccv
+  // § kesrnhfsp.a@a9m0r
   try {
     return await provider();
   } catch (e) {
@@ -277,7 +277,7 @@ export class Keys extends Refreshed<Credentials> {
 /** The password of a Redis store's connections, explicit or from a provider. */
 export class Passwords extends Refreshed<Password> {
   constructor(credentials: Password | PasswordProvider, timeoutMs: number) {
-    // § kesrnhfsp.c@67s6e
+    // § kesrnhfsp.c@907f0
     const provider = credentials as PasswordProvider;
     super(
       async () => {

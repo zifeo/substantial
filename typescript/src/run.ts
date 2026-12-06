@@ -152,7 +152,7 @@ export interface ResultOptions {
 
 /** The longest wait between two polls of `result`, in ms. */
 export function maxIntervalMs(maxInterval: unknown): number {
-  // § one y025f8qen@v0rgp
+  // § one y025f8qen@dnewz
   if (maxInterval === undefined) return 30_000;
   if (!(maxInterval instanceof Duration) || maxInterval.ms <= 0) {
     throw new InvalidArgument(`maxInterval is a positive Duration, not ${maxInterval}`);
@@ -233,15 +233,15 @@ export class Run<O = unknown> {
     const at = this.#ns.now();
     const chain = checkKey("run id", this.chain);
     const id = options.id === undefined ? undefined : checkKey("message id", options.id);
-    // § wtwx1e769@2qe61
+    // § wtwx1e769@gt85y
     const ord = this.#ns.ulid(Number(at.ms));
     const send = {
       prefix: "",
       chain,
       name: checkSentName(name),
-      // § one h8wg39cct.a@nnpc4
+      // § one h8wg39cct.a@0dftc
       value: jsonValue(encodeJson(value, "the message")),
-      // § one wtwx1e769.a@wm9p6
+      // § one wtwx1e769.a@9hq2m
       id: id ?? ord,
       now: at,
       ord,
@@ -255,7 +255,7 @@ export class Run<O = unknown> {
     const at = this.#ns.now();
     const chain = checkKey("run id", this.chain);
     const why = text(reason, "a reason");
-    // § wtwx1e769.c@mn8r5
+    // § wtwx1e769.c@6wndt
     const ord = this.#ns.ulid(Number(at.ms));
     const cancel = {
       prefix: "",
@@ -365,7 +365,7 @@ export class Run<O = unknown> {
     const timedOut = () => new WaitTimeout(`run ${this.chain} did not end within ${timeout}`);
     // Cuts the whole wait at the deadline: the read or listing in flight is abandoned, and no
     // other starts.
-    // § hnjtggsx7@jqch1
+    // § hnjtggsx7@64kar
     const cut = new AbortController();
     const expired = new Promise<never>((_, reject) => {
       cut.signal.addEventListener("abort", () => reject(cut.signal.reason), { once: true });
@@ -392,7 +392,7 @@ export class Run<O = unknown> {
     expired: Promise<never>,
   ): Promise<O> {
     const died = this.#ns.died();
-    // § y025f8qen@ef51t
+    // § y025f8qen@3c7qx
     let wait = Math.min(10, cap);
     // § end y025f8qen
     let last: string | undefined;
@@ -402,9 +402,9 @@ export class Run<O = unknown> {
     /** A wait that ends on the same etag saw no write of the head: no read. */
     let same = false;
     for (;;) {
-      // § y025f8qen@k849p
+      // § y025f8qen@2zkmp
       if (!same || ended === undefined) {
-        // § y025f8qen.b@yzeqw
+        // § y025f8qen.b@bhhw9
         const read = await this.#ended(last, head, signal);
         head = undefined;
         if (read.done) return read.value as O;
@@ -417,7 +417,7 @@ export class Run<O = unknown> {
       const left = deadline === undefined ? Number.POSITIVE_INFINITY : deadline - performance.now();
       if (left <= 0) throw timedOut();
       const { store } = this.#ns;
-      // § y025f8qen.g@cn8kf
+      // § y025f8qen.g@at873
       const pause = delay(store.capabilities.wait ? left : Math.min(wait, left));
       // Ends the waiting listings once the race is settled, as Python cancels them.
       const settled = new AbortController();
@@ -425,13 +425,13 @@ export class Run<O = unknown> {
       if (store.capabilities.wait) {
         // The first listing waits for nothing: it takes the etag the next one waits on, and the
         // read after it sees any commit that landed before it.
-        // § one hnjtggsx7.a@krbvs
+        // § one hnjtggsx7.a@kmeee
         const listed = changed(store, resultKey, etag, AbortSignal.any([settled.signal, signal]));
         ends.push(
           listed.then((next) => {
             same = next.etag === etag;
             etag = next.etag;
-            // § y025f8qen.f@kcst4
+            // § y025f8qen.f@43e7e
             // A head from a listing that saw no change could reach a read the deadline forces.
             head = same || next.value === undefined ? undefined : [resultKey, next.value];
           }),
@@ -461,7 +461,7 @@ export class Run<O = unknown> {
     switch (result.case) {
       case "notEnded":
         return { done: false, run: result.value.run, resultKey: result.value.resultKey };
-      // § one hnjtggsx7.a@qmk07
+      // § one hnjtggsx7.a@wsyt3
       case "noChain":
         throw this.#notFound();
       case "failed":

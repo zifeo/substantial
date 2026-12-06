@@ -266,7 +266,7 @@ async fn a_retry_runs_the_failed_runs_version_and_has_no_parent() {
     // A handle of version 1: the retry takes the failed run's version, not the handle's.
     let child = env.run(&one, "kid");
     child.retry().await.unwrap();
-    // § vb6krfmej.c@h7dtk
+    // § vb6krfmej.c@vs7s7
     assert_eq!(child.result().await.unwrap(), "v2");
     let history = child.history().await.unwrap();
     let retry = &history.last().unwrap().run;
@@ -368,7 +368,7 @@ async fn a_start_with_a_message_sends_it_once_the_run_is_created_or_found() {
             .message(message)
     };
     let first = || substantial::Message::new("add", "a").id("m-a");
-    // § fqv5ts8vg@90ayy
+    // § fqv5ts8vg@0g7gg
     let run = start(first()).await.unwrap();
     start(first()).await.unwrap();
     start(substantial::Message::new("add", "b")).await.unwrap();
@@ -377,7 +377,7 @@ async fn a_start_with_a_message_sends_it_once_the_run_is_created_or_found() {
         ["a", "b"],
         "the same id delivered once"
     );
-    // § fqv5ts8vg.a@t2r0x
+    // § fqv5ts8vg.a@7x6md
     let ended = start(substantial::Message::new("add", "c")).await;
     assert!(matches!(ended, Err(Error::RunEnded { .. })), "{ended:?}");
     // § end fqv5ts8vg.a
@@ -442,7 +442,7 @@ async fn a_reset_replays_the_first_events_of_an_ended_run() {
         .map(|e| e.kind)
         .collect();
     assert_eq!(kinds, ["step", "message", "step", "completed"]);
-    // § grzez328c@xp9je
+    // § grzez328c@4rxp3
     run.retry().keep(1).await.unwrap();
     let again = run.result().await.unwrap();
     assert_eq!(
@@ -471,7 +471,7 @@ async fn a_reset_refuses_a_point_past_the_end_and_a_live_run() {
         .unwrap();
     let run = env.start(ordered(&ran), ()).await.unwrap();
     env.settle().await.unwrap();
-    // § grzez328c.a@vdjya
+    // § grzez328c.a@2xge4
     let live = run.retry().keep(0).await;
     assert!(matches!(live, Err(Error::InvalidArgument(_))), "{live:?}");
     run.send("go", "now").await.unwrap();

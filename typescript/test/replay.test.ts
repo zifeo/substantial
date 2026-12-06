@@ -349,7 +349,7 @@ test("a lost commit drops the replay", async () => {
 });
 
 test("a store failing the read of a workflow's send drops the replay", async () => {
-  // § t916k65mb@ssdpz
+  // § t916k65mb@bzamv
   const h = new Harness(workflow("sender", async (c: Context) => c.send("other", "note", 1)));
   const failing = new Recording(new MemoryStore(`replay-${token()}`));
   failing.failing = true;

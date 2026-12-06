@@ -89,7 +89,7 @@ async fn new_code_replays_recorded_runs_and_writes_nothing_to_them() {
         .iter()
         .map(|r| (r.run.as_str(), &r.outcome))
         .collect();
-    // § awhhtbr5n@nfcrt
+    // § awhhtbr5n@k3z89
     assert!(
         matches!(
             outcomes[..],
@@ -115,11 +115,11 @@ async fn new_code_replays_recorded_runs_and_writes_nothing_to_them() {
         },
         other => panic!("{other:?}"),
     }
-    // § awhhtbr5n.b@ranws
+    // § awhhtbr5n.b@gxx5f
     let ran = replayed_ran.load(Ordering::SeqCst);
     assert_eq!(ran, 0, "no step ran");
     // § end awhhtbr5n.b
-    // § awhhtbr5n.d@9pkdp
+    // § awhhtbr5n.d@5kvqc
     let after = keys(&*source).await;
     assert_eq!(after, before, "the source is as it was");
 }
@@ -129,7 +129,7 @@ async fn a_replay_names_runs_its_workflows_serve() {
     let url = format!("memory://replay-{}", hex::encode(rand::random::<[u8; 8]>()));
     let sub = Substantial::create(url.as_str()).await.unwrap();
     sub.start(quick(), ()).id("c").await.unwrap();
-    // § awhhtbr5n.c@0es9k
+    // § awhhtbr5n.c@e3fq7
     let none: [&str; 0] = [];
     assert!(matches!(
         replay(&url, quick()).runs(none).await,

@@ -190,7 +190,7 @@ impl Tasks {
 
 impl Drop for Tasks {
     fn drop(&mut self) {
-        // § v4n6ja42e.a@y3ppe
+        // § v4n6ja42e.a@3805v
         self.0.iter().for_each(Task::abort);
     }
 }
@@ -351,7 +351,7 @@ impl Clock {
             return self.watched(body, timeout, heartbeat).await;
         }
         match timeout {
-            // § one aym52h8ch@nrhcz, v4n6ja42e.a@yxsna
+            // § one aym52h8ch@cyfw4, v4n6ja42e.a@2rmvd
             Some(t) => tokio::time::timeout(t, body)
                 .await
                 .map_err(|_| Late::Timeout),
@@ -366,7 +366,7 @@ impl Clock {
         timeout: Option<Duration>,
         heartbeat: Heartbeat,
     ) -> Result<Outcome, Late> {
-        // § vvp37rp40@6g7jg
+        // § vvp37rp40@dwtaz
         let deadline = timeout.map(|t| self.elapsed() + ms(t));
         loop {
             let at = heartbeat.silent_at().min(deadline.unwrap_or(i64::MAX));

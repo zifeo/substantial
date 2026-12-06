@@ -49,7 +49,7 @@ pub(crate) struct Host {
 impl Host {
     /// Tells the observer; one that panics kills the worker, as a bug of the worker would.
     fn tell(&self, events: &Inbox<Event>, event: impl FnOnce() -> Observed) {
-        // § yp7fv5sa7.b@0znj3
+        // § yp7fv5sa7.b@xhmbt
         if let Err(panic) = self.metering.tell(event) {
             events.push(Event::Panicked(panic));
         }
@@ -129,7 +129,7 @@ impl Attempted {
     }
 }
 
-// § one yp7fv5sa7.a@sxra7
+// § one yp7fv5sa7.a@ddm0f
 impl Drop for Attempted {
     fn drop(&mut self) {
         self.host.tell(&self.events, || {
@@ -182,18 +182,18 @@ async fn drive(
         step_timeout,
         workflow.heartbeat_timeout(),
     );
-    // § g4kv2kj51@vbkwc
+    // § g4kv2kj51@f85j6
     let mut code: Option<WorkflowFuture> =
         Some(workflow.start(Context::new(shared.clone()), input_json));
     // § end g4kv2kj51
     let executor = Executor::new();
     // Aborted when dropped, which drops the outcomes of the attempts in flight.
-    // § one v4n6ja42e.a@b0fz6
+    // § one v4n6ja42e.a@232xq
     let mut attempts = Tasks::default();
     let attempted: Arc<Inbox<Attempt>> = Arc::default();
     let told: Arc<dyn Ready> = inbox.clone();
     loop {
-        // § k3zma9hjs@01yqb
+        // § k3zma9hjs@j8ys1
         if let Some(error) = code_failure(&shared, &mut code) {
             return Ok(block(host, events, workflow, &shared, error).await);
         }
@@ -214,7 +214,7 @@ async fn drive(
             // commits the end it made itself. Dropping the future and the attempts in flight
             // stops the code where it is.
             code = None;
-            // § v4n6ja42e.a@8snxa
+            // § v4n6ja42e.a@tk34k
             attempts = Tasks::default();
             while attempted.pop().is_some() {}
             // § end v4n6ja42e.a
@@ -237,7 +237,7 @@ async fn drive(
             shared.step_ended(call, attempt, outcome, charges)?;
         }
         let next = shared.next();
-        // § awhhtbr5n.b@982tt
+        // § awhhtbr5n.b@t2zqr
         if host.clock.checks_only() {
             let diverged = shared.divergence().or_else(|| match &next {
                 Err(Error::NonDeterminism(m)) => Some(m.clone()),
@@ -266,7 +266,7 @@ async fn drive(
                 })?;
                 let timeout = e.timeout_ms.map(Duration::from_millis);
                 let (clock, done) = (host.clock.clone(), attempted.clone());
-                // § yp7fv5sa7.a@nw36p
+                // § yp7fv5sa7.a@k17x9
                 let observed = Attempted {
                     host: host.clone(),
                     events: events.clone(),
@@ -292,13 +292,13 @@ async fn drive(
                             clock.attempt(&step.name, &step.key, body, timeout, heartbeat);
                         let ended = match AssertUnwindSafe(attempt).catch_unwind().await {
                             Ok(Ok(outcome)) => outcome,
-                            // § one v4n6ja42e@cqdf2
+                            // § one v4n6ja42e@4bawk
                             Ok(Err(Late::Timeout)) => timed_out(timeout),
                             Ok(Err(Late::Silent)) => silent(step.heartbeat),
                             Err(panic) => return done.push(Err(panicked(&*panic))),
                         };
                         observed.end(attempt_outcome(&ended, e.attempt, step.max_attempts));
-                        // § cvnf47vy8@ajgja
+                        // § cvnf47vy8@rcfqg
                         done.push(Ok((e.call, e.attempt, ended, running.charges())));
                     });
                 attempts.push(task);
@@ -365,7 +365,7 @@ async fn drive(
                 let signals = [attempted.clone() as Arc<dyn Ready>, told.clone()];
                 host.clock.wait(&signals, wait.until).await;
             }
-            // § one d9818h4m4@p6yha
+            // § one d9818h4m4@j78tf
             Next::Idle(idle) => return Ok(replay_end::End::Idle(idle)),
             Next::Blocked(error) => {
                 let error = error.try_into()?;
@@ -409,7 +409,7 @@ async fn drive(
 
 /// The outcome of an attempt as the run machine takes it; a value over the limit fails it.
 fn outcome(result: Result<Vec<u8>, Failure>) -> Outcome {
-    // § h8wg39cct.b@8g4c6
+    // § h8wg39cct.b@wx485
     match result.and_then(|bytes| json(bytes).map_err(too_large)) {
         Ok(value) => Outcome::Value(value),
         Err(f) => Outcome::Error(f.into()),
@@ -417,7 +417,7 @@ fn outcome(result: Result<Vec<u8>, Failure>) -> Outcome {
 }
 
 fn silent(heartbeat: Option<Duration>) -> Outcome {
-    // § vvp37rp40@4t64h
+    // § vvp37rp40@xcp9w
     outcome(Err(Failure {
         kind: "StepTimeout".into(),
         message: format!("no heartbeat within {:?}", heartbeat.unwrap_or_default()),
@@ -427,7 +427,7 @@ fn silent(heartbeat: Option<Duration>) -> Outcome {
 }
 
 fn timed_out(timeout: Option<Duration>) -> Outcome {
-    // § aym52h8ch@h7z0m
+    // § aym52h8ch@e7m96
     outcome(Err(Failure {
         kind: "StepTimeout".into(),
         message: format!("attempt past {:?}", timeout.unwrap_or_default()),
@@ -451,17 +451,17 @@ async fn block(
     shared: &Shared,
     mut error: Failure,
 ) -> replay_end::End {
-    // § dxgjekysz.e@zc8qx
+    // § dxgjekysz.e@0002q
     if error.kind == "NonDeterminism" && !error.message.ends_with(NEW_VERSION) {
         error.message = format!("{}; {NEW_VERSION}", error.message);
     }
-    // § awhhtbr5n.b@e8zfs
+    // § awhhtbr5n.b@1je4x
     if host.clock.checks_only() {
         host.clock.checked(shared.run(), Some(error.to_string()));
         host.clock.wait(&[], None).await;
     }
     // § end awhhtbr5n.b
-    // § yp7fv5sa7.c@m4kc0
+    // § yp7fv5sa7.c@d10bj
     tracing::warn!("run {} blocked: {error}", shared.run());
     let (workflow, run) = (workflow.name().to_owned(), shared.run().to_owned());
     let end = replay_end::End::Blocked(error.clone().into());
@@ -484,7 +484,7 @@ fn near_limit(
     shared: &Shared,
     limit: b::LimitUse,
 ) {
-    // § yp7fv5sa7.c@a7ch6
+    // § yp7fv5sa7.c@71gjk
     tracing::warn!(
         "run {} near its {} limit: {} of {}",
         shared.run(),
@@ -504,7 +504,7 @@ fn near_limit(
 }
 
 fn input_bytes(input: Option<layout::Value>) -> Result<Vec<u8>> {
-    // § e1dc4dar4.a@rgxgt
+    // § e1dc4dar4.a@nd594
     match input.and_then(|v| v.kind) {
         None => Ok(b"{}".to_vec()),
         Some(value::Kind::Json(bytes)) => Ok(bytes),
@@ -529,7 +529,7 @@ fn failed_end(segment: &layout::Segment) -> Option<String> {
 
 /// A step value over the limit fails the step at once: another attempt would return it again.
 fn too_large(e: Error) -> Failure {
-    // § h8wg39cct.b@335x1
+    // § h8wg39cct.b@b2fvk
     Failure {
         kind: "ValueTooLarge".into(),
         message: e.to_string(),
@@ -542,7 +542,7 @@ fn too_large(e: Error) -> Failure {
 /// an error that ends a run; any other error, a value over the limit included, is the failure that
 /// blocks the run, recording nothing.
 fn end_run(shared: &Shared, result: Result<Vec<u8>>) -> Result<Result<(), Failure>> {
-    // § dxgjekysz@afw8m
+    // § dxgjekysz@3af5f
     let end = match result {
         Ok(bytes) => match completed(bytes) {
             Ok(end) => end,
@@ -563,7 +563,7 @@ fn end_run(shared: &Shared, result: Result<Vec<u8>>) -> Result<Result<(), Failur
 /// Whether an error that leaves the code ends its run failed: a recorded outcome of a verb, the
 /// same at every replay, or the code's own `Fail`.
 fn ends(e: &Error) -> bool {
-    // § dxgjekysz.d@cmzqs
+    // § dxgjekysz.d@qhfzs
     matches!(
         e,
         Error::Fail(_)
@@ -581,7 +581,7 @@ fn ends(e: &Error) -> bool {
 }
 
 fn completed(bytes: Vec<u8>) -> Result<end::End> {
-    // § h8wg39cct.e@5pk4y
+    // § h8wg39cct.e@9farp
     Ok(end::End::Completed(layout::Completed {
         value: Some(json(bytes)?),
     }))
@@ -598,7 +598,7 @@ fn continued(c: Continuation) -> Result<end::End> {
 }
 
 fn failed(shared: &Shared, e: &Error) -> end::End {
-    // § r3sd261h4.b@makwk
+    // § r3sd261h4.b@cdzbn
     let error = match e {
         Error::StepFailed { error, cause } => match shared.step_failure(error, cause) {
             Some(details) => layout::Failure {

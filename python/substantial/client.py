@@ -136,7 +136,7 @@ def _encode(value: Any, what: str) -> bytes:
     try:
         return dumps(value)
     except (TypeError, ValueError) as e:
-        # § z6zyx22ss.c@wn85x
+        # § z6zyx22ss.c@wjxpd
         raise InvalidArgument(f"{what} is not JSON: {e}") from None
 
 
@@ -227,7 +227,7 @@ class Substantial:
                 raise LayoutError(value)
             if case == "config_error":
                 raise ConfigError(value)
-            # § one zemxe46k3.b@bpagx
+            # § one zemxe46k3.b@n1b5t
             if case == "failed":
                 raise StoreError(value.message)
         except BaseException:
@@ -290,14 +290,14 @@ class Substantial:
         upgrade: bool,
     ) -> Run[R]:
         if not isinstance(workflow, Workflow):
-            # § bxb0ygj7m@5s316
+            # § bxb0ygj7m@va48c
             raise InvalidArgument(f"start takes a workflow, not {workflow!r}")
-        # § h8wg39cct.a@5zwhs
+        # § h8wg39cct.a@pxbza
         data_input = input_object(input)
         # § end h8wg39cct.a
         check_key("workflow name", workflow.name)
         at = self._clock.now()
-        # § cq034wpjp@9jt9v
+        # § cq034wpjp@r84m1
         chain = self._ulid(at.ms) if id is None else check_key("run id", id)
         # § end cq034wpjp
         data = plan.StartPlan(
@@ -319,7 +319,7 @@ class Substantial:
         if case == "failed":
             raise StoreError(value.message)
         if case == "versioned":
-            # § sfzkmddwj@njwhk
+            # § sfzkmddwj@qjpe7
             was = value.version if value.HasField("version") else None
             log.info(
                 "schedule %s runs version %s: it moves to version %s at its next boundary that "
@@ -376,7 +376,7 @@ class Substantial:
         check_config(revision, cron, backfill)
         wanted = config(revision, cron, backfill)
         published = await self.run(workflow, id).read("schedule")
-        # § ey8zhz0kq.b@ey2pv
+        # § ey8zhz0kq.b@6w44m
         if published is not None:
             applied = {k: published.get(k) for k in ("revision", "cron", "tz", "backfill")}
             if applied["revision"] > revision:
@@ -392,7 +392,7 @@ class Substantial:
                     f"{applied}, not {wanted}"
                 )
         # § end ey8zhz0kq.b
-        # § ey8zhz0kq.a@qzt0b
+        # § ey8zhz0kq.a@39h9m
         run = await self._start(workflow, None, id, None, None, upgrade=True)
         await run.send("schedule", wanted, id=message_id(wanted))
         # § end ey8zhz0kq.a
@@ -413,7 +413,7 @@ class Substantial:
     def _wake_workers(self, workflow: str) -> None:
         """Wakes the workers of this process serving `workflow`, which then list its due
         entries at once instead of after `max_idle`."""
-        # § c46hgkfse@0rrca
+        # § c46hgkfse@nc94f
         for worker in list(self._workers):
             worker._wake_workflow(workflow)
 
@@ -449,7 +449,7 @@ def _check_timeout(timeout: timedelta | None) -> None:
 def _max_interval(max_interval: timedelta | None) -> float:
     """The longest wait between two polls of `result`, in seconds."""
     if max_interval is None:
-        # § y025f8qen@x639m
+        # § y025f8qen@mmbe7
         return 30.0
     if not isinstance(max_interval, timedelta) or max_interval <= timedelta(0):
         raise InvalidArgument(f"max_interval is a positive timedelta, not {max_interval!r}")
@@ -479,7 +479,7 @@ def _start_message(message: Message, ord: str) -> plan.StartMessage:
 def _probe() -> str:
     """An id of this opener's own, so that two processes opening one namespace at once never share
     a probe key."""
-    # § mgfgmd25p.e@vkd70
+    # § mgfgmd25p.e@np3p6
     return ulid(REAL.now().ms)
 
 
@@ -513,15 +513,15 @@ class Run[R]:
         if id is not None:
             check_key("message id", id)
         at = self._sub._clock.now()
-        # § wtwx1e769@10eeb
+        # § wtwx1e769@mwskg
         ord = self._sub._ulid(at.ms)
         data = plan.SendPlan(
             prefix="",
             chain=self.chain,
             name=name,
-            # § one h8wg39cct.a@z45by
+            # § one h8wg39cct.a@5q5bv
             value=json_value(_encode(value, "the message")),
-            # § one wtwx1e769.a@dj5hg
+            # § one wtwx1e769.a@mg1f0
             id=ord if id is None else id,
             now=at,
             ord=ord,
@@ -534,7 +534,7 @@ class Run[R]:
         check_key("run id", self.chain)
         check_str("a reason", reason)
         at = self._sub._clock.now()
-        # § wtwx1e769.c@tax88
+        # § wtwx1e769.c@a7q6g
         ord = self._sub._ulid(at.ms)
         data = plan.CancelPlan(
             prefix="",
@@ -658,7 +658,7 @@ class Run[R]:
         self._sub._waits.add(died)
         try:
             async with asyncio.timeout(None if timeout is None else timeout.total_seconds()):
-                # § y025f8qen@zjsj2
+                # § y025f8qen@6q19h
                 delay, last, etag = min(0.01, cap), None, None
                 # § end y025f8qen
                 head: tuple[str, Object] | None = None
@@ -666,25 +666,25 @@ class Run[R]:
                 same = False
                 while True:
                     if not same:
-                        # § y025f8qen.b@e6zbj
+                        # § y025f8qen.b@6a687
                         # A chain removed meanwhile, its retention passed, ends the wait with
                         # `RunNotFound`: the head is the chain's, so every poll reads it.
                         ended, value = await self._ended(last, head)
                         if ended:
                             return value
                         last = value.run
-                    # § one y025f8qen.g@8wtq5
+                    # § one y025f8qen.g@gsqd5
                     if self._sub._store.capabilities.wait:
                         # The first listing waits for nothing: it takes the etag the next one
                         # waits on, and the read after it sees any commit that landed before it.
-                        # § one hnjtggsx7.a@4acw6
+                        # § one hnjtggsx7.a@jyr3j
                         listed, inlined = await self._listing_changed(value.result_key, etag, died)
                         same, etag = listed == etag, listed
-                        # § y025f8qen.f@rg8ve
+                        # § y025f8qen.f@7m3a5
                         head = None if same or inlined is None else (value.result_key, inlined)
                     else:
                         await asyncio.wait({died}, timeout=delay)
-                        # § y025f8qen@1zs05
+                        # § y025f8qen@9gvrd
                         delay = min(delay * 2, cap)
                     if died.done():
                         raise died.result()
@@ -726,7 +726,7 @@ class Run[R]:
         )
         if case == "not_ended":
             return False, value
-        # § hnjtggsx7.a@wck01
+        # § hnjtggsx7.a@zg122
         if case == "no_chain":
             raise self._not_found()
         if case == "failed":

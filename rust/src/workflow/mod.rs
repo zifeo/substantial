@@ -105,7 +105,7 @@ impl<O: Serialize + Send + 'static> Workflow<O> {
         F: Fn(Context, I) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<O>> + Send + 'static,
     {
-        // § px8dv58y7.a@jfdb9
+        // § px8dv58y7.a@wjd8x
         if let Err(e) = crate::names::check_key("workflow name", name) {
             panic!("{e}");
         }
@@ -114,7 +114,7 @@ impl<O: Serialize + Send + 'static> Workflow<O> {
             let f = f.clone();
             Box::pin(async move {
                 let input: I = serde_json::from_slice(&input)?;
-                // § one dxgjekysz.a@jsmn2
+                // § one dxgjekysz.a@sq1sf
                 Ok(to_json(&f(c, input).await?)?)
             })
         };
@@ -272,7 +272,7 @@ impl Workflows {
             if let Some(r) = w.retention {
                 check_retention(r, &format!("the retention of workflow {name:?}"))?;
             }
-            // § one pnctq6tx8.a@25pbf
+            // § one pnctq6tx8.a@e0ek6
             if *retentions.entry(name).or_insert(w.retention) != w.retention {
                 return Err(Error::ConfigError(format!(
                     "the versions of workflow {name:?} give different retentions"
@@ -295,7 +295,7 @@ impl Workflows {
         self.0.values().filter_map(|w| w.retention)
     }
 
-    // § one pjrbw31h4@srryr
+    // § one pjrbw31h4@re2tt
     pub(crate) fn get(&self, name: &str, version: Option<u32>) -> Option<&Untyped> {
         self.0.get(&(name.to_owned(), version))
     }
@@ -341,7 +341,7 @@ impl Retry {
             )));
         }
         if self.deadline.is_some_and(|d| d.is_zero()) {
-            // § s0a5x1qed.a@fdrx1
+            // § s0a5x1qed.a@qergv
             return Err(Error::InvalidArgument(
                 "a retry's deadline must be positive".into(),
             ));
@@ -370,19 +370,19 @@ impl std::error::Error for Permanent {}
 
 /// The largest JSON encoding of a value the host hands to the core, above which it refuses it
 /// with `ValueTooLarge`: much larger values trap the core.
-// § one h8wg39cct@5xyr3
+// § one h8wg39cct@pm9dy
 pub(crate) const MAX_VALUE: usize = 64 * 1024 * 1024;
 
 /// A value encoded by the host, refused above `MAX_VALUE`.
 pub(crate) fn json(bytes: Vec<u8>) -> Result<layout::Value> {
-    // § one h8wg39cct@a9ba2
+    // § one h8wg39cct@5a82q
     if bytes.len() > MAX_VALUE {
         return Err(Error::ValueTooLarge {
             size: bytes.len(),
             limit: MAX_VALUE,
         });
     }
-    // § one e1dc4dar4@x5agh
+    // § one e1dc4dar4@6wf5r
     Ok(layout::Value {
         kind: Some(value::Kind::Json(bytes)),
     })

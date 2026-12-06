@@ -79,7 +79,7 @@ async def test_a_run_knows_its_chain_as_its_parent_and_clients_do(store: Store) 
         run = await sub.start(asker)
         mine, kid, answered = await run.result(timeout=LONG)
         assert mine == run.chain
-        # § yb61qtt3s@msf0q
+        # § yb61qtt3s@ggyst
         assert kid == answered != mine, "a derived id, the child's own chain"
         assert await sub.run(whoami, kid).result(timeout=LONG) == kid
 
@@ -167,7 +167,7 @@ async def test_a_continuation_starts_the_loop_from_the_carried_state_alone() -> 
     sub = await Substantial.create("memory://iterate-carried-alone")
     async with script(sub, [dropping], continue_as_new_after=0):
         result = await (await sub.start(dropping)).result(timeout=LONG)
-    # § hy3f1z5jj@95eh1
+    # § hy3f1z5jj@bmkrb
     assert result == {"i": 3}, "never merged with the initial state"
 
 
@@ -262,7 +262,7 @@ async def test_a_dataclass_state_crosses_with_its_nested_dataclasses() -> None:
     sub = await Substantial.create("memory://iterate-nested")
     async with script(sub, [nested], continue_as_new_after=0):
         result = await (await sub.start(nested)).result(timeout=LONG)
-    # § hy3f1z5jj@k1j0j
+    # § hy3f1z5jj@p61ds
     assert result == [3, 2, 3, 2, 2, 10], "fields outside the constructor cross too"
 
 

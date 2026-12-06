@@ -107,14 +107,14 @@ impl Running {
 
     /// Asks the agent to drain within `within` of now, without waiting for it.
     pub(crate) fn drain(&self, within: Duration) -> i64 {
-        // § cjtegwkna@7c9pj
+        // § cjtegwkna@ghcry
         let until = self.clock.now().ms + i64::try_from(millis(within)).expect("ms fit in i64");
         self.agent.drain(until);
         until
     }
 
     pub(crate) fn ended(&self) -> Result<()> {
-        // § cjtegwkna.a@hejqv
+        // § cjtegwkna.a@6gz49
         self.task.with(|ended| match ended {
             Some(Ok(())) => Ok(()),
             Some(Err(e)) => Err(e.again()),
@@ -123,12 +123,12 @@ impl Running {
     }
 
     pub(crate) fn is_alive(&self) -> bool {
-        // § pgv9r1j12.a@gspcj
+        // § pgv9r1j12.a@5zn2m
         !self.task.is_finished()
     }
 
     pub(crate) fn error(&self) -> Option<Error> {
-        // § pgv9r1j12.a@vn26f
+        // § pgv9r1j12.a@nsrzt
         self.task
             .with(|ended| ended.and_then(|e| e.as_ref().err()).map(Error::again))
     }
@@ -138,7 +138,7 @@ impl Running {
 /// else would stop.
 impl Drop for Running {
     fn drop(&mut self) {
-        // § dh7y75pvn.c@e9b9j
+        // § dh7y75pvn.c@mfwrv
         if !self.task.is_finished() {
             self.agent.shutdown(self.grace);
         }
@@ -194,7 +194,7 @@ impl Launch<'_> {
             self.settings.step_timeout,
             agent.events.clone(),
         );
-        // § cfdckf61n.c@jnqqa
+        // § cfdckf61n.c@27gaf
         let mut retentions: Vec<u32> = self.workflows.retentions().collect();
         retentions.push(self.settings.retention);
         // A `create` or `open` a crash stops halfway leaves its probe keys, `probe/<id>/`, which
@@ -222,7 +222,7 @@ impl Launch<'_> {
         };
         // Told once the task has its value, so that the waits it fails see a worker not alive.
         let ended = move |ended: &Result<()>| {
-            // § pgv9r1j12@fmw8g
+            // § pgv9r1j12@5bmhv
             if let Err(e) = ended {
                 tracing::error!(worker = id, "worker died: {e}");
                 died(e);
@@ -255,7 +255,7 @@ const OP_RETRIES: u32 = 5;
 
 /// The 256 bits the core seeds its random and uuid from, from the OS CSPRNG.
 pub(super) fn os_seed() -> Vec<u8> {
-    // § gpzydmca3.c@g59cc
+    // § gpzydmca3.c@qdcyy
     use rand::TryRng;
     let mut seed = vec![0; 32];
     rand::rngs::SysRng
@@ -353,7 +353,7 @@ impl AgentLoop {
         loop {
             match self.machine.next(self.clock.now())? {
                 Command::Store(b::agent_command::Store { id, op }) => {
-                    // § pgv9r1j12.b@6247p
+                    // § pgv9r1j12.b@3zqfy
                     let (store, events) = (self.store.clone(), events.clone());
                     let op =
                         op.ok_or_else(|| Error::Protocol("store command without op".into()))?;
@@ -390,7 +390,7 @@ impl AgentLoop {
                 Command::Claimed(run) => self.replays.tell(&run, ToReplay::Claimed),
                 Command::Skewed(skewed) => {
                     let (segment_at, now) = (time(skewed.segment_at), time(skewed.now));
-                    // § yp7fv5sa7.c@w6f34
+                    // § yp7fv5sa7.c@s9719
                     tracing::error!(
                         run = skewed.run,
                         current = skewed.current,
@@ -422,7 +422,7 @@ impl AgentLoop {
                     }
                     let Some(event) = events.pop() else {
                         if past_grace.is_some_and(|ends| self.clock.elapsed() >= ends) {
-                            // § dh7y75pvn.b@mc8fv
+                            // § dh7y75pvn.b@vm9n6
                             self.replays.stop_all();
                             grace_ends = Some(self.clock.elapsed() + grace);
                         }
@@ -442,7 +442,7 @@ impl AgentLoop {
                         }
                         Event::WakeWorkflow(workflow) => self.machine.wake_workflow(workflow)?,
                         Event::Shutdown(g) if grace_ends.is_none() => {
-                            // § dh7y75pvn@1g31v
+                            // § dh7y75pvn@hvxh3
                             grace = i64::try_from(millis(g)).expect("a grace fits in i64 ms");
                             grace_ends = Some(self.clock.elapsed() + grace);
                             self.machine.shutdown()?;

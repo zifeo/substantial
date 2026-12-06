@@ -88,7 +88,7 @@ export class World {
     this.time.skip = (target) => this.skipScans(target);
     this.chaos = chaos;
     this.seed = chaos?.seed ?? 0;
-    // § hz0ve24df@0z7g1
+    // § hz0ve24df@5dgj1
     this.coreSeed = derive(this.seed, "core");
     this.ulid = ulids((at) => BigInt(`0x${derive(this.seed, "ulid", at).toString("hex", 0, 10)}`));
     // § end hz0ve24df
@@ -156,7 +156,7 @@ export class World {
   }
 
   workerId(place: number, replaced: number): string {
-    // § hz0ve24df@04rvr
+    // § hz0ve24df@pjk86
     return derive(this.seed, "worker", place, replaced).toString("hex", 0, 8);
   }
 
@@ -165,7 +165,7 @@ export class World {
     if (this.chaos === undefined) return false;
     const n = (clock.tries.get(`${kind} ${key}`) ?? 0) + 1;
     clock.tries.set(`${kind} ${key}`, n);
-    // § hz0ve24df.a@40cg2
+    // § hz0ve24df.a@63yfg
     return unit(this.seed, kind, key, clock.id, n) < this.chaos.rate;
   }
 

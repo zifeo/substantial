@@ -85,7 +85,7 @@ async def test_ambiguous_compare_and_sets_are_resolved_with_a_get() -> None:
 
 
 async def test_every_request_is_counted_the_read_back_too() -> None:
-    # § czph3f9yv.a@fyce3
+    # § czph3f9yv.a@1mkad
     with measured() as sent:
         assert await r.with_retry(POLICY, script([Transient("a"), 7])) == 7
     assert sent.n == 2

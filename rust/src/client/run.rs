@@ -148,7 +148,7 @@ impl<O> Run<O> {
     pub async fn cancel(&self, reason: &str) -> Result<()> {
         self.check_chain()?;
         let now = self.sub.now();
-        // § wtwx1e769.c@yvbnz
+        // § wtwx1e769.c@89m0w
         let ord = self.sub.ulid(now.ms);
         let cancel = b::CancelPlan {
             prefix: String::new(),
@@ -283,7 +283,7 @@ impl<O> Run<O> {
                     (e.run, result)
                 }
                 run_result::Result::NotEnded(live) => return Ok(Ended::Live(live)),
-                // § one hnjtggsx7.a@mdqra
+                // § one hnjtggsx7.a@jdyjj
                 run_result::Result::NoChain(_) => return Err(self.not_found()),
                 run_result::Result::Failed(f) => return Err(Error::StoreError(f.message)),
             },
@@ -449,15 +449,15 @@ impl IntoFuture for SendMessage {
                 check_key("message id", id)?;
             }
             let now = self.sub.now();
-            // § wtwx1e769@zy8s5
+            // § wtwx1e769@2wacd
             let ord = self.sub.ulid(now.ms);
             let send = b::SendPlan {
                 prefix: String::new(),
                 chain: self.chain.clone(),
                 name: self.name,
-                // § one h8wg39cct.a@129qt
+                // § one h8wg39cct.a@aqk2k
                 value: Some(json(self.value?)?),
-                // § one wtwx1e769.a@0yr00
+                // § one wtwx1e769.a@977x4
                 id: self.id.unwrap_or_else(|| ord.clone()),
                 now: Some(now),
                 ord,
@@ -492,7 +492,7 @@ impl<T> ResultWait<T> {
     }
 }
 
-// § y025f8qen@vysqw
+// § y025f8qen@b8t9z
 const FIRST_POLL: Duration = Duration::from_millis(10);
 const MAX_POLL: Duration = Duration::from_secs(30);
 // § end y025f8qen
@@ -523,10 +523,10 @@ impl<T: DeserializeOwned + Send + 'static> IntoFuture for ResultWait<T> {
         }
         Box::pin(async move {
             let mut died = self.run.sub.0.died.subscribe();
-            // § y025f8qen.b@cqm55
+            // § y025f8qen.b@pv0gp
             let store = &*self.run.sub.0.store;
             let polled = async {
-                // § y025f8qen@ej18f
+                // § y025f8qen@jwdhe
                 let (mut delay, mut last, mut etag) = (FIRST_POLL.min(cap), None, None);
                 let mut head: Option<(String, Object)> = None;
                 loop {
@@ -539,9 +539,9 @@ impl<T: DeserializeOwned + Send + 'static> IntoFuture for ResultWait<T> {
                         // The first listing waits for nothing: it takes the etag the next one waits
                         // on, and the read after it sees any commit that landed before it. A wait
                         // that ends on the same etag saw no write of the head: no read.
-                        // § y025f8qen.g@gw13d
+                        // § y025f8qen.g@69gt1
                         loop {
-                            // § hnjtggsx7.a@201b2
+                            // § hnjtggsx7.a@mgq08
                             let changed =
                                 h3::listing_changed(store, &live.result_key, etag.clone());
                             let changed =
@@ -549,7 +549,7 @@ impl<T: DeserializeOwned + Send + 'static> IntoFuture for ResultWait<T> {
                             let same = etag.as_ref() == Some(&changed.etag);
                             etag = Some(changed.etag);
                             if !same {
-                                // § y025f8qen.f@px5g5
+                                // § y025f8qen.f@gm76a
                                 head = changed.value.map(|v| (live.result_key.clone(), v));
                                 break;
                             }

@@ -23,7 +23,7 @@ export type Sdk = typeof import("@aws-sdk/client-s3");
 
 /** ListObjectsV2 returns at most this many keys a page. */
 export const PAGE = 1000;
-// § gvqb04830.b@av6rt
+// § gvqb04830.b@ka608
 const CONNECT_MS = 5_000;
 const ATTEMPT_MS = 60_000;
 // § end gvqb04830.b
@@ -62,7 +62,7 @@ export interface S3Location {
 }
 
 export function parseS3Url(url: string): S3Location {
-  // § e9ern38bz.b@kytpg
+  // § e9ern38bz.b@x8ch0
   const invalid = (why: string) => new ConfigError(`${url}: ${why}`);
   let parsed: URL;
   try {
@@ -84,13 +84,13 @@ export function parseS3Url(url: string): S3Location {
   const path = url.slice(parsed.protocol.length + 2 + authority.length).split("?", 1)[0] ?? "";
   const [bucket = "", ...rest] = path.replace(/^\//, "").split("/");
   if (bucket === "") throw invalid("names no bucket");
-  // § h1b3afst6@0kxyp
+  // § h1b3afst6@9tqgh
   if (bucket.endsWith(DIRECTORY_BUCKET)) throw invalid(DIRECTORY_REFUSED);
   // § end h1b3afst6
   if (rest.length === 0 || rest.some((c) => c === "")) {
     throw invalid("names no namespace, or one with an empty component");
   }
-  // § e9ern38bz.e@ckzd5
+  // § e9ern38bz.e@jag4a
   if (rest.some((c) => !/^[A-Za-z0-9._-]+$/.test(c) || c === "." || c === "..")) {
     throw invalid("the namespace's components match [A-Za-z0-9._-]+, . and .. excepted");
   }
@@ -135,10 +135,10 @@ export function waitHeaders(
   if (wait.etag !== undefined && !/^[\x21-\x7e]+$/.test(wait.etag)) {
     throw new Refused(`the listing etag ${JSON.stringify(wait.etag)} cannot be sent`);
   }
-  // § gvqb04830.d@x85tk
+  // § gvqb04830.d@bdpkn
   const headers: Record<string, string> = { [WAIT_SECONDS]: String(wait.seconds) };
   if (wait.etag !== undefined) headers[WAIT_ETAG] = wait.etag;
-  // § one yqchtxhbj@k9b0c
+  // § one yqchtxhbj@3ja3b
   if (inline) headers[INLINE_BYTES] = String(MAX_INLINE_BYTES);
   return headers;
 }
@@ -147,7 +147,7 @@ const RETENTION_TAG = "substantial-retention";
 
 /** The tag of a write's expiry, which a lifecycle rule of the bucket expires. */
 function tagging(expiry: number | undefined): { Tagging?: string } {
-  // § c4fyc3wyk@k6r2p
+  // § c4fyc3wyk@h0pce
   return expiry === undefined ? {} : { Tagging: `${RETENTION_TAG}=${expiry}d` };
 }
 
@@ -171,7 +171,7 @@ interface Rule {
 
 /** Whether `rule` expires, after `days`, the keys under `prefix` tagged with that expiry. */
 function expires(rule: Rule, prefix: string, days: number): boolean {
-  // § cfdckf61n@zwd75
+  // § cfdckf61n@xdttg
   const value = `${days}d`;
   const tagged = (tags: { Key?: string; Value?: string }[]) =>
     tags.length === 1 && tags[0]?.Key === RETENTION_TAG && tags[0]?.Value === value;
@@ -332,7 +332,7 @@ export class S3Store implements Store {
         // No cap, as in every host: a waiting listing holds its socket up to 20 s, one per
         // workflow served and per `result` waiter, and the SDK's cap of 50 would
         // queue every other request behind them.
-        // § x2qrbh9jk.a@nq64e
+        // § x2qrbh9jk.a@czqz6
         httpAgent: { maxSockets: Number.POSITIVE_INFINITY },
         httpsAgent: { maxSockets: Number.POSITIVE_INFINITY },
         // § end x2qrbh9jk.a
@@ -380,7 +380,7 @@ export class S3Store implements Store {
   }
 
   async #put(key: string, data: Uint8Array, expiry: number | undefined): Promise<Create> {
-    // § gvqb04830@pwa3e
+    // § gvqb04830@bt9f1
     const what = `create ${key}`;
     const command = new this.#sdk.PutObjectCommand({
       Bucket: this.#bucket,
@@ -416,7 +416,7 @@ export class S3Store implements Store {
     etag: string,
     expiry: number | undefined,
   ): Promise<Cas> {
-    // § c4fyc3wyk@sns7s
+    // § c4fyc3wyk@45kdm
     const what = `cas ${key}`;
     const command = new this.#sdk.PutObjectCommand({
       Bucket: this.#bucket,
@@ -434,14 +434,14 @@ export class S3Store implements Store {
       ));
     } catch (e) {
       const r = refusal(what, e);
-      // § c4fyc3wyk.a@n094b
+      // § c4fyc3wyk.a@9he1r
       if (r.status === 412 || (r.status === 404 && r.code === "NoSuchKey")) return "mismatch";
       if (r.status === 409 || r.status === 429) throw new Transient(r.message);
       if (r.status >= 500 || r.status === 408) throw new Ambiguous(r.message);
       throw new Refused(r.message);
       // § end c4fyc3wyk.a
     }
-    // § one c4fyc3wyk.b@wgm8x
+    // § one c4fyc3wyk.b@dt4wv
     if (written === undefined)
       throw new Ambiguous(`${what}: written without an ETag in the answer`);
     return { etag: written };
@@ -458,7 +458,7 @@ export class S3Store implements Store {
       ));
     } catch (e) {
       const r = refusal(what, e);
-      // § one gvqb04830.a@my2rp
+      // § one gvqb04830.a@ka0sm
       if (r.status === 404 && r.code === "NoSuchKey") return undefined;
       throw statusFault(r);
     }
@@ -483,7 +483,7 @@ export class S3Store implements Store {
     } catch (e) {
       const r = refusal(what, e);
       if (r.code === "NoSuchLifecycleConfiguration") return [];
-      // § cfdckf61n.a@edavz
+      // § cfdckf61n.a@rey12
       if (r.status === 403) {
         throw new Refused(
           `reading the lifecycle rules of the bucket ${JSON.stringify(this.#bucket)} needs the ` +
@@ -496,7 +496,7 @@ export class S3Store implements Store {
   }
 
   async #listOnce(prefix: string, options: ListOptions): Promise<Listing> {
-    // § dfd6vt90h.c@yendc
+    // § dfd6vt90h.c@fgzgc
     const { startAfter, maxKeys, wait } = options;
     const keys: string[] = [];
     const inlined = new Map<string, StoreObject>();
@@ -521,7 +521,7 @@ export class S3Store implements Store {
             const result = await next(args);
             etag = (result as unknown as Answered).response.headers[LISTING_ETAG];
             // A server without the extension answers the listing alone.
-            // § one yqchtxhbj.a@hmt9x
+            // § one yqchtxhbj.a@qkh57
             if (inline) count = (result as unknown as Answered).response.headers[INLINE_COUNT];
             return result;
           },
@@ -558,7 +558,7 @@ export class S3Store implements Store {
         );
       } catch (e) {
         const r = refusal(what, e);
-        // § yqchtxhbj.b@p97tt
+        // § yqchtxhbj.b@6gb5e
         if (!(inline && r.status === 501)) throw statusFault(r);
         this.#inlineRefused = true;
         inline = false;
@@ -577,7 +577,7 @@ export class S3Store implements Store {
         }
         const key = full.slice(this.#prefix.length);
         keys.push(key);
-        // § yqchtxhbj@s43g5
+        // § yqchtxhbj@w9qjr
         const body = carried[i];
         if (body === undefined) continue;
         if (listed === undefined) {
@@ -589,7 +589,7 @@ export class S3Store implements Store {
         inlined.set(key, { data: new Uint8Array(Buffer.from(body, "base64")), etag: listed });
       }
       if (count !== undefined && count !== String(inlined.size)) {
-        // § yqchtxhbj.a@vtzkz
+        // § yqchtxhbj.a@4wfzv
         throw new Refused(
           `a listing answered ${INLINE_COUNT} ${count} with ${inlined.size} bodies`,
         );
@@ -602,7 +602,7 @@ export class S3Store implements Store {
       after = this.#full(keys[keys.length - 1] as string);
     }
     if (wait !== undefined && !etag) {
-      // § gvqb04830.d@vca06
+      // § gvqb04830.d@k4912
       throw new Refused(`a waiting listing of ${prefix} answered without ${LISTING_ETAG}`);
     }
     return {
@@ -622,7 +622,7 @@ export class S3Store implements Store {
       await this.#send(what, transient, (o) => this.#client.send(command, o));
     } catch (e) {
       const r = refusal(what, e);
-      // § one dfd6vt90h.d@bjy4j
+      // § one dfd6vt90h.d@cmc9d
       if (r.status === 404 && r.code === "NoSuchKey") return;
       throw statusFault(r);
     }
@@ -681,7 +681,7 @@ export class S3Store implements Store {
     return retry.withRetry(this.#retry, () => this.#remove(key));
   }
 
-  // § one x79k6r9e5@2byb5
+  // § one x79k6r9e5@f6sgr
   async open(): Promise<void> {}
 
   /** Aborts the requests in flight; any later operation fails. */

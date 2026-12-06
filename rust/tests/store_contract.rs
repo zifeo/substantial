@@ -107,7 +107,7 @@ async fn create_exclusive(f: Fixture) {
 }
 
 async fn compare_and_set(f: Fixture) {
-    // § kkad6aqxp@zj3er
+    // § kkad6aqxp@y2bx2
     let s = &f.store;
     s.create("runs/c", b("one"), None).await.unwrap();
     let first = etag(s, "runs/c").await;
@@ -121,7 +121,7 @@ async fn compare_and_set(f: Fixture) {
     let Ok(Cas::Written { etag: second }) = s.cas("runs/c", b("two"), &first, None).await else {
         panic!("the ETag read names the value")
     };
-    // § one kkad6aqxp.b@jtmwm
+    // § one kkad6aqxp.b@b08se
     assert_ne!(second, first, "the bytes changed, so did the ETag");
     assert_eq!(etag(s, "runs/c").await, second);
     assert_eq!(value(s, "runs/c").await, Some(b("two")));
@@ -130,7 +130,7 @@ async fn compare_and_set(f: Fixture) {
         Ok(Cas::Mismatch)
     );
     assert_eq!(value(s, "runs/c").await, Some(b("two")));
-    // § one kkad6aqxp.a@1f5fg
+    // § one kkad6aqxp.a@k8b8z
     assert_eq!(
         s.cas("runs/none", b("x"), &first, None).await,
         Ok(Cas::Mismatch)
@@ -143,7 +143,7 @@ async fn compare_and_set_after_a_delete(f: Fixture) {
     s.create("runs/d", b("one"), None).await.unwrap();
     let read = etag(s, "runs/d").await;
     s.delete("runs/d").await.unwrap();
-    // § one kkad6aqxp.a@74cwv
+    // § one kkad6aqxp.a@w2gxw
     assert_eq!(
         s.cas("runs/d", b("two"), &read, None).await,
         Ok(Cas::Mismatch)
@@ -223,7 +223,7 @@ async fn concurrent_compare_and_sets_of_one_key(f: Fixture) {
 }
 
 async fn expiries_in_range(f: Fixture) {
-    // § r4rsq6spn.c@ax826
+    // § r4rsq6spn.c@9er0h
     let s = &f.store;
     for days in [0, 36_501] {
         assert!(
@@ -580,7 +580,7 @@ async fn exact_expiry(s: Arc<dyn Store>, now: Arc<std::sync::atomic::AtomicI64>)
     s.create("runs/e", b("one"), Some(1)).await.unwrap();
     s.create("runs/kept", b("kept"), Some(1)).await.unwrap();
     let read = etag(&s, "runs/kept").await;
-    // § one r4rsq6spn.a@t8kzx
+    // § one r4rsq6spn.a@mzenp
     let cleared = s.cas("runs/kept", b("kept"), &read, None).await.unwrap();
     assert!(matches!(cleared, Cas::Written { .. }));
     now.store(T0 + day - 1, Ordering::SeqCst);
@@ -591,7 +591,7 @@ async fn exact_expiry(s: Arc<dyn Store>, now: Arc<std::sync::atomic::AtomicI64>)
     );
     let read = etag(&s, "runs/e").await;
     now.store(T0 + day, Ordering::SeqCst);
-    // § one r4rsq6spn@w3hpy
+    // § one r4rsq6spn@5dpgr
     assert_eq!(
         value(&s, "runs/e").await,
         None,
@@ -601,7 +601,7 @@ async fn exact_expiry(s: Arc<dyn Store>, now: Arc<std::sync::atomic::AtomicI64>)
         s.cas("runs/e", b("two"), &read, Some(1)).await,
         Ok(Cas::Mismatch)
     );
-    // § one r4rsq6spn.b@b9mfz
+    // § one r4rsq6spn.b@hr3vc
     assert_eq!(value(&s, "runs/e").await, None);
     assert_eq!(
         value(&s, "runs/kept").await,
@@ -670,7 +670,7 @@ async fn fs_expires_keys_exactly_and_sweeps_them() {
     let store = FsStore::with_clock(dir.path(), retry(), clock).unwrap();
     exact_expiry(Arc::new(store.clone()), now.clone()).await;
     store.create("runs/swept", b("x"), Some(2)).await.unwrap();
-    // § qf98sbvzj@485xd
+    // § qf98sbvzj@r4sfs
     let file = std::fs::read(version_file(dir.path(), "runs/swept", 0)).unwrap();
     let at = T0 + 100 * DAY_MS as i64 + 2 * DAY_MS as i64;
     assert_eq!(file[..8], at.to_be_bytes(), "the expiry heads the version");
@@ -681,7 +681,7 @@ async fn fs_expires_keys_exactly_and_sweeps_them() {
         "no expiry"
     );
     now.store(at, Ordering::SeqCst);
-    // § one qf98sbvzj.a@mqjhp
+    // § one qf98sbvzj.a@dd3cf
     assert_eq!(
         store.sweep().unwrap(),
         1,
@@ -713,7 +713,7 @@ async fn fs_keeps_a_key_as_numbered_versions() {
             .await
             .is_err()
     );
-    // § j4b9rkhg8@bp2za
+    // § j4b9rkhg8@m3eyf
     let Ok(Create::Created { etag: first }) = store.create("runs/a", b("x"), None).await else {
         panic!("a fresh key")
     };
@@ -749,7 +749,7 @@ async fn fs_a_delete_takes_the_version_a_late_write_names() {
     let store: Arc<dyn Store> = Arc::new(FsStore::open(dir.path(), retry()).unwrap());
     store.create("k", b("one"), None).await.unwrap();
     let read = etag(&store, "k").await;
-    // § j4b9rkhg8.a@sxjvz
+    // § j4b9rkhg8.a@zt6g6
     store.delete("k").await.unwrap();
     assert_eq!(header_of(&version_file(dir.path(), "k", 1)), -1);
     assert_eq!(
@@ -824,7 +824,7 @@ async fn fs_refuses_an_etag_of_a_removed_incarnation() {
         !dir.path().join("k").exists(),
         "the key's directory reclaimed"
     );
-    // § j4b9rkhg8.d@q6z4j
+    // § j4b9rkhg8.d@5k4xb
     let Ok(Create::Created { etag: fresh }) = store.create("k", b("new"), None).await else {
         panic!("a removed key is created again")
     };
@@ -857,7 +857,7 @@ async fn fs_reclaims_every_deleted_key_and_its_empty_parents() {
         }
     }
     now.store(T0 + 100 * DAY_MS as i64, Ordering::SeqCst);
-    // § w8a4smsae@xsdz7
+    // § w8a4smsae@q59z9
     fs.sweep().unwrap();
     assert_eq!(
         left(dir.path()),
@@ -1021,7 +1021,7 @@ async fn s3_writes_its_expiry_as_a_tag() {
             tags.map(|t| format!("{}={}", t.key(), t.value()))
                 .collect::<Vec<_>>()
         };
-        // § c4fyc3wyk@4qkkq
+        // § c4fyc3wyk@f958z
         s.create("runs/t", b("one"), Some(1)).await.unwrap();
         assert_eq!(tags("runs/t").await, ["substantial-retention=1d"]);
         let read = etag(&s, "runs/t").await;
@@ -1043,7 +1043,7 @@ async fn s3_checks_a_lifecycle_rule_expires_each_retention() {
     for variable in [common::S3_URL] {
         let url = s3_url_of(variable, "s3");
         let s = internal::open(&url, &s3_credentials(), retry()).unwrap();
-        // § cfdckf61n@4e4zn
+        // § cfdckf61n@tjn2g
         s.check_expiry(&[1, 30, 1]).await.unwrap();
         let Err(Error::ConfigError(m)) = s.check_expiry(&[30, 7, 365]).await else {
             panic!("no rule expires 7 or 365 days")

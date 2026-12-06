@@ -75,7 +75,7 @@ pub fn step_key() -> String {
 ///
 /// Outside a step attempt, as `step_key`.
 pub fn heartbeat() {
-    // § vvp37rp40.a@xjk63
+    // § vvp37rp40.a@mvnfc
     let beat = |a: &LiveAttempt| a.beat.store(a.clock.elapsed(), Ordering::SeqCst);
     ATTEMPT
         .try_with(beat)
@@ -93,7 +93,7 @@ pub fn charge(currency: &str, nano: u64) -> Result<()> {
     let charges = ATTEMPT
         .try_with(|a| a.charges.clone())
         .expect("charge is called inside a step");
-    // § cvnf47vy8.a@p0h7m
+    // § cvnf47vy8.a@5srhd
     if nano > i64::MAX as u64 {
         return Err(Error::InvalidArgument(format!(
             "a charge of {nano} is over the limit of {}",
@@ -101,7 +101,7 @@ pub fn charge(currency: &str, nano: u64) -> Result<()> {
         )));
     }
     // § end cvnf47vy8.a
-    // § cvnf47vy8@z24wj
+    // § cvnf47vy8@m0bcx
     charges.lock().expect("never poisoned").push(Amount {
         currency: currency.to_owned(),
         nano,
@@ -134,11 +134,11 @@ where
     T: Serialize,
     E: Into<Box<dyn std::error::Error + Send + Sync>> + 'static,
 {
-    // § epxcjcz4s@4jeqa
+    // § epxcjcz4s@p215d
     match attempt.await {
         Ok(value) => super::to_json(&value).map_err(|e| failure("Json", e.to_string(), false)),
         Err(e) => {
-            // § epxcjcz4s.a@ybnmc
+            // § epxcjcz4s.a@yafjf
             // An `anyhow::Error` turned into a box hides the error it wraps from `downcast_ref`.
             let wrapped = (&e as &dyn std::any::Any)
                 .downcast_ref::<anyhow::Error>()
@@ -190,7 +190,7 @@ impl Context {
         self.step(name, move || {
             let f = f.clone();
             async move {
-                // § v4n6ja42e.b@xtptx
+                // § v4n6ja42e.b@bk0p5
                 #[cfg(feature = "testing")]
                 crate::testing::threaded();
                 // The thread runs outside the attempt's task: it takes the attempt along, for
@@ -299,7 +299,7 @@ impl<T: DeserializeOwned + Send + 'static> IntoFuture for Step<T> {
     type IntoFuture = BoxFuture<'static, Result<T>>;
 
     fn into_future(self) -> Self::IntoFuture {
-        // § vnykycs34.b@gf7hv
+        // § vnykycs34.b@zvm72
         if self.name == RESERVED_STEP && !self.reserved {
             return Box::pin(async {
                 Err(Error::InvalidArgument(format!(
@@ -329,14 +329,14 @@ impl<T: DeserializeOwned + Send + 'static> IntoFuture for Step<T> {
             Ok(retry) => retry,
             Err(e) => return Box::pin(async { Err(e) }),
         };
-        // § aym52h8ch@gj5pr
+        // § aym52h8ch@f1p81
         let timeout = call_millis(self.timeout.unwrap_or(self.ctx.shared.step_timeout()));
         // § end aym52h8ch
         let timeout = match timeout {
             Ok(timeout) => timeout,
             Err(e) => return Box::pin(async { Err(e) }),
         };
-        // § vvp37rp40@m1228
+        // § vvp37rp40@btzwb
         let heartbeat = self
             .heartbeat_timeout
             .or(self.ctx.shared.heartbeat_timeout());
@@ -365,10 +365,10 @@ impl<T: DeserializeOwned + Send + 'static> IntoFuture for Step<T> {
         let spec = StepSpec {
             body: self.body,
             heartbeat,
-            // § one vvp37rp40.b@wgwn6
+            // § one vvp37rp40.b@eax8r
             undo: self.undo.map(|u| (u, retry, timeout, heartbeat)),
         };
-        // § vjy5p3exq@j7s38
+        // § vjy5p3exq@x2m9h
         let future = CallFuture::new(self.ctx.shared.clone(), call, Some(spec));
         Box::pin(async move { decode(value(future.await?)?) })
         // § end vjy5p3exq

@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 # The message that carries a schedule's config.
 MESSAGE = "schedule"
 # How many fired instants the published `schedule` value keeps.
-# § one ey8zhz0kq.d@g9gcf
+# § one ey8zhz0kq.d@vfdmh
 RECENT = 10
 
 _MINUTE = 60_000
@@ -129,7 +129,7 @@ class _Compiled:
     zone: ZoneInfo
 
     def day(self, w: datetime) -> bool:
-        # § d08sxcdv8.a@khtzg
+        # § d08sxcdv8.a@a7xd5
         dom = w.day in self.days
         dow = (w.isoweekday() % 7) in self.weekdays
         return (dom or dow) if self.either else (dom and dow)
@@ -144,7 +144,7 @@ def _compile(expr: str, tz: str) -> _Compiled:
         )
     sets = [_field(expr, t, *spec) for t, spec in zip(fields, _FIELDS, strict=True)]
     weekdays = frozenset(d % 7 for d in sets[4])
-    # § d08sxcdv8.a@4134r
+    # § d08sxcdv8.a@66gh5
     either = not fields[2].startswith("*") and not fields[4].startswith("*")
     # § end d08sxcdv8.a
     minutes, hours, days, months = (frozenset(v) for v in sets[:4])
@@ -183,7 +183,7 @@ def _wall_ms(w: datetime) -> int:
 def _resolve(zone: ZoneInfo, w: int) -> int:
     """The instant of the local time `w` (ms, read as UTC): the earlier of two in a repeated
     hour, the end of the gap for a time a clock change skips."""
-    # § d08sxcdv8@krgjh
+    # § d08sxcdv8@a4ah4
     before, after = _offset(zone, w - _DAY), _offset(zone, w + _DAY)
     valid = [w - o for o in {before, after} if _offset(zone, w - o) == o]
     if valid:
@@ -207,7 +207,7 @@ def next_fire(cron: Cron, after: int) -> int:
 
 def _next_fire(c: _Compiled, expr: str, after: int) -> int:
     # No local time before the earliest reading of `after` can resolve after it.
-    # § d08sxcdv8@y4d0f
+    # § d08sxcdv8@ma66g
     least = min(_offset(c.zone, after + d) for d in (-_DAY, 0, _DAY))
     w = _NAIVE_EPOCH + timedelta(milliseconds=(after + least) // _MINUTE * _MINUTE)
     while True:
@@ -235,7 +235,7 @@ def parse(text: str) -> int:
 def plan(expr: str, tz: str, after: str, now: str, backfill: int) -> dict[str, Any]:
     """The fires due by `now` after `after`, at most the `backfill` most recent, those before
     them skipped, and the next fire after `now`."""
-    # § vnykycs34.d@21bz5
+    # § vnykycs34.d@pck4k
     c = _compile(expr, tz)
     t, end = parse(after), parse(now)
     due: list[int] = []
@@ -296,7 +296,7 @@ def _initial() -> dict[str, Any]:
 
 
 def _published(st: dict[str, Any]) -> dict[str, Any]:
-    # § ey8zhz0kq.d@vx7fm
+    # § ey8zhz0kq.d@xw2ej
     keys = ("revision", "cron", "tz", "backfill", "last", "recent", "skipped")
     return {
         **{k: st[k] for k in keys},
@@ -305,7 +305,7 @@ def _published(st: dict[str, Any]) -> dict[str, Any]:
 
 
 def _received(value: Any) -> tuple[int, Cron | None, int]:
-    # § ey8zhz0kq.g@2stmh
+    # § ey8zhz0kq.g@etf9w
     if not isinstance(value, dict) or set(value) != {"revision", "cron", "tz", "backfill"}:
         raise InvalidArgument(f"a schedule message is a config of sub.schedule, not {value!r}")
     cron = None if value["cron"] is None else Cron(value["cron"], value["tz"])
@@ -323,10 +323,10 @@ async def _apply(c: Context, st: dict[str, Any], configs: list[Any]) -> None:
     """Applies the config of the highest revision received, if higher than the state's."""
     received = [_received(v) for v in configs]
     configs.clear()
-    # § ey8zhz0kq.e@731h9
+    # § ey8zhz0kq.e@4gbxg
     revision, cron, backfill = max(received, key=lambda r: r[0])
     # § end ey8zhz0kq.e
-    # § ey8zhz0kq.h@v2k5b
+    # § ey8zhz0kq.h@vj1at
     known: dict[int, str] = {}
     if st["revision"] > 0:
         known[st["revision"]] = _flat(st["revision"], st["cron"], st["tz"], st["backfill"])
@@ -336,13 +336,13 @@ async def _apply(c: Context, st: dict[str, Any], configs: list[Any]) -> None:
             raise ConfigError(f"schedule revision {r} came with two configs: {known[r]} and {text}")
         known[r] = text
     # § end ey8zhz0kq.h
-    # § one ey8zhz0kq@5b2hp
+    # § one ey8zhz0kq@ym2f8
     if revision <= st["revision"]:
         return
     expr, tz = (None, None) if cron is None else (cron.expr, cron.tz)
     st["revision"], st["backfill"] = revision, backfill
     if (expr, tz) != (st["cron"], st["tz"]):
-        # § vnykycs34.c@62sxv
+        # § vnykycs34.c@zp6mg
         # Another cron starts from now: it fires nothing it would have fired before.
         st["cron"], st["tz"], st["pending"], st["next"] = expr, tz, [], None
         st["after"] = None if cron is None else iso(_ms(await c.now()))
@@ -367,13 +367,13 @@ async def schedule(c: Context, upgrade: bool) -> AsyncIterator[datetime]:
                 await _apply(c, st, configs)
                 continue
             if st["cron"] is None:
-                # § vnykycs34.c@pxvbe
+                # § vnykycs34.c@nzqr0
                 await c.wait_until(lambda: bool(configs))
                 continue
             now = _ms(await c.now())
             args = (st["cron"], st["tz"], st["after"], iso(now), st["backfill"])
             before = st["next"]
-            # § vnykycs34.a@qz634
+            # § vnykycs34.a@8dabb
             fires = await call_step(c._shared, NEXT, plan, args, {}, None, None, None)
             # § end vnykycs34.a
             skipped = fires["skipped"]
@@ -389,14 +389,14 @@ async def schedule(c: Context, upgrade: bool) -> AsyncIterator[datetime]:
             st["next"] = fires["next"]
             if not st["pending"]:
                 if st["next"] != before:
-                    # § ey8zhz0kq.d@kqkbw
+                    # § ey8zhz0kq.d@33rnn
                     c.publish(MESSAGE, _published(st))
                 wait = timedelta(milliseconds=parse(st["next"]) - now)
                 await c.wait_until(lambda: bool(configs), timeout=wait)
-        # § vnykycs34@t90bb
+        # § vnykycs34@dx63c
         at = st["pending"].pop(0)
         st["last"] = at
-        # § ey8zhz0kq.d@23g9g
+        # § ey8zhz0kq.d@47ygm
         st["recent"] = [*st["recent"], at][-RECENT:]
         c.publish(MESSAGE, _published(st))
         # § end ey8zhz0kq.d

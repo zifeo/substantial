@@ -75,7 +75,7 @@ test("workflow values over the cap fail, the core never sees them", async () => 
   assert.match(String(message), /^step big failed after 1 attempt: the step's value is /);
   assert.match(String(message), LIMIT);
   assert.equal(await (await sub.start(largest)).result({ timeout: LONG }), MAX_VALUE - 2);
-  // § h8wg39cct.e@1aqzg
+  // § h8wg39cct.e@c85yr
   const ended = await blockedBy(sub, result, await sub.start(result));
   assert.deepEqual([ended.type, ended.retryable], ["ValueTooLarge", false]);
   // § end h8wg39cct.e
@@ -121,7 +121,7 @@ test("a value JSON cannot hold is refused, never written as another", async () =
 });
 
 test("a duration past the longest is refused", () => {
-  // § b60bm4szk@b1wka
+  // § b60bm4szk@wya1t
   const longest = 2 ** 53 - 1;
   assert.equal(milliseconds(longest).ms, longest);
   assert.throws(() => milliseconds(longest + 1), InvalidArgument);

@@ -44,7 +44,7 @@ async fn cancel_a_running_child() {
         .start()
         .unwrap();
     let run = env.start(&canceller(), ()).await.unwrap();
-    // § t53k37khf.b@4t97m
+    // § t53k37khf.b@qqqbw
     let (chain, status, reason) = run.result().await.unwrap();
     assert_eq!(
         (status.as_str(), reason.as_str()),
@@ -85,7 +85,7 @@ async fn cancel_a_child_that_ended_raises_run_ended() {
         .start()
         .unwrap();
     let run = env.start(&late_canceller(), ()).await.unwrap();
-    // § t53k37khf.a@yxnez
+    // § t53k37khf.a@spra3
     let (chain, message) = run.result().await.unwrap();
     assert_eq!(message, format!("run {chain} has ended, completed"));
     // § end t53k37khf.a
@@ -125,7 +125,7 @@ async fn the_cancel_outcome_replays() {
     run.send("resume", ()).await.unwrap();
     let (chain, status) = run.result().await.unwrap();
     assert_eq!(status, "cancelled");
-    // § t53k37khf@09kec
+    // § t53k37khf@fx88s
     let history = run.history().await.unwrap();
     let sent: Vec<(&str, &str)> = (history.iter())
         .filter(|e| e.kind == "sent")

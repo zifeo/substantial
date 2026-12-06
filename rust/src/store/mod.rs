@@ -106,7 +106,7 @@ pub type StoreFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, StoreFailure
 /// The futures are boxed so that a store can be chosen at run time (`Arc<dyn Store>`), which
 /// `async fn` in a trait does not allow.
 pub trait Store: Send + Sync {
-    // § karttrcdb@j2mkm
+    // § karttrcdb@h8hhx
     fn capabilities(&self) -> Capabilities;
     /// Connects, failing with `ConfigError` on a store the adapter cannot use; the operations
     /// connect too when it was not called.
@@ -119,7 +119,7 @@ pub trait Store: Send + Sync {
         expiry: Option<u32>,
     ) -> StoreFuture<'a, Create>;
     /// Replaces the value whose ETag is `etag`, atomically with every other operation on `key`.
-    // § one kkad6aqxp@d2d2r
+    // § one kkad6aqxp@dxqh9
     fn cas<'a>(
         &'a self,
         key: &'a str,
@@ -144,7 +144,7 @@ pub trait Store: Send + Sync {
 
 /// Refuses an expiry outside 1 to `EXPIRY_MAX_DAYS` days, which no store could keep.
 pub(crate) fn check_days(expiry: Option<u32>) -> Result<(), String> {
-    // § r4rsq6spn.c@gvmsq
+    // § r4rsq6spn.c@zbsq1
     match expiry {
         Some(d) if d == 0 || d > EXPIRY_MAX_DAYS => Err(format!(
             "an expiry of {d} days is outside 1 to {EXPIRY_MAX_DAYS}"
@@ -168,9 +168,9 @@ pub(crate) fn digest_etag(bytes: &[u8]) -> String {
 }
 
 /// Opens the adapter a URL names (I-16); the scheme alone picks it, nothing is detected.
-// § x2qrbh9jk@bwv2j
+// § x2qrbh9jk@3qdhs
 pub fn open(url: &str, credentials: &Credentials, retry: StoreRetry) -> Result<Arc<dyn Store>> {
-    // § e9ern38bz@32btz
+    // § e9ern38bz@8nb1n
     retry.validate()?;
     if let Some(ns) = url.strip_prefix("memory://") {
         refuse_query(url, ns)?;
@@ -205,7 +205,7 @@ pub fn open(url: &str, credentials: &Credentials, retry: StoreRetry) -> Result<A
             "{scheme} stores are not available in this host yet; {SUPPORTED}"
         )));
     }
-    // § e9ern38bz.a@gc8sf
+    // § e9ern38bz.a@1j81p
     Err(Error::ConfigError(format!(
         "unknown scheme in {url:?}; {SUPPORTED}"
     )))
@@ -217,7 +217,7 @@ const SUPPORTED: &str = "the supported schemes are memory://, file:, s3://, s3+h
      rediss+cluster://";
 
 fn refuse_query(url: &str, rest: &str) -> Result<()> {
-    // § e9ern38bz.b@6e7cd
+    // § e9ern38bz.b@9y53p
     if rest.contains('?') {
         return Err(Error::ConfigError(format!(
             "{url:?} takes no query parameters"
@@ -231,7 +231,7 @@ fn refuse_query(url: &str, rest: &str) -> Result<()> {
 
 /// Performs one `StoreOp` of the core and answers with its `OpResult`.
 pub(crate) async fn perform(store: &dyn Store, op: b::StoreOp) -> b::OpResult {
-    // § zemxe46k3.a@7sebe
+    // § zemxe46k3.a@4b598
     let (result, attempts) = attempts::measured(perform_once(store, op)).await;
     b::OpResult {
         result: Some(result),
@@ -305,7 +305,7 @@ pub(crate) fn in_range<'a>(
     start_after: Option<&str>,
     max_keys: u32,
 ) -> Vec<String> {
-    // § dfd6vt90h.b@npwe0
+    // § dfd6vt90h.b@vntz7
     keys.filter(|k| k.starts_with(prefix) && start_after.is_none_or(|s| k.as_str() > s))
         .take(max_keys as usize)
         .cloned()

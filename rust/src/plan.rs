@@ -23,7 +23,7 @@ pub(crate) async fn run_reading(
     plan: b::plan_input::Plan,
     mut read: Option<(String, Object)>,
 ) -> Result<plan_step::Step> {
-    // § y025f8qen.f@eg19w
+    // § y025f8qen.f@fxkpy
     let machine = PlanMachine::new(core, &b::PlanInput { plan: Some(plan) })?;
     loop {
         let op = match machine.next()? {
@@ -79,7 +79,7 @@ pub(crate) fn unexpected(plan: &str, outcome: plan_step::Step) -> Error {
     Error::Protocol(format!("{plan} plan answered {outcome:?}"))
 }
 
-// § one cq034wpjp@4fzvz
+// § one cq034wpjp@7sr9j
 const CROCKFORD: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
 
 /// ULIDs: 48 bits of milliseconds then 80 random bits, in lowercase Crockford base32, as run
@@ -116,10 +116,10 @@ impl Ulids {
     }
 
     pub(crate) fn next(&self, ms: i64) -> String {
-        // § gpzydmca3.b@cday7
+        // § gpzydmca3.b@gxw2n
         let ms = u128::try_from(ms).expect("a time after 1970") & ((1 << 48) - 1);
         let mut last = self.last.lock().expect("never poisoned");
-        // § wtwx1e769.b@g2dee
+        // § wtwx1e769.b@8bvpm
         let value = if ms <= *last >> 80 {
             // Past the random bits the carry goes into the time, as in every host.
             last.checked_add(1).expect("ULIDs exhausted")
@@ -147,7 +147,7 @@ pub(crate) fn ulid(ms: i64) -> String {
 /// An id of this opener's own, so that two processes opening one namespace at once never share a
 /// probe key.
 pub(crate) fn probe() -> String {
-    // § mgfgmd25p.e@1hjke
+    // § mgfgmd25p.e@ya67z
     ulid(crate::time::now().ms)
 }
 

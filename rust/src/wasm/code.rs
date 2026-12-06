@@ -137,7 +137,7 @@ impl CodeState {
     /// The error a run ends with for a failure its code returned: the one given to the code
     /// with that failure, else the failure itself.
     fn ended_with(&mut self, f: WitFailure) -> Error {
-        // § q2x1ma914@bh5h3
+        // § q2x1ma914@822vg
         let found = (self.raised.iter()).rposition(|e| WitFailure::from(&visible(e)) == f);
         if let Some(i) = found {
             return self.raised.remove(i);
@@ -152,7 +152,7 @@ impl CodeState {
             retryable: f.retryable,
             details,
         };
-        // § q2x1ma914.a@s8zs3
+        // § q2x1ma914.a@14azt
         if matches!(
             failure.kind.as_str(),
             "Json" | "InvalidArgument" | "NonDeterminism"
@@ -166,13 +166,13 @@ impl CodeState {
 }
 
 impl Module {
-    // § c53nbqaa7@5kbt7
+    // § c53nbqaa7@j7mhz
     /// One replay of the module's workflow code within the run of `ctx`, given `input`: what the
     /// workflow of [`Module::workflow`] runs. A workflow of the embedder's own calls it to serve
     /// a Wasm workflow loaded after its worker started, such as the one its input names by digest: every
     /// replay of the run must find the same module under that name.
     pub async fn run(&self, ctx: Context, input: serde_json::Value) -> Result<serde_json::Value> {
-        // § c53nbqaa7.a@yx53v
+        // § c53nbqaa7.a@px5r8
         // The run's history names no module: the one given replays its code against it.
         let state = CodeState {
             ctx,
@@ -187,15 +187,15 @@ impl Module {
         store.limiter(|s| &mut s.memory);
         store.epoch_deadline_trap();
         new_time(&mut store.as_context_mut());
-        // § s3vk5gvsj@57e7s
+        // § s3vk5gvsj@frhr4
         let instance = self.0.code.instantiate_async(&mut store).await;
         // § end s3vk5gvsj
         let trap = |store: &mut Store<CodeState>, e: wasmtime::Error| {
-            // § jy9pjegjy.a@03qg7
+            // § jy9pjegjy.a@ggd0q
             Error::Code(trapped(store.data_mut().panic.take(), &e))
         };
         let instance = instance.map_err(|e| trap(&mut store, e))?;
-        // § one jf9zy7nf7.a@jfjd4
+        // § one jf9zy7nf7.a@md4jy
         let run = instance
             .get_typed_func::<(String,), (std::result::Result<String, End>,)>(
                 &mut store,
@@ -203,7 +203,7 @@ impl Module {
             )
             .map_err(|e| Error::ConfigError(format!("the module's run: {e:#}")))?;
         let input = serde_json::to_string(&input)?;
-        // § one gmrzmgpca@ympfc
+        // § one gmrzmgpca@djfmm
         match run.call_async(&mut store, (input,)).await {
             Ok((Ok(output),)) => Ok(module_value(&output)?),
             Ok((Err(End::Failed(f)),)) => Err(store.data_mut().ended_with(f)),
@@ -219,7 +219,7 @@ async fn start(
     future: impl Future<Output = Result<String>> + Send + 'static,
 ) -> wasmtime::Result<(Resource<ModuleCall>,)> {
     let mut future: BoxFuture<'static, Result<String>> = Box::pin(future);
-    // § gtezqzzdn.a@st8gt
+    // § gtezqzzdn.a@2jnks
     let first = std::future::poll_fn(|cx| Poll::Ready(future.as_mut().poll(cx))).await;
     // § end gtezqzzdn.a
     let pending = match first {
@@ -232,7 +232,7 @@ async fn start(
             ended: None,
         },
     };
-    // § byxbyrk1c.b@63sjq
+    // § byxbyrk1c.b@rdbj2
     // From the return to the code: the runner's own time in the call is not the code's.
     // silcrow:follow
     new_time(store);
@@ -242,7 +242,7 @@ async fn start(
 
 /// Gives the code its time anew, from now.
 fn new_time(store: &mut StoreContextMut<'_, CodeState>) {
-    // § byxbyrk1c.b@tsz0h
+    // § byxbyrk1c.b@pxyn2
     let ticks = store.data().code_ticks;
     store.set_epoch_deadline(ticks);
 }
@@ -282,12 +282,12 @@ pub(super) fn linker(engine: &Engine) -> wasmtime::Result<Linker<CodeState>> {
         "wait",
         |mut store, (calls,): (Vec<Resource<ModuleCall>>,)| {
             Box::new(async move {
-                // § gtezqzzdn.c@thevc
+                // § gtezqzzdn.c@zbhyc
                 if calls.is_empty() {
                     wasmtime::bail!("a wait on no call, which nothing would end");
                 }
                 // § end gtezqzzdn.c
-                // § gtezqzzdn@eynac
+                // § gtezqzzdn@0gyrq
                 let ended = std::future::poll_fn(|cx| {
                     let table = &mut store.data_mut().table;
                     let mut ended = Vec::new();
@@ -296,7 +296,7 @@ pub(super) fn linker(engine: &Engine) -> wasmtime::Result<Linker<CodeState>> {
                             Ok(pending) => pending,
                             Err(e) => return Poll::Ready(Err(wasmtime::Error::from(e))),
                         };
-                        // § gtezqzzdn.c@6jc3s
+                        // § gtezqzzdn.c@3ayzx
                         if pending.future.is_none() && pending.ended.is_none() {
                             return Poll::Ready(Err(wasmtime::format_err!(
                                 "a wait on a call already taken, which nothing would end"
@@ -309,7 +309,7 @@ pub(super) fn linker(engine: &Engine) -> wasmtime::Result<Linker<CodeState>> {
                             pending.future = None;
                             pending.ended = Some(outcome);
                         }
-                        // § one gtezqzzdn.b@eebay
+                        // § one gtezqzzdn.b@7qmdz
                         if pending.ended.is_some() {
                             ended.push(
                                 u32::try_from(i).expect("a wait names fewer than 2^32 calls"),
@@ -334,9 +334,9 @@ pub(super) fn linker(engine: &Engine) -> wasmtime::Result<Linker<CodeState>> {
             let (ctx, module) = (store.data().ctx.clone(), store.data().module.clone());
             Box::new(async move {
                 // The arguments cross to the step's instance: checked here, as every value is.
-                // § ea0fw6qrw@cnwy5
+                // § ea0fw6qrw@geamn
                 if let Err(e) = module_value(&args) {
-                    // § one ea0fw6qrw.b@gpa18
+                    // § one ea0fw6qrw.b@3zyn1
                     let refused =
                         Error::InvalidArgument(format!("the step's arguments are not JSON: {e}"));
                     return start(&mut store, async move { Err(refused) }).await;
@@ -406,7 +406,7 @@ pub(super) fn linker(engine: &Engine) -> wasmtime::Result<Linker<CodeState>> {
             let ctx = store.data().ctx.clone();
             Box::new(async move {
                 start(&mut store, async move {
-                    // § one ea0fw6qrw.b@1nmp2
+                    // § one ea0fw6qrw.b@tb928
                     let value = module_value(&value).map_err(|e| {
                         Error::InvalidArgument(format!("the message is not JSON: {e}"))
                     })?;
@@ -444,7 +444,7 @@ pub(super) fn linker(engine: &Engine) -> wasmtime::Result<Linker<CodeState>> {
     i.func_wrap("publish", |mut store, (key, value): (String, String)| {
         new_time(&mut store);
         let state = store.data_mut();
-        // § one ea0fw6qrw.b@ts428
+        // § one ea0fw6qrw.b@r7w1z
         let published = module_value(&value)
             .map_err(|e| Error::InvalidArgument(format!("the published value is not JSON: {e}")))
             .and_then(|value| state.ctx.publish(&key, value));
@@ -476,7 +476,7 @@ pub(super) fn linker(engine: &Engine) -> wasmtime::Result<Linker<CodeState>> {
             store.data_mut().panic = Some(message);
             Ok(())
         })?;
-    // § mry4d64zv.a@0a1zr
+    // § mry4d64zv.a@37b2y
     linker.instance(ATTEMPT)?.func_wrap(
         "step-key",
         |_, (): ()| -> wasmtime::Result<(String,)> {

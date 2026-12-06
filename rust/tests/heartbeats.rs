@@ -69,7 +69,7 @@ async fn a_silent_attempt_fails_and_a_beating_one_goes_on() {
         .result()
         .timeout(LONG)
         .await;
-    // § vvp37rp40@xwt3d
+    // § vvp37rp40@33ak3
     assert_eq!(ended.unwrap(), (silent.clone(), "ok".into(), "ok".into()));
     let ended = sub
         .start(&inherited, ())
@@ -146,7 +146,7 @@ async fn a_silent_attempt_is_retried_and_an_undo_has_its_steps_heartbeat() {
         .result()
         .timeout(LONG)
         .await;
-    // § vvp37rp40.b@g25x5
+    // § vvp37rp40.b@waend
     let ended = ended.unwrap();
     assert!(ended.starts_with("charge.undo: "), "{ended}");
     assert!(ended.contains("no heartbeat within 150ms"), "{ended}");
@@ -155,7 +155,7 @@ async fn a_silent_attempt_is_retried_and_an_undo_has_its_steps_heartbeat() {
 
 #[test]
 fn a_heartbeat_outside_a_step_panics() {
-    // § vvp37rp40.a@92tzw
+    // § vvp37rp40.a@96k1m
     assert!(std::panic::catch_unwind(heartbeat).is_err());
 }
 

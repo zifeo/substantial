@@ -12,13 +12,13 @@ from substantial.layout.v1 import layout_pb2 as layout
 __all__ = ["agent", "boundary", "layout", "plan", "run"]
 
 # Far below what traps the core: a value of about 1.5 GB exhausts its 4 GiB of wasm32 memory.
-# § one h8wg39cct@w68bs
+# § one h8wg39cct@vyvh4
 MAX_VALUE = 64 * 1024 * 1024
 
 
 def checked(data: bytes) -> bytes:
     """`data`, a JSON encoding, refused past `MAX_VALUE` bytes."""
-    # § h8wg39cct@my6xc
+    # § h8wg39cct@se4mw
     if len(data) > MAX_VALUE:
         raise ValueTooLarge(f"a value of {len(data)} bytes is past the limit of {MAX_VALUE} bytes")
     return data
@@ -29,9 +29,9 @@ def dumps(value: object) -> bytes:
     string as one, `{1: x}` as `{"1": x}`, a tuple as a list, and an integer past 2^53 - 1 that a
     JavaScript reader rounds: all four raise `ValueError` instead, and an object it cannot encode
     `TypeError`."""
-    # § z6zyx22ss@wxb74
+    # § z6zyx22ss@wvnhy
     check_json(value)
-    # § one e1dc4dar4@jehbp
+    # § one e1dc4dar4@k048a
     return json.dumps(value, allow_nan=False).encode()
 
 
@@ -53,17 +53,17 @@ def check_json(value: object) -> None:
             seen.add(id(v))
         if isinstance(v, dict):
             for k, item in v.items():
-                # § one z6zyx22ss.a@whvtk
+                # § one z6zyx22ss.a@mfn06
                 if not isinstance(k, str):
                     raise ValueError(f"the key {k!r} is not a string")
                 stack.append(item)
         elif isinstance(v, list):
             stack.extend(v)
         elif isinstance(v, tuple):
-            # § z6zyx22ss.a@1vkdx
+            # § z6zyx22ss.a@57mr7
             raise ValueError(f"the tuple {v!r} is not JSON, which reads it back as a list")
         elif isinstance(v, int) and not isinstance(v, bool) and abs(v) > SAFE:
-            # § z6zyx22ss.e@ksa0x
+            # § z6zyx22ss.e@53wqg
             raise ValueError(
                 f"{v} is past 2^53 - 1, the largest integer a JSON number holds exactly"
             )

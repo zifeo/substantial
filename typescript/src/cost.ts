@@ -5,7 +5,7 @@ import { ConfigError, InvalidArgument, onlyOptions, ProtocolError } from "./erro
 import { layout, run } from "./proto.ts";
 
 /** The largest amount or limit, as the core counts them. */
-// § one cvnf47vy8.a@t86v9
+// § one cvnf47vy8.a@fqer5
 export const MAX: bigint = 2n ** 63n - 1n;
 
 const KINDS = ["create", "cas", "get", "list", "delete"] as const;
@@ -131,7 +131,7 @@ export class Prices implements PriceFields {
 
 /** What `attempts` requests of the store operation `op` cost at `prices`. */
 export function priceOf(prices: Prices, op: Kind, attempts: number): Amount {
-  // § vg9yp9xsf@eg5b2
+  // § vg9yp9xsf@b179d
   const per1000 = prices[op];
   return new Amount(prices.currency, ((per1000 + 999n) / 1000n) * BigInt(attempts));
 }
@@ -218,7 +218,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
 function amountsOf(value: unknown, what: string): Record<string, bigint> {
   if (!isObject(value)) throw new ProtocolError(`${what} ${JSON.stringify(value)}`);
   const out: Record<string, bigint> = {};
-  // § one hzh3dr6yh@9h7e4
+  // § one hzh3dr6yh@kv53s
   for (const [currency, nano] of Object.entries(value)) {
     if (typeof nano !== "string" || !/^[0-9]+$/.test(nano)) {
       throw new ProtocolError(`${what} ${JSON.stringify(value)}`);
@@ -297,7 +297,7 @@ export function effectiveBudget(
   budget: Budget | undefined,
   declared: Budget | undefined,
 ): layout.Budget | undefined {
-  // § evdz71nzb.a@tgmny
+  // § evdz71nzb.a@v69za
   if (budget !== undefined) return budgetProto(budget);
   if (declared !== undefined) return budgetProto(declared);
   return undefined;

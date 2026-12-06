@@ -204,7 +204,7 @@ async def test_openers_at_once_each_probe_keys_of_their_own() -> None:
     store = Recording(MemoryStore("probe-own"))
     await Substantial._create(store)
     await asyncio.gather(*(Substantial._open(store) for _ in range(4)))
-    # § mgfgmd25p.e@ytqmm
+    # § mgfgmd25p.e@tnp2k
     probes = [(k, e) for k, e in store.writes if k.startswith("probe/")]
     ids = {k.split("/")[1] for k, _ in probes}
     assert len(ids) == 5, f"one id per opener: {probes}"
@@ -212,7 +212,7 @@ async def test_openers_at_once_each_probe_keys_of_their_own() -> None:
     left = await store.list("probe/", start_after=None, max_keys=10, wait=None)
     assert left.keys == []
     # § end mgfgmd25p.e
-    # § mgfgmd25p.g@jpb4h
+    # § mgfgmd25p.g@ccv1h
     assert all(expiry == 1 for _, expiry in probes), probes
     # § end mgfgmd25p.g
 
@@ -227,7 +227,7 @@ async def test_a_worker_checks_the_rule_of_the_probe_keys_at_start() -> None:
     async with script(sub, [quick], retention=30):
         run = await sub.start(quick)
         assert await run.result(timeout=LONG) == 1
-    # § cfdckf61n.c@sfrzg
+    # § cfdckf61n.c@6ktgt
     [days] = store.checked
     assert 30 in days and 1 in days, days
     # § end cfdckf61n.c
@@ -385,6 +385,6 @@ async def test_a_message_from_a_sender_whose_clock_is_ahead_is_consumed_at_once(
             run = await sub.start(waiting_for_go)
             sender = await sub.start(sending_go, {"to": run.chain})
             await sender.result(timeout=LONG)
-            # § d9vmk6y6y.e@7fqd9
+            # § d9vmk6y6y.e@qd7av
             assert await run.result(timeout=LONG) == 7
             # § end d9vmk6y6y.e

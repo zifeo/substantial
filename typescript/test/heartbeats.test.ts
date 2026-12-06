@@ -58,7 +58,7 @@ test("a silent attempt fails and a beating one goes on", async () => {
   );
   await using _ = script(sub, [own, inherited]);
   const silent = "StepTimeout: no heartbeat within 150 ms";
-  // § vvp37rp40@9eaxk
+  // § vvp37rp40@shs66
   assert.deepEqual(await (await sub.start(own)).result({ timeout: LONG }), [silent, "ok", "ok"]);
   assert.deepEqual(await (await sub.start(inherited)).result({ timeout: LONG }), [silent, "ok"]);
 });
@@ -100,13 +100,13 @@ test("a silent attempt is retried and an undo has its step's heartbeat", async (
   assert.equal(await (await sub.start(retried)).result({ timeout: LONG }), 1, "the second beat");
   assert.equal(attempts, 2);
   const ended = (await (await sub.start(undone)).result({ timeout: LONG })) as string;
-  // § vvp37rp40.b@26mgx
+  // § vvp37rp40.b@wqybh
   assert.ok(ended.startsWith("charge.undo: "), ended);
   assert.ok(ended.includes("no heartbeat within 150 ms"), ended);
 });
 
 test("a heartbeat outside a step throws", () => {
-  // § vvp37rp40.a@mr24r
+  // § vvp37rp40.a@j2zv5
   let thrown: unknown;
   try {
     heartbeat();

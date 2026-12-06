@@ -25,7 +25,7 @@ export interface Retry {
 export function retryPolicy(retry: Retry): run.RetryPolicy {
   onlyOptions(retry, ["maxAttempts", "initial", "max", "multiplier", "deadline"], "retry");
   const { maxAttempts, initial, max, multiplier, deadline } = retry;
-  // § s0a5x1qed.a@n00s8
+  // § s0a5x1qed.a@ggmfn
   if (deadline !== undefined && !(deadline instanceof Duration && deadline.ms > 0)) {
     throw new InvalidArgument(`a retry's deadline is a positive Duration, not ${deadline}`);
   }
@@ -160,7 +160,7 @@ export class Workflows {
       const what = `the retention of workflow ${JSON.stringify(w.name)}`;
       if (w.retention !== undefined) checkRetention(w.retention, what);
       if (!retentions.has(w.name)) retentions.set(w.name, w.retention);
-      // § one pnctq6tx8.a@2abhy
+      // § one pnctq6tx8.a@agq3x
       if (retentions.get(w.name) !== w.retention) {
         throw new ConfigError(
           `the versions of workflow ${JSON.stringify(w.name)} give different retentions`,
@@ -169,7 +169,7 @@ export class Workflows {
     }
   }
 
-  // § pjrbw31h4@ca2zw
+  // § pjrbw31h4@jkg9g
   static #key(name: string, version: number | undefined): string {
     return `${name}/${version ?? ""}`;
   }

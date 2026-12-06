@@ -19,16 +19,16 @@ async def run_undos(shared: Shared, undos: run.Called.Undos) -> None:
         if found is None:
             raise shared.protocol(f"undo of call {u.call} without an undo")
         make, step_options, heartbeat_ms = found
-        # § a5c1mfs8d.a@e6h5h
+        # § a5c1mfs8d.a@ax00x
         options = run.StepOptions()
         options.CopyFrom(step_options)
         options.occurrence = u.occurrence
         # § end a5c1mfs8d.a
         call = run.Call(step=run.Call.Step(name=u.name, options=options))
         value = decode_json(u.value if u.HasField("value") else None)
-        # § one vvp37rp40.b@3fe2h
+        # § one vvp37rp40.b@bxaf5
         spec = StepSpec(make(value), None, heartbeat_ms)
-        # § one j5gf2r47g@1k6bt
+        # § one j5gf2r47g@vddfg
         try:
             await shared.future(call, decode_json, spec)
         except StepFailed as e:
@@ -36,10 +36,10 @@ async def run_undos(shared: Shared, undos: run.Called.Undos) -> None:
 
 
 async def rollback(shared: Shared, reason: str) -> None:
-    # § zjw5cess8@zn6te
+    # § zjw5cess8@s95d7
     undos = shared.expect(run.Call(rollback=boundary.Empty()), "undos")
     await run_undos(shared, undos)
-    # § one dxgjekysz.c@1bm8q
+    # § one dxgjekysz.c@h1yzt
     raise RolledBack(reason)
 
 
@@ -64,12 +64,12 @@ class Saga:
         tb: TracebackType | None,
     ) -> bool:
         SAGA.reset(self._token)  # type: ignore[arg-type]
-        # § one ctp0q370t.c@zej0s
+        # § one ctp0q370t.c@ycz9r
         if isinstance(exc, asyncio.CancelledError):
             # The replay is closing its code: nothing more is recorded.
             return False
         # Continuing as new is no failure: nothing is undone.
-        # § one ctp0q370t.a@yrz4g, ctp0q370t.b@4a29q
+        # § one ctp0q370t.a@n7fyt, ctp0q370t.b@ndyqb
         failed = exc is not None and not isinstance(exc, ContinuedAsNew)
         # An inner saga ending without error hands its steps to the enclosing one.
         parent = SAGA.get()
@@ -77,7 +77,7 @@ class Saga:
         if parent is not None:
             fields["parent"] = parent
         end = run.Call(saga_end=run.Call.SagaEnd(**fields))
-        # § ctp0q370t@hy1ws
+        # § ctp0q370t@fn5sb
         if failed:
             await run_undos(self._shared, self._shared.expect(end, "undos"))
         else:

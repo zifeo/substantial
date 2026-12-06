@@ -25,12 +25,12 @@ export interface ChildOptions {
 /** The canonical JSON bytes (RFC 8785) of an input, as the core compares a start's input byte
  * for byte: an object, `{}` when none is given. */
 export function inputObject(input: unknown): Uint8Array {
-  // § e1dc4dar4.a@ses8w
+  // § e1dc4dar4.a@266en
   const object = input === undefined ? {} : input;
   if (typeof object !== "object" || object === null || Array.isArray(object)) {
     throw new InvalidArgument(`an input is a JSON object, not ${JSON.stringify(object)}`);
   }
-  // § one aaev3rs1q@5w60e
+  // § one aaev3rs1q@ckwc8
   return encodeCanonical(object, "the input");
 }
 
@@ -144,7 +144,7 @@ export function start<I, O>(
   input: I | undefined,
   options: ChildOptions,
 ): Promise<Child<O>> {
-  // § bxb0ygj7m@4n4k5
+  // § bxb0ygj7m@7qm5s
   if (!(workflow instanceof Workflow)) {
     throw new InvalidArgument(`start takes a workflow, not ${workflow}`);
   }
@@ -153,14 +153,14 @@ export function start<I, O>(
   if (typeof abandon !== "boolean")
     throw new InvalidArgument(`abandon is a boolean, not ${abandon}`);
   const w = workflow as AnyWorkflow;
-  // § one evdz71nzb@hdwrx
+  // § one evdz71nzb@qzcbw
   const budget = effectiveBudget(options.budget, w.budget);
   const call = makeCall({
     case: "start",
     value: {
       workflow: w.name,
       ...(w.version === undefined ? {} : { version: w.version }),
-      // § one aaev3rs1q.b@7cxa2
+      // § one aaev3rs1q.b@r8ax1
       input: jsonValue(inputObject(input)),
       ...(options.id === undefined ? {} : { id: checkKey("run id", options.id) }),
       ...(budget === undefined ? {} : { budget }),

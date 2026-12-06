@@ -79,7 +79,7 @@ fn urls_need_every_part() {
 
 #[test]
 fn a_namespace_is_taken_as_written() {
-    // § e9ern38bz.e@r0qdj
+    // § e9ern38bz.e@ky54v
     for url in [
         "s3://h/b/my ns?region=r",
         "s3://h/b/caf%C3%A9?region=r",
@@ -125,7 +125,7 @@ async fn create_and_open_run_the_probe() {
         .await
         .unwrap();
     let s = internal::open(&url, keys, retry()).unwrap();
-    // § mgfgmd25p.e@b0pe8
+    // § mgfgmd25p.e@3y4xx
     let probes = s.list("probe/", None, 10, None).await.unwrap().keys;
     assert!(
         probes.is_empty(),
@@ -362,7 +362,7 @@ async fn a_listing_without_is_truncated_is_complete() {
 /// rule to add, and one of 30 serves.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_worker_refuses_a_retention_no_lifecycle_rule_expires() {
-    // § cfdckf61n.c@fp9k7
+    // § cfdckf61n.c@5fqer
     let quick = substantial::Workflow::without_input("quick", |_c| async { Ok(1) });
     let sub = Substantial::create(s3_url("s3").as_str())
         .credentials(s3_credentials())

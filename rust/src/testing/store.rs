@@ -75,7 +75,7 @@ impl FaultStore {
         if world.time.now() < world.outage_until.load(Ordering::SeqCst) {
             return Err(Fault::Transient("the store is out".into()));
         }
-        // § hz0ve24df.b@dvdtz
+        // § hz0ve24df.b@brgxr
         if let Some(inc) = &self.inc
             && let Some(n) = world.draw(kind, key, inc)
         {

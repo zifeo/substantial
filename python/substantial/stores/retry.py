@@ -22,7 +22,7 @@ class StoreRetry:
 
 
 # The policy of every adapter (I-26).
-# § one zemxe46k3@29hqq
+# § one zemxe46k3@bqzwg
 STORE_RETRY = StoreRetry(attempts=5, initial=timedelta(milliseconds=100), max=timedelta(seconds=5))
 
 
@@ -55,7 +55,7 @@ class _Backoff:
 
     async def next(self, error: str, *, sleep: bool) -> None:
         """Waits before the next attempt, or fails once every attempt is spent."""
-        # § zemxe46k3@kvzv7
+        # § zemxe46k3@rjzyv
         if self.attempt >= self.policy.attempts:
             unit = "attempt" if self.attempt == 1 else "attempts"
             raise StoreFailure(f"{error} (after {self.attempt} {unit})")
@@ -68,7 +68,7 @@ class _Backoff:
 async def with_retry[T](
     policy: StoreRetry, op: Callable[[], Awaitable[T]], sleep: Sleep = asyncio.sleep
 ) -> T:
-    # § zemxe46k3@t5ar9
+    # § zemxe46k3@5e2a7
     backoff = _Backoff(policy, sleep)
     while True:
         sent()
@@ -89,7 +89,7 @@ async def create(
 ) -> Create:
     """A create that never assumes it won or lost: an ambiguous outcome is followed by a `get`,
     the same bytes meaning created, other bytes "exists", and a missing key creating again."""
-    # § pnvmmdmz4@6j8c5
+    # § pnvmmdmz4@ead85
     backoff = _Backoff(policy, sleep)
     ambiguous = False
     # An earlier attempt left unanswered may have landed after the get, so a later "exists" is
@@ -121,7 +121,7 @@ async def create(
             await backoff.next(str(e), sleep=False)
             continue
         if outcome == "exists" and was_ambiguous:
-            # § pnvmmdmz4.a@0vw9y
+            # § pnvmmdmz4.a@8rffw
             ambiguous = True
             await backoff.next("exists after an ambiguous create", sleep=False)
             continue
@@ -139,7 +139,7 @@ async def cas(
     """A compare-and-set that never assumes it won or lost: an ambiguous outcome is followed by a
     `get`, the same bytes meaning written, the ETag named still current sending it again, and
     anything else "mismatch"."""
-    # § dqf0ythhp@tp1hh
+    # § dqf0ythhp@93xfy
     backoff = _Backoff(policy, sleep)
     ambiguous = False
     was_ambiguous = False
@@ -171,7 +171,7 @@ async def cas(
             await backoff.next(str(e), sleep=False)
             continue
         if outcome == "mismatch" and was_ambiguous:
-            # § dqf0ythhp.a@1j6q3
+            # § dqf0ythhp.a@dhgtp
             ambiguous = True
             await backoff.next("mismatch after an ambiguous compare-and-set", sleep=False)
             continue

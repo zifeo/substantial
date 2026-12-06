@@ -76,7 +76,7 @@ async def test_new_code_replays_recorded_runs_and_writes_nothing_to_them() -> No
     replayed_ran: list[str] = []
     same = [order(False, replayed_ran), actor, quick]
     replayed = await replay(source, same, runs=["a", "b", "c"])
-    # § awhhtbr5n@hgwxw
+    # § awhhtbr5n@2dp2j
     assert replayed == [
         Replayed("a", "matched", None),
         Replayed("b", "matched", None),
@@ -90,10 +90,10 @@ async def test_new_code_replays_recorded_runs_and_writes_nothing_to_them() -> No
     assert (diverged.run, diverged.outcome) == ("a", "diverged")
     assert isinstance(diverged.error, NonDeterminism)
     assert "charge" in str(diverged.error)
-    # § awhhtbr5n.b@6r1yh
+    # § awhhtbr5n.b@qphw9
     assert replayed_ran == [], "no step ran"
     # § end awhhtbr5n.b
-    # § awhhtbr5n.d@dhvya
+    # § awhhtbr5n.d@bw17p
     assert await keys(store) == before, "the source is as it was"
 
 
@@ -105,7 +105,7 @@ async def test_a_replay_names_runs_its_workflows_serve() -> None:
     source = url()
     async with await Substantial.create(source) as sub:
         await sub.start(quick, {}, id="c")
-    # § awhhtbr5n.c@1sm9b
+    # § awhhtbr5n.c@6yy6j
     with pytest.raises(InvalidArgument):
         await replay(source, [quick], runs=[])
     with pytest.raises(RunNotFound):

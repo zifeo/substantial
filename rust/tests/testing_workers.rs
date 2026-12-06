@@ -29,7 +29,7 @@ async fn a_crash_after_the_charge_before_it_is_recorded() {
     assert_eq!(shop.charges(), ["a-42"]);
     env.advance(seconds(2)).await.unwrap();
     assert_eq!(run.result().await.unwrap()["payment"], "pay-a-42");
-    // § ftq7bbgff@8mb46
+    // § ftq7bbgff@3hqmp
     assert_eq!(shop.charges(), ["a-42", "a-42"]);
     second.shutdown().await.unwrap();
     first.shutdown().await.unwrap();
@@ -45,7 +45,7 @@ async fn claims_are_renewed_and_taken_over_after_the_last_renewal() {
     );
     let hold = env.hold("charge");
     let run = env.start(checkout(&shop), order("a-42")).await.unwrap();
-    // § bwqm3kjas.a@3xpnb
+    // § bwqm3kjas.a@a5pyj
     // Renewed every 15 s, the claim outlives claim_ttl while its worker holds the step.
     env.advance(seconds(61)).await.unwrap();
     assert_eq!(shop.charges(), ["a-42"]);
@@ -167,7 +167,7 @@ async fn a_pause_of(d: Duration) -> (Env, Shop) {
 
 #[tokio::test]
 async fn a_paused_pod_does_not_apply_an_op_twice() {
-    // § ftq7bbgff.a@n4a00
+    // § ftq7bbgff.a@ax0qv
     let (env, shop) = a_pause_of(seconds(65)).await;
     assert_eq!(shop.applied(), ["op-1", "op-1"]);
     // § end ftq7bbgff.a
@@ -189,7 +189,7 @@ async fn a_shutdown_leaves_held_steps_and_its_runs_to_another_worker() {
     let run = env.start(checkout(&shop), order("a-42")).await.unwrap();
     env.settle().await.unwrap();
     let other = service(&env, checkout(&shop));
-    // § ywes67t3h@7qcjq
+    // § ywes67t3h@g325c
     leaving.shutdown().await.unwrap();
     assert!(hold.held() == 0 && !leaving.is_alive());
     // Its claims are deleted: the other worker takes the run at its next scan, at 30 s.

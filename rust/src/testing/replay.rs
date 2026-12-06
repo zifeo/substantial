@@ -80,7 +80,7 @@ impl IntoFuture for Replay {
 
 impl Replay {
     async fn replayed(self) -> Result<Vec<Replayed>> {
-        // § awhhtbr5n@f1q6s
+        // § awhhtbr5n@24fqg
         if self.runs.is_empty() {
             return Err(Error::InvalidArgument(
                 "a replay names at least one run".into(),
@@ -98,7 +98,7 @@ impl Replay {
         same_layout(&*source, target).await?;
         let mut replayed = Vec::new();
         for run in self.runs {
-            // § awhhtbr5n.c@18yqn
+            // § awhhtbr5n.c@13c3k
             let head = head_of(&*source, &run)
                 .await?
                 .ok_or_else(|| Error::RunNotFound { chain: run.clone() })?;
@@ -125,11 +125,11 @@ impl Replay {
                 });
                 continue;
             }
-            // § awhhtbr5n.d@wzse4
+            // § awhhtbr5n.d@bd7yz
             // Without its lease, which would hold it for its worker, and its block, which would
             // hold it until its backoff.
             let held = layout::Head {
-                // § one bwqm3kjas@rve1x
+                // § one bwqm3kjas@j73gw
                 lease: None,
                 blocked: None,
                 ..head
@@ -179,7 +179,7 @@ impl Replay {
 
 /// Refuses a source of another layout than the environment's.
 async fn same_layout(source: &dyn Store, target: &dyn Store) -> Result<()> {
-    // § awhhtbr5n.c@a6m0r
+    // § awhhtbr5n.c@za0d1
     let marker = "substantial.json";
     let (theirs, ours) = (get(source, marker).await?, get(target, marker).await?);
     match theirs {

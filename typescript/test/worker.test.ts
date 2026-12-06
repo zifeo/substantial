@@ -160,7 +160,7 @@ test("openers at once each probe keys of their own", async () => {
   const store = new Recording(new MemoryStore("probe-own"));
   await createOn(store);
   await Promise.all(Array.from({ length: 4 }, () => openOn(store)));
-  // § mgfgmd25p.e@17byt
+  // § mgfgmd25p.e@14cgx
   const probes = store.writes.filter(([key]) => key.startsWith("probe/"));
   const ids = new Set(probes.map(([key]) => key.split("/")[1]));
   assert.equal(ids.size, 5, `one id per opener: ${JSON.stringify(probes)}`);
@@ -170,7 +170,7 @@ test("openers at once each probe keys of their own", async () => {
   );
   assert.deepEqual((await store.list("probe/", { maxKeys: 10 })).keys, []);
   // § end mgfgmd25p.e
-  // § mgfgmd25p.g@rw8aw
+  // § mgfgmd25p.g@4ce2e
   const unexpiring = probes.filter(([, expiry]) => expiry !== 1);
   assert.deepEqual(unexpiring, []);
   // § end mgfgmd25p.g
@@ -183,7 +183,7 @@ test("a worker checks the rule of the probe keys at start", async () => {
   const run = await sub.start(example);
   assert.equal(await run.result({ timeout: LONG }), 1);
   await worker.shutdown();
-  // § cfdckf61n.c@7jfdx
+  // § cfdckf61n.c@ppe55
   assert.equal(store.checked.length, 1, JSON.stringify(store.checked));
   const [days] = store.checked;
   assert.ok(days?.includes(30) && days.includes(1), JSON.stringify(days));
@@ -438,7 +438,7 @@ test("result cuts its wait at the timeout", async () => {
   const run = await sub.start(example);
   store.slow = true;
   const began = performance.now();
-  // § hnjtggsx7@8kpts
+  // § hnjtggsx7@j9ytj
   await assert.rejects(run.result({ timeout: milliseconds(50) }), WaitTimeout);
   const deadline = began + 50;
   assert.ok(performance.now() - began < 200, `${performance.now() - began} ms`);
@@ -473,7 +473,7 @@ test("result stops the retries of its read at the timeout", async () => {
   const run = await sub.start(example);
   store.transient = true;
   const began = performance.now();
-  // § hnjtggsx7@3wa6c
+  // § hnjtggsx7@fq26j
   await assert.rejects(run.result({ timeout: milliseconds(50) }), WaitTimeout);
   const deadline = began + 50;
   assert.ok(
@@ -539,7 +539,7 @@ test("a worker whose clock is behind a run's last segment leaves it alone", asyn
   await ahead.shutdown();
   const right = script(sub, [waiting]);
   await run.send("go", 1);
-  // § kr6b4hm8k@amtpe
+  // § kr6b4hm8k@n1vs2
   await eventually("the skew told", () => told.length > 0);
   const [skew] = told;
   assert.equal(skew?.run, run.chain);
@@ -568,7 +568,7 @@ test("a message from a sender whose clock is ahead is consumed at once", async (
   const run = await sub.start(waiting);
   const sender = await sub.start(sending, { to: run.chain });
   await sender.result({ timeout: LONG });
-  // § d9vmk6y6y.e@16qky
+  // § d9vmk6y6y.e@3qasj
   assert.equal(await run.result({ timeout: LONG }), 7);
   // § end d9vmk6y6y.e
   await ahead.shutdown();

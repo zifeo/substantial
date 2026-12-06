@@ -295,7 +295,7 @@ async def test_parallel_steps_replay_the_same() -> None:
         return x + y
 
     h = Harness(parallel)
-    # § rbwstdetg.d@t79s4
+    # § rbwstdetg.d@mzc6c
     assert (await h.replay(1_000)).next_wake() == 2_000
     assert (await h.replay(2_000)).completed() == 3
     assert len(a_runs) + len(b_runs) == 2
@@ -313,7 +313,7 @@ async def test_other_calls_than_the_history_block_the_run() -> None:
     h.history.append(layout.Event(step=recorded))
     h.next_n = 1
     replayed = await h.replay(1_000)
-    # § rbwstdetg@z34m3
+    # § rbwstdetg@mqg8p
     blocked = replayed.blocked()
     assert blocked is not None and blocked.type == "NonDeterminism", replayed.end
     assert replayed.commits == [], "nothing recorded"
@@ -329,7 +329,7 @@ async def test_a_lost_commit_drops_the_replay() -> None:
 
     h = Harness(loser)
     replayed = await h.replay(1_000, won=False)
-    # § rnx5b50bn.c@t2mr6
+    # § rnx5b50bn.c@sy4bb
     assert replayed.end.WhichOneof("end") == "dropped"
     assert h.history == []
 

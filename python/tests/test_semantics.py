@@ -178,7 +178,7 @@ async def test_handlers_bound_together_see_past_messages_in_arrival_order(store:
         await run.send(name, n)
     await run.send("go")
     async with script(sub, [ordered]):
-        # § n4zyj94mr@7jj2t
+        # § n4zyj94mr@1ymk9
         assert await run.result(timeout=LONG) == {
             "seen": ["add:1", "remove:1", "add:2", "remove:2"],
             "adds": [1, 2],
@@ -329,7 +329,7 @@ async def test_a_published_key_is_checked_at_the_call() -> None:
     async with script(sub, [publisher]):
         messages = await (await sub.start(publisher)).result(timeout=LONG)
     rule = "must match [a-z0-9._-]{1,100}, . and .. excepted, and not start with substantial."
-    # § px8dv58y7.a@831fa
+    # § px8dv58y7.a@4gnyf
     assert messages == [
         f"published key {key!r} {rule}" for key in ("Bad Key", "substantial.x", "..")
     ]
@@ -348,7 +348,7 @@ async def test_a_published_value_is_read_while_its_run_waits(store: Store) -> No
         async def published() -> bool:
             return await run.read("p") == 1
 
-        # § fx1tv8nqp.a@5yf9c
+        # § fx1tv8nqp.a@v5s0p
         await eventually("the published value", published)
         assert await run.status() == RunStatus.SUSPENDED
         # § end fx1tv8nqp.a
@@ -421,7 +421,7 @@ async def test_an_incompatible_change_blocks_the_run_until_the_code_is_rolled_ba
     backoff = {"blocked_initial": timedelta(milliseconds=50), "blocked_max": timedelta(seconds=0.2)}
     async with script(sub, [changed(False)], **backoff):
         await run.send("go", "now")
-        # § rbwstdetg@t2nk8
+        # § rbwstdetg@pc0es
         error = await blocked_with(sub, run)
     assert error.type == "NonDeterminism", error
     async with script(sub, [changed(True)]):

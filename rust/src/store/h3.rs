@@ -66,10 +66,10 @@ impl Answer {
         &self,
         out: &ListObjectsV2Output,
     ) -> Result<Vec<(String, Object)>, Fault> {
-        // § yqchtxhbj@sd4bc
+        // § yqchtxhbj@0q1nt
         let answered = self.0.lock().expect("never poisoned");
         // A server without the extension answers the listing alone.
-        // § one yqchtxhbj.a@mg01y
+        // § one yqchtxhbj.a@vtf5g
         let Some(count) = &answered.inline_count else {
             return Ok(Vec::new());
         };
@@ -95,7 +95,7 @@ impl Answer {
             ));
         }
         if inlined.len().to_string() != *count {
-            // § yqchtxhbj.a@3hjxd
+            // § yqchtxhbj.a@hacaa
             return Err(Fault::Permanent(format!(
                 "a listing answered {INLINE_COUNT} {count} with {} bodies",
                 inlined.len()
@@ -221,7 +221,7 @@ pub(super) fn wait(
                 headers.insert(WAIT_ETAG, etag.clone());
             }
             if inline {
-                // § yqchtxhbj@aj88m
+                // § yqchtxhbj@7zjam
                 headers.insert(INLINE_BYTES, MAX_INLINE_BYTES.to_string());
             }
         })

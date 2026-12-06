@@ -64,7 +64,7 @@ test("new code replays recorded runs and writes nothing to them", async () => {
   const replayedRan = { n: 0 };
   const same = [order(false, replayedRan), actor(), quick()];
   const replayed = await s.testing.replay(url, same, { runs: ["a", "b", "c"] });
-  // § awhhtbr5n@7nc6a
+  // § awhhtbr5n@r6ame
   const outcomes = replayed.map((r) => [r.run, r.outcome]);
   assert.deepEqual(outcomes, [
     ["a", "matched"],
@@ -81,11 +81,11 @@ test("new code replays recorded runs and writes nothing to them", async () => {
   assert.equal(diverged?.outcome, "diverged");
   assert.ok(diverged?.error instanceof NonDeterminism, String(diverged?.error));
   assert.match(diverged.error.message, /charge/);
-  // § awhhtbr5n.b@st9pq
+  // § awhhtbr5n.b@g4pwm
   const attempts = replayedRan.n;
   assert.equal(attempts, 0, "no step ran");
   // § end awhhtbr5n.b
-  // § awhhtbr5n.d@v25gv
+  // § awhhtbr5n.d@g4b2x
   assert.deepEqual(await keys(source), before, "the source is as it was");
   await sub.close();
 });
@@ -94,7 +94,7 @@ test("a replay names runs its workflows serve", async () => {
   const url = `memory://replay-${token()}`;
   const sub = await Substantial.create(url);
   await sub.start(quick(), undefined, { id: "c" });
-  // § awhhtbr5n.c@x554v
+  // § awhhtbr5n.c@sc8ex
   const refused = async (runs: string[], code: s.Workflow[], url_ = url) => {
     try {
       await s.testing.replay(url_, code, { runs });

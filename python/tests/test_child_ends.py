@@ -58,10 +58,10 @@ async def test_a_completing_parent_cancels_its_running_child(env: s.testing.Env)
         run = await env.start(leaving, {"fail": False}, id="p")
         assert await run.result() == "kid"
         await env.settle()
-        # § fca4h4ker@1j6nv
+        # § fca4h4ker@r18hv
         assert await env.run(waiter, "kid").status() == "cancelled"
         # § end fca4h4ker
-        # § fca4h4ker.b@y3hhv
+        # § fca4h4ker.b@vkr3m
         assert await cancelled_with(env) == "the parent run p completed"
         # § end fca4h4ker.b
 
@@ -72,7 +72,7 @@ async def test_a_failing_parent_cancels_its_running_child(env: s.testing.Env) ->
         with pytest.raises(s.RunFailed):
             await run.result()
         await env.settle()
-        # § one fca4h4ker.b@92ejy
+        # § one fca4h4ker.b@yeekr
         assert await cancelled_with(env) == "the parent run p failed"
 
 
@@ -82,7 +82,7 @@ async def test_an_abandoned_child_goes_on_and_ends_on_its_own(env: s.testing.Env
         assert await run.result() == "kid"
         await env.settle()
         child = env.run(waiter, "kid")
-        # § fca4h4ker@t75et
+        # § fca4h4ker@aj9gw
         assert await child.status() == "suspended", "its parent's end did not cancel it"
         # § end fca4h4ker
         await child.send("go", "now")
@@ -146,7 +146,7 @@ async def test_a_worker_whose_clock_is_behind_a_runs_last_segment_leaves_it_alon
             await eventually("the wait", lambda: _is(run, "suspended"))
         async with script(sub, [waiter]):
             await run.send("go", "now")
-            # § kr6b4hm8k@ymegt
+            # § kr6b4hm8k@ahks3
             await eventually("the skew told", lambda: _told(told), within=LONG.total_seconds())
             [skew] = told[:1]
             assert skew.run == run.chain

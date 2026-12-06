@@ -25,7 +25,7 @@ async def test_a_start_with_a_message_sends_it_once_the_run_is_created_or_found(
         s.testing.Env.open(now=T0) as env,
         env.worker([collecting], preset="script"),
     ):
-        # § fqv5ts8vg@jwy7e
+        # § fqv5ts8vg@hnpxe
         first = s.Message("add", "a", id="m-a")
         run = await env.start(collecting, {"n": 2}, id="cart", message=first)
         await env.start(collecting, {"n": 2}, id="cart", message=first)
@@ -38,7 +38,7 @@ async def test_a_start_with_a_message_sends_it_once_the_run_is_created_or_found(
 
 async def test_a_start_refuses_a_message_outside_the_rules() -> None:
     async with s.testing.Env.open(now=T0) as env:
-        # § fqv5ts8vg.a@x3hg8
+        # § fqv5ts8vg.a@hnx80
         for message in (s.Message("substantial.x"), s.Message("add", id="Upper"), "add"):
             with pytest.raises(s.InvalidArgument):
                 await env.start(collecting, {"n": 1}, message=message)  # type: ignore[arg-type]

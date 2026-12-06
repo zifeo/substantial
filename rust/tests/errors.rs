@@ -212,7 +212,7 @@ async fn values_over_64_mib_are_refused() {
         .start(&large, serde_json::json!({ "what": "result" }))
         .await
         .unwrap();
-    // § h8wg39cct.e@2ake6
+    // § h8wg39cct.e@gmrx4
     let error = blocked(&sub, &large, returned.chain()).await;
     assert_eq!(
         (error.kind.as_str(), error.retryable),
@@ -570,7 +570,7 @@ async fn a_fraction_of_a_millisecond_raises_in_the_code_and_the_client() {
     assert_eq!(m, format!("{FRACTION}1.6ms"));
     let worker = script(&sub, &w).start().unwrap();
     let refused = run.result().timeout(LONG).await.unwrap();
-    // § b60bm4szk.a@6r4qe
+    // § b60bm4szk.a@rabtx
     assert_eq!(
         refused,
         [
@@ -604,7 +604,7 @@ async fn a_published_key_outside_the_rules_states_the_rule() {
     let worker = script(&sub, &w).start().unwrap();
     let run = sub.start(&w, ()).await.unwrap();
     let refused = run.result().timeout(LONG).await.unwrap();
-    // § one px8dv58y7.a@dg7zz
+    // § one px8dv58y7.a@x7jt4
     assert_eq!(
         refused,
         ["Bad Key", "substantial.x", ".."].map(|key| format!(

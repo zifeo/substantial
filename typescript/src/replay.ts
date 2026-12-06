@@ -66,7 +66,7 @@ export interface ReplayHost {
 
 /** Tells the observer; one that raises stops the worker with its error. */
 function tell(host: ReplayHost, emit: Emit, event: Observed): void {
-  // § yp7fv5sa7.b@dqzkv
+  // § yp7fv5sa7.b@cwzjx
   try {
     host.metering.tell(event);
   } catch (error) {
@@ -158,7 +158,7 @@ function quiescent(): Promise<void> {
 type Settled = { ok: true; value: unknown } | { ok: false; error: unknown };
 
 function inputOf(start: layout.Start): unknown {
-  // § e1dc4dar4.a@5jyfm
+  // § e1dc4dar4.a@wcd9s
   const input = start.input?.kind.case === undefined ? {} : decodeValue(start.input);
   if (typeof input !== "object" || input === null || Array.isArray(input)) {
     throw new InvalidArgument(`an input is a JSON object, not ${jsonText(input)}`);
@@ -170,7 +170,7 @@ function inputOf(start: layout.Start): unknown {
 function spawn(shared: Shared, workflow: AnyWorkflow): { settled?: Settled } {
   const code: { settled?: Settled } = {};
   const context = new RunContext(shared);
-  // § one g4kv2kj51@g7451
+  // § one g4kv2kj51@j8dfq
   const promise = current.run(shared, async () => workflow.fn(context, inputOf(shared.start)));
   promise.then(
     (value) => {
@@ -191,7 +191,7 @@ function ending(end: MessageInitShape<typeof run.EndSchema>["end"]): Outcome {
 }
 
 function endOf(workflow: AnyWorkflow, settled: Settled): Outcome {
-  // § dxgjekysz@trygq
+  // § dxgjekysz@ajrtv
   if (!settled.ok) {
     const e = settled.error;
     if (e instanceof Cancelled) return ending({ case: "cancelled", value: { reason: e.reason } });
@@ -212,7 +212,7 @@ function endOf(workflow: AnyWorkflow, settled: Settled): Outcome {
   try {
     text = jsonText(settled.value);
   } catch (e) {
-    // § dxgjekysz.a@w2kx6
+    // § dxgjekysz.a@zc3t6
     const message = `the value of ${workflow.name}: ${messageOf(e)}`;
     return { blocked: { type: "Json", message, retryable: false } };
   }
@@ -220,7 +220,7 @@ function endOf(workflow: AnyWorkflow, settled: Settled): Outcome {
   try {
     json = capped(new TextEncoder().encode(text), `the value of ${workflow.name}`);
   } catch (e) {
-    // § h8wg39cct.e@mtz7r
+    // § h8wg39cct.e@xbmab
     return { blocked: { ...failureOf(e), retryable: false } };
   }
   return ending({ case: "completed", value: { value: jsonValue(json) } });
@@ -228,7 +228,7 @@ function endOf(workflow: AnyWorkflow, settled: Settled): Outcome {
 
 /** The failure an error of the code ends its run with. */
 function endFailure(e: unknown) {
-  // § r3sd261h4.b@92my9
+  // § r3sd261h4.b@a01jh
   const failure = endedWith(failureOf(e));
   if (!(e instanceof StepFailed)) return failure;
   const core = stepFailures.get(e);
@@ -360,7 +360,7 @@ function spawnAttempt(
 ): Future<Ended> {
   const timeout = e.timeoutMs === undefined ? undefined : Number(e.timeoutMs);
   return clock.spawn(async (): Promise<Ended> => {
-    // § yp7fv5sa7.a@xha6n
+    // § yp7fv5sa7.a@wtw6q
     const started = clock.elapsed();
     // Unless it reaches its outcome: abandoned by a shutdown, a lost claim or a stop.
     let ended: Attempt["outcome"] = "abandoned";
@@ -389,7 +389,7 @@ async function drive(
 ): Promise<agent.ReplayEnd> {
   if (data.start === undefined) throw new ProtocolError(`replay of ${data.run} without start`);
   const machine = new RunMachine(core, data);
-  // § one aym52h8ch@ek705
+  // § one aym52h8ch@ddr7q
   const stepTimeout = workflow.stepTimeout ?? host.stepTimeout;
   const shared = new Shared(
     machine,
@@ -404,7 +404,7 @@ async function drive(
   const abandoned = new AbortController();
   /** Stops the code and its attempts as for a dropped replay, and reports the run blocked. */
   const block = async (raised: Failure): Promise<agent.ReplayEnd> => {
-    // § dxgjekysz.e@9sqx6
+    // § dxgjekysz.e@r9v5t
     const hinted = raised.type === "NonDeterminism" && !raised.message.endsWith(NEW_VERSION);
     const failure = hinted ? { ...raised, message: `${raised.message}; ${NEW_VERSION}` } : raised;
     abandoned.abort(abandonedReplay());
@@ -414,7 +414,7 @@ async function drive(
       clock.checked(data.run, `${failure.type}: ${failure.message}`);
       await clock.wait([], undefined);
     }
-    // § yp7fv5sa7.c@049s0
+    // § yp7fv5sa7.c@d5mbr
     console.warn(`run ${data.run} blocked: ${failure.type}: ${failure.message}`);
     tell(host, emit, new Blocked(workflow.name, data.run, failure));
     // § end yp7fv5sa7.c
@@ -425,7 +425,7 @@ async function drive(
   try {
     let code: Code = spawn(shared, workflow);
     for (;;) {
-      // § k3zma9hjs@tjs0p
+      // § k3zma9hjs@rqk85
       let blocked: Failure | undefined;
       [code, blocked] = failCode(shared, code);
       if (code !== undefined) {
@@ -441,7 +441,7 @@ async function drive(
       // commits: the code is abandoned and its attempts in flight stopped, never reported.
       if (shared.diverged !== undefined || shared.tooLarge) {
         code = undefined;
-        // § v4n6ja42e.a@f0zh1
+        // § v4n6ja42e.a@7y08z
         abandoned.abort(abandonedReplay());
         attempts.clear();
         // § end v4n6ja42e.a
@@ -465,7 +465,7 @@ async function drive(
       } catch (e) {
         failed = e;
       }
-      // § awhhtbr5n.b@65mew
+      // § awhhtbr5n.b@mf36b
       if (clock.checksOnly()) {
         const next = answer?.next;
         const diverged =
@@ -511,7 +511,7 @@ async function drive(
           for (const near of next.value.nearLimits) {
             const { limit, used, max } = near;
             console.warn(`run ${data.run} near its ${limit} limit: ${used} of ${max}`);
-            // § yp7fv5sa7.c@s0rgb
+            // § yp7fv5sa7.c@a2qq3
             tell(
               host,
               emit,
@@ -545,14 +545,14 @@ async function drive(
           break;
         }
         case "idle":
-          // § one d9818h4m4@ss5zj
+          // § one d9818h4m4@vqyzf
           return create(agent.ReplayEndSchema, { end: { case: "idle", value: next.value } });
         default:
           throw new ProtocolError("empty next");
       }
     }
   } finally {
-    // § one v4n6ja42e.a@prx8e
+    // § one v4n6ja42e.a@7c1e1
     abandoned.abort(abandonedReplay());
     shared.closed = true;
     machine.close();

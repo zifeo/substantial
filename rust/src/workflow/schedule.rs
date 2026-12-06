@@ -27,7 +27,7 @@ pub(crate) const MESSAGE: &str = "schedule";
 /// The inline step `Context::schedule` records its fires in.
 pub(crate) const RESERVED_STEP: &str = "schedule.next";
 /// How many fired instants the published `schedule` value keeps.
-// § ey8zhz0kq.d@vmfe3
+// § ey8zhz0kq.d@y3n2a
 const RECENT: usize = 10;
 // § end ey8zhz0kq.d
 
@@ -199,7 +199,7 @@ fn has(set: u64, v: u32) -> bool {
 
 impl Compiled {
     fn day(&self, w: &NaiveDateTime) -> bool {
-        // § d08sxcdv8.a@ag5ek
+        // § d08sxcdv8.a@rsf4a
         let dom = has(self.days, w.day());
         let dow = has(self.weekdays, w.weekday().num_days_from_sunday());
         if self.either { dom || dow } else { dom && dow }
@@ -220,7 +220,7 @@ fn compile(expr: &str, tz: &str) -> Result<Compiled> {
     }
     // 7 is Sunday too.
     let weekdays = (sets[4] & 0x7f) | (sets[4] >> 7 & 1);
-    // § d08sxcdv8.a@t4hz7
+    // § d08sxcdv8.a@5yv4q
     let either = !fields[2].starts_with('*') && !fields[4].starts_with('*');
     // § end d08sxcdv8.a
     let c = Compiled {
@@ -280,7 +280,7 @@ fn wall_ms(w: NaiveDateTime) -> i64 {
 /// The instant of the local time `w` (ms, read as UTC): the earlier of two in a repeated hour,
 /// the end of the gap for a time a clock change skips.
 fn resolve(zone: Tz, w: i64) -> i64 {
-    // § d08sxcdv8@p0gmq
+    // § d08sxcdv8@yb0nk
     let (before, after) = (offset(zone, w - DAY), offset(zone, w + DAY));
     let offsets = if before == after {
         vec![before]
@@ -311,7 +311,7 @@ pub fn next_fire(cron: &Cron, after: i64) -> Result<i64> {
 }
 
 fn next(c: &Compiled, expr: &str, after: i64) -> Result<i64> {
-    // § d08sxcdv8@p9m98
+    // § d08sxcdv8@cj5x5
     // No local time before the earliest reading of `after` can resolve after it.
     let least = [-DAY, 0, DAY]
         .into_iter()
@@ -359,7 +359,7 @@ pub struct Plan {
 /// The fires due by `now` after `after`, at most the `backfill` most recent, those before them
 /// skipped, and the next fire after `now`.
 pub fn plan(expr: &str, tz: &str, after: &str, now: &str, backfill: u64) -> Result<Plan> {
-    // § vnykycs34.d@jvz5n
+    // § vnykycs34.d@rqnfn
     let c = compile(expr, tz)?;
     let (mut t, end) = (parse(after)?, parse(now)?);
     let mut due: std::collections::VecDeque<i64> = Default::default();
@@ -464,7 +464,7 @@ fn initial() -> State {
 }
 
 fn published(st: &State) -> Value {
-    // § ey8zhz0kq.d@pph2d
+    // § ey8zhz0kq.d@9e3d7
     json!({
         "revision": st.revision,
         "cron": st.cron,
@@ -478,7 +478,7 @@ fn published(st: &State) -> Value {
 }
 
 fn received(value: &Value) -> Result<(u64, Option<Cron>, u64)> {
-    // § ey8zhz0kq.g@q00wy
+    // § ey8zhz0kq.g@ghhzv
     let refused = || {
         Error::InvalidArgument(format!(
             "a schedule message is a config of sub.schedule, not {value}"
@@ -559,7 +559,7 @@ impl Context {
                     move || !lock(&c).is_empty()
                 };
                 let Some(cron) = st.cron.clone() else {
-                    // § vnykycs34.c@x712e
+                    // § vnykycs34.c@9xq6r
                     self.wait_until(any(&configs)).await?;
                     continue;
                 };
@@ -570,7 +570,7 @@ impl Context {
                         "a schedule state with a cron and without its tz, after or backfill".into(),
                     ));
                 };
-                // § vnykycs34.a@m2f3v
+                // § vnykycs34.a@kcw32
                 let now = self.now().await?.timestamp_millis();
                 let fires: Plan = self
                     .step(RESERVED_STEP, move || {
@@ -596,7 +596,7 @@ impl Context {
                 let changed = st.next.as_ref() != Some(&fires.next);
                 st.next = Some(fires.next);
                 if st.pending.is_empty() {
-                    // § ey8zhz0kq.d@drwgr
+                    // § ey8zhz0kq.d@25kzg
                     if changed {
                         self.publish(MESSAGE, published(&st))?;
                     }
@@ -607,10 +607,10 @@ impl Context {
                     self.wait_until(any(&configs)).timeout(wait).await?;
                 }
             }
-            // § vnykycs34@reg5p
+            // § vnykycs34@ke9me
             let at = st.pending.remove(0);
             st.last = Some(at.clone());
-            // § ey8zhz0kq.d@a9pya
+            // § ey8zhz0kq.d@1b6j2
             st.recent.push(at.clone());
             let over = st.recent.len().saturating_sub(RECENT);
             st.recent.drain(..over);
@@ -632,14 +632,14 @@ impl Context {
         let values = std::mem::take(&mut *lock(configs));
         let all = values.iter().map(received).collect::<Result<Vec<_>>>()?;
         let mut highest: Option<&(u64, Option<Cron>, u64)> = None;
-        // § ey8zhz0kq.e@1w66k
+        // § ey8zhz0kq.e@t7q9q
         for r in &all {
             if highest.is_none_or(|h| r.0 > h.0) {
                 highest = Some(r);
             }
         }
         // § end ey8zhz0kq.e
-        // § ey8zhz0kq.h@rpnbh
+        // § ey8zhz0kq.h@nk3ck
         let mut known = std::collections::HashMap::new();
         if st.revision > 0 {
             known.insert(
@@ -667,7 +667,7 @@ impl Context {
         let Some((revision, cron, backfill)) = highest.cloned() else {
             return Ok(());
         };
-        // § ey8zhz0kq@n8sn0
+        // § ey8zhz0kq@y47qz
         if revision <= st.revision {
             return Ok(());
         }
@@ -677,7 +677,7 @@ impl Context {
         st.revision = revision;
         st.backfill = Some(backfill);
         if (&expr, &tz) != (&st.cron, &st.tz) {
-            // § vnykycs34.c@mzjqk
+            // § vnykycs34.c@rwr54
             // Another cron starts from now: it fires nothing it would have fired before.
             (st.cron, st.tz, st.next) = (expr, tz, None);
             st.pending.clear();

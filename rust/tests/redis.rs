@@ -91,7 +91,7 @@ fn urls_need_every_part() {
     let largest = RedisLocation::parse("redis://h:1/ns?db=4294967295&replicas=4294967295");
     let largest = largest.unwrap();
     assert_eq!((largest.db, largest.replicas), (u32::MAX, Some(u32::MAX)));
-    // § e9ern38bz.b@8hcqc
+    // § e9ern38bz.b@rrwgx
     for (url, why) in [
         (
             "redis://h:1/ns?db=4294967296&replicas=0",
@@ -428,7 +428,7 @@ async fn more_than_a_hundred_waiting_listings_leave_room_for_other_operations() 
     }
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(held.iter().all(|h| !h.is_finished()), "every listing waits");
-    // § x2qrbh9jk.a@e6adx
+    // § x2qrbh9jk.a@5sx4h
     let started = Instant::now();
     store
         .create("other/k", Bytes::from_static(b"k"), None)
@@ -639,7 +639,7 @@ async fn an_expiry_is_the_servers_own() {
         at.arg(&expiries).arg("runs/e");
         at.query_async(admin).await.unwrap()
     };
-    // § hxvcx7f2a@ry54q
+    // § hxvcx7f2a@8y47t
     store
         .create("runs/e", Bytes::from_static(b"one"), Some(1))
         .await
@@ -649,7 +649,7 @@ async fn an_expiry_is_the_servers_own() {
     assert!(left > day - 60_000 && left <= day, "{left}");
     assert!(indexed(&mut admin).await.is_some());
     let read = store.get("runs/e").await.unwrap().unwrap();
-    // § one rz3se15bd@4g2ak
+    // § one rz3se15bd@7jwbd
     let digest = {
         use sha1::Digest;
         hex::encode(sha1::Sha1::digest(b"one"))

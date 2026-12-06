@@ -134,7 +134,7 @@ async def test_the_core_refuses_a_value_past_the_cap_and_records_nothing(
     async with script(sub, [large]):
         run = await sub.start(large)
         message = await run.result(timeout=LONG)
-    # § w5rs0gck0@cymvh
+    # § w5rs0gck0@j16mt
     assert str(len(LARGE) + 2) in message and str(MAX_VALUE) in message, message
     published = [e.data for e in await run.history() if e.kind == "published"]
     assert [p["value"] for p in published] == ["fits"], published
@@ -170,7 +170,7 @@ async def test_a_run_whose_result_is_past_the_cap_blocks() -> None:
     async with script(sub, [huge]):
         run = await sub.start(huge)
         error = await blocked_with(sub, run)
-    # § h8wg39cct.e@ewrcs
+    # § h8wg39cct.e@twqj4
     assert (error.type, error.retryable) == ("ValueTooLarge", False)
     # § end h8wg39cct.e
 
@@ -213,14 +213,14 @@ async def test_a_value_json_cannot_hold_is_refused_never_written_as_another() ->
             await run.send("note", bad)
     async with script(sub, [holding]):
         for i in range(len(NOT_JSON)):
-            # § dxgjekysz.a@8kp6d
+            # § dxgjekysz.a@skby7
             error = await blocked_with(sub, await sub.start(holding, {"i": i}))
             assert error.type == "Json", error
             # § end dxgjekysz.a
 
 
 def test_a_duration_past_the_longest_is_refused() -> None:
-    # § b60bm4szk@mf9rt
+    # § b60bm4szk@q4zkb
     assert millis(timedelta(milliseconds=2**53 - 1)) == 2**53 - 1
     with pytest.raises(InvalidArgument, match="longer than the longest"):
         millis(timedelta(milliseconds=2**53))
@@ -234,7 +234,7 @@ async def _fraction_target(c: Context) -> None:
 
 
 def test_a_duration_is_a_whole_number_of_milliseconds() -> None:
-    # § b60bm4szk.a@2ayn1
+    # § b60bm4szk.a@dgbnb
     assert millis(seconds(1.1)) == 1100
     policy = Retry(3, seconds(1.1), seconds(1.1), 1, deadline=seconds(1.1)).policy()
     assert (policy.initial_ms, policy.max_ms, policy.deadline_ms) == (1100, 1100, 1100)
@@ -276,5 +276,5 @@ async def test_a_fraction_of_a_millisecond_raises_in_the_code_and_the_client() -
         with pytest.raises(InvalidArgument, match=FRACTION):
             await run.result(**wait)
     async with script(sub, [fractions]):
-        # § b60bm4szk.a@3jf47
+        # § b60bm4szk.a@54j42
         assert await run.result(timeout=LONG) == [f"{FRACTION}0:00:00.001600"] * 3

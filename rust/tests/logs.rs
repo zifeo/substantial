@@ -95,7 +95,7 @@ async fn logs_are_muted_while_a_replay_walks_the_history() {
         .filter(|(target, ..)| target == "substantial::workflow::log")
         .map(|(.., message)| message)
         .collect();
-    // § rbwstdetg.c@9ckd5
+    // § rbwstdetg.c@wvssa
     assert_eq!(logged, ["before", "woke", "after 3"]);
 }
 
@@ -171,7 +171,7 @@ async fn a_blocked_run_logs_a_warning_at_each_block() {
     worker.shutdown().await.unwrap();
     let logged = about("blocks");
     assert!(!logged.is_empty());
-    // § yp7fv5sa7.c@94p36
+    // § yp7fv5sa7.c@trte1
     for line in logged {
         assert_eq!(
             line,
@@ -202,7 +202,7 @@ async fn a_run_near_a_limit_of_its_history_logs_a_warning_once() {
     let near: Vec<_> = (about("near").into_iter())
         .filter(|(_, m)| m.contains(" near its "))
         .collect();
-    // § yp7fv5sa7.c@dgzma
+    // § yp7fv5sa7.c@cz532
     assert_eq!(
         near,
         [(

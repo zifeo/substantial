@@ -43,7 +43,7 @@ impl StoreRetry {
 
 /// Refuses a retention, how many whole days an ended run is kept (I-16), under 1 or over 36,500.
 pub(crate) fn check_retention(days: u32, what: &str) -> Result<()> {
-    // § pnctq6tx8@90p8d
+    // § pnctq6tx8@wgyyp
     if !(1..=RETENTION_MAX_DAYS).contains(&days) {
         return Err(Error::ConfigError(format!(
             "{what} must be whole days from 1 to {RETENTION_MAX_DAYS}, not {days}"
@@ -95,7 +95,7 @@ pub(crate) struct Limits {
 }
 
 /// The settings a worker takes; the others keep their preset value, set only by the tests.
-// § yxy5pzfkp@cz4at
+// § yxy5pzfkp@p48j2
 pub(crate) const PUBLIC: [&str; 7] = [
     "concurrency",
     "max_idle",
@@ -108,11 +108,11 @@ pub(crate) const PUBLIC: [&str; 7] = [
 // § end yxy5pzfkp
 
 /// The longest retention, 100 years of days, the longest expiry a store write carries.
-// § one pnctq6tx8@09kzr
+// § one pnctq6tx8@hvf0k
 pub(crate) const RETENTION_MAX_DAYS: u32 = crate::store::EXPIRY_MAX_DAYS;
 
 /// The retries of every store (I-26).
-// § zemxe46k3@387br
+// § zemxe46k3@7a55y
 pub const STORE_RETRY: StoreRetry = StoreRetry {
     attempts: 5,
     initial: Duration::from_millis(100),
@@ -129,11 +129,11 @@ impl Settings {
         let service = preset == Preset::Service;
         Self {
             concurrency: if service { 16 } else { 1 },
-            // § one ry26kkc7v.a@49v1b
+            // § one ry26kkc7v.a@tc0ax
             commit_every: Duration::ZERO,
             shutdown_grace: seconds(if service { 25 } else { 5 }),
             claim_ttl: seconds(30),
-            // § one ry26kkc7v.b@dycs3
+            // § one ry26kkc7v.b@f8v0t
             claim_skew: seconds(5),
             max_idle: match (service, waiting_store) {
                 (false, _) => seconds(1),
@@ -141,32 +141,32 @@ impl Settings {
                 (true, true) => minutes(5),
             },
             wait: seconds(20),
-            // § one ry26kkc7v.e@ej9at
+            // § one ry26kkc7v.e@s0eqt
             due_page: 1000,
             due_pages: 10,
             continue_as_new_after: ContinueAsNewAfter {
                 segments: 1000,
                 bytes: 8 * MIB,
             },
-            // § one ry26kkc7v.c@m5b5q
+            // § one ry26kkc7v.c@4c182
             dedup_window: days(7),
             step_timeout: minutes(5),
             retention: 30,
-            // § ksmvx2mfk@2zzc5
+            // § ksmvx2mfk@m3gr0
             blocked_initial: seconds(if service { 10 } else { 1 }),
             blocked_max: minutes(if service { 10 } else { 1 }),
             blocked_multiplier: 2.0,
             // § end ksmvx2mfk
             limits: Limits {
-                // § one ry26kkc7v.f@ntwc9
+                // § one ry26kkc7v.f@2v6xe
                 history_bytes: 128 * MIB,
-                // § one ry26kkc7v.g@hk2cq
+                // § one ry26kkc7v.g@jrwxs
                 history_events: 100_000,
-                // § one ry26kkc7v.h@phffa
+                // § one ry26kkc7v.h@y1hwx
                 replay_inbox: 10_000,
-                // § one ry26kkc7v.i@ew8t2
+                // § one ry26kkc7v.i@bh3jg
                 seen: 100_000,
-                // § one ry26kkc7v.j@k2py7
+                // § one ry26kkc7v.j@2km80
                 warn_percent: 80,
             },
         }
@@ -289,7 +289,7 @@ impl Settings {
 }
 
 pub(crate) fn unknown(names: &[&str]) -> Error {
-    // § yxy5pzfkp.a@jxz6e
+    // § yxy5pzfkp.a@s9kdx
     Error::ConfigError(format!("unknown settings {names:?}"))
 }
 

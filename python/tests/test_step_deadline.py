@@ -33,7 +33,7 @@ async def test_no_attempt_starts_past_the_deadline() -> None:
     ):
         run = await env.start(calling)
         await env.advance(s.seconds(10))
-        # § s0a5x1qed@0f5a8
+        # § s0a5x1qed@aqywp
         assert "after 3 attempts" in await run.result()
         retries = [e.data for e in await run.history() if e.kind == "step_retry"]
         assert len(retries) == 2 and all("deadline" in r for r in retries), retries
@@ -42,7 +42,7 @@ async def test_no_attempt_starts_past_the_deadline() -> None:
 
 def test_a_deadline_is_a_positive_duration() -> None:
     for deadline in (timedelta(0), -s.seconds(1), 5):
-        # § s0a5x1qed.a@amzeg
+        # § s0a5x1qed.a@0xj6p
         with pytest.raises(s.InvalidArgument):
             s.Retry(3, s.seconds(1), s.seconds(1), 1, deadline=deadline)  # type: ignore[arg-type]
         # § end s0a5x1qed.a
