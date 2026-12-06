@@ -8,7 +8,7 @@ import hashlib
 import secrets
 import sys
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -386,21 +386,30 @@ async def test_a_run_ends_on_redis_through_a_script_worker() -> None:
     await sub.close()
 
 
-async def test_a_primary_without_a_replica_online_answers_nothing() -> None:
+async def test_a_primary_without_a_replica_online_answers_nothing_and_is_asked_for_again() -> None:
     url = require_redis("redis-sentinel")
     store = open_store(url, None)
     assert isinstance(store, RedisStore)
-    await store.open()
-    assert store._current is not None
-    # As just promoted, its replicas still syncing.
-    store._current.replicas = 0
-    for answer in (store.create("k", b"v", expiry=None), store.get("k"), store.delete("k")):
-        with pytest.raises(StoreFailure, match="no replica online"):
-            await answer
-    await store.close()
-    counted = open_store(url, None)
-    assert await value(counted, "k") is None, "nothing written"
-    await counted.close()
+
+    async def on_promoted[T](answer: Awaitable[T]) -> T:
+        await store.open()
+        promoted = store._current
+        assert promoted is not None
+        # As just promoted, its replicas still syncing.
+        promoted.replicas = 0
+        answered = await answer
+        assert store._current is not promoted, "the primary is asked for again"
+        return answered
+
+    try:
+        # The attempt on it wrote nothing: the next one created the key.
+        assert isinstance(await on_promoted(store.create("k", b"v", expiry=None)), Created)
+        read = await on_promoted(store.get("k"))
+        assert read is not None and read.data == b"v"
+        await on_promoted(store.delete("k"))
+        assert await value(store, "k") is None
+    finally:
+        await store.close()
 
 
 async def test_an_expiry_is_the_servers_own(admin: Redis) -> None:

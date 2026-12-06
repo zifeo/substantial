@@ -594,29 +594,30 @@ async fn a_run_ends_on_redis_through_a_script_worker() {
 }
 
 #[tokio::test]
-async fn a_primary_without_a_replica_online_answers_nothing() {
+async fn a_primary_without_a_replica_online_answers_nothing_and_is_asked_for_again() {
     let _shared = (SERVER.read().await, failover_lock(false));
     let url = redis_url("redis-sentinel");
     let location = RedisLocation::parse(&url).unwrap();
     let store = RedisStore::open(location, &Credentials::None, retry()).unwrap();
-    Store::open(&store).await.unwrap();
-    assert!(store.primary_address().is_some());
-    // As just promoted, its replicas still syncing.
-    store.assume_no_replica_online();
-    let refusals = [
-        store
-            .create("k", Bytes::from_static(b"v"), None)
-            .await
-            .err(),
-        store.get("k").await.err(),
-        store.delete("k").await.err(),
-    ];
-    for refused in refusals {
-        let message = refused.expect("refused").message;
-        assert!(message.contains("no replica online"), "{message}");
-    }
-    let counted = internal::open(&url, &Credentials::None, retry()).unwrap();
-    assert_eq!(counted.get("k").await, Ok(None), "nothing written");
+    // As just promoted, its replicas still syncing: counted again within `RECOUNT_EVERY` only if
+    // the primary is asked for again.
+    let promoted = async || {
+        Store::open(&store).await.unwrap();
+        store.assume_no_replica_online();
+    };
+    promoted().await;
+    // The attempt on it wrote nothing: the next one created the key.
+    let created = store.create("k", Bytes::from_static(b"v"), None).await;
+    assert!(
+        matches!(created, Ok(internal::Create::Created { .. })),
+        "{created:?}"
+    );
+    promoted().await;
+    let read = store.get("k").await.unwrap().expect("created");
+    assert_eq!(read.bytes, Bytes::from_static(b"v"));
+    promoted().await;
+    store.delete("k").await.unwrap();
+    assert_eq!(store.get("k").await, Ok(None));
 }
 
 #[tokio::test]

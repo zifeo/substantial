@@ -760,6 +760,9 @@ export class RedisStore implements Store {
       const p = primary;
       return await within(ATTEMPT_MS, what, () => op(p));
     } catch (e) {
+      // A primary found with no replica online or short of a WAITAOF may be failing over: kept,
+      // the attempts left would fail on its count until the next recount.
+      if (e instanceof Fault && primary !== undefined) this.#lost(primary);
       if (isBug(e)) throw e;
       const text = `${what}: ${describe(e)}`;
       if (isRefusal(e)) throw new Refused(text);
