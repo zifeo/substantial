@@ -139,6 +139,10 @@ class RedisStore:
             async with asyncio.timeout(ATTEMPT_TIMEOUT):
                 return await op(primary)
         except Fault:
+            # A primary found with no replica online or short of a WAITAOF may be failing over:
+            # kept, the attempts left would fail on its count until the next recount.
+            if primary is not None:
+                self._lost(primary)
             raise
         except (RedisError, OSError, TimeoutError) as e:
             text = f"{what}: {type(e).__name__}: {e}"

@@ -24,3 +24,6 @@ jobs:
       - run: uv sync --locked
       - run: npm ci
       - run: uv run dev/cross/run.py
+      - name: Show the logs of the stores
+        if: failure()
+        run: docker compose -f dev/compose.yaml logs --timestamps

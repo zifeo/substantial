@@ -101,7 +101,14 @@ impl Shared {
         failure: Failure,
     ) -> Classified {
         let e = match failure {
-            Failure::Fault(f) => return Classified::Fault(f),
+            Failure::Fault(f) => {
+                // A primary found with no replica online or short of a WAITAOF may be failing
+                // over: kept, the attempts left would fail on its count until the next recount.
+                if let Some(primary) = primary {
+                    self.lost(primary);
+                }
+                return Classified::Fault(f);
+            }
             Failure::Config(m) => return Classified::Config(m),
             Failure::Provider(m) => {
                 return Classified::Fault(Fault::Permanent(format!("{what}: {m}")));

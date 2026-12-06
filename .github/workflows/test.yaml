@@ -69,6 +69,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: docker compose -f dev/compose.yaml up -d --wait
       - run: cargo test --workspace --all-features
+      - name: Show the logs of the stores
+        if: failure()
+        run: docker compose -f dev/compose.yaml logs --timestamps
 
   python:
     runs-on: ubuntu-latest
@@ -91,6 +94,9 @@ jobs:
           uv venv "$RUNNER_TEMP/wheel"
           uv pip install --python "$RUNNER_TEMP/wheel/bin/python" dist/*.whl
           "$RUNNER_TEMP/wheel/bin/python" -I python/examples/first_workflow.py "$RUNNER_TEMP/store"
+      - name: Show the logs of the stores
+        if: failure()
+        run: docker compose -f dev/compose.yaml logs --timestamps
 
   # Every direct dependency at the floor pyproject.toml declares, so a floor cannot silently
   # become wrong.
@@ -106,6 +112,9 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: docker compose -f dev/compose.yaml up -d --wait
       - run: uv run --resolution lowest-direct pytest
+      - name: Show the logs of the stores
+        if: failure()
+        run: docker compose -f dev/compose.yaml logs --timestamps
 
   typescript:
     runs-on: ubuntu-latest
@@ -131,6 +140,9 @@ jobs:
           npm install "$RUNNER_TEMP"/substantial-*.tgz
           node first_workflow.ts "$RUNNER_TEMP/store"
       - run: npx jsr publish --dry-run
+      - name: Show the logs of the stores
+        if: failure()
+        run: docker compose -f dev/compose.yaml logs --timestamps
 
   # The dependencies and peer dependencies at the floors package.json declares, so a floor cannot
   # silently become wrong.
@@ -156,3 +168,6 @@ jobs:
           .readFileSync('node_modules/' + name + '/package.json', 'utf8')).version).join(' ')"
       - run: npx tsc --noEmit
       - run: npm test
+      - name: Show the logs of the stores
+        if: failure()
+        run: docker compose -f dev/compose.yaml logs --timestamps

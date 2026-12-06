@@ -247,7 +247,7 @@ test("more than 100 waiting listings leave the store answering", async () => {
     );
     await new Promise((resolve) => setTimeout(resolve, 500));
     const began = performance.now();
-    // § x2qrbh9jk.a@76rsx
+    // § x2qrbh9jk.a@kkg55
     assert.equal(await value(store, "other/a"), undefined);
     assert.equal(kind(await store.create("other/a", bytes("a"), undefined)), "created");
     assert.ok(performance.now() - began < 1000, `${performance.now() - began} ms`);
@@ -396,32 +396,27 @@ test("a run ends on redis through a script worker", async () => {
   }
 });
 
-test("a primary without a replica online answers nothing", async () => {
+test("a primary without a replica online answers nothing and is asked for again", async () => {
   const url = await redisUrl("redis-sentinel");
   const store = (await openStore(url, undefined)) as RedisStore;
-  try {
+  const onPromoted = async <T>(answer: () => Promise<T>): Promise<T> => {
     await store.open();
-    assert.ok(store.current);
+    const promoted = store.current;
+    assert.ok(promoted);
     // As just promoted, its replicas still syncing.
-    store.current.replicas = 0;
-    for (const answer of [
-      () => store.create("k", bytes("v"), undefined),
-      () => store.get("k"),
-      () => store.delete("k"),
-    ]) {
-      await assert.rejects(
-        answer(),
-        (e) => e instanceof StoreFailure && /no replica online/.test(e.message),
-      );
-    }
+    promoted.replicas = 0;
+    const answered = await answer();
+    assert.notEqual(store.current, promoted, "the primary is asked for again");
+    return answered;
+  };
+  try {
+    // The attempt on it wrote nothing: the next one created the key.
+    assert.equal(kind(await onPromoted(() => store.create("k", bytes("v"), undefined))), "created");
+    assert.deepEqual(await onPromoted(async () => (await store.get("k"))?.data), bytes("v"));
+    await onPromoted(() => store.delete("k"));
+    assert.equal(await value(store, "k"), undefined);
   } finally {
     await store.close();
-  }
-  const counted = await openStore(url, undefined);
-  try {
-    assert.equal(await value(counted, "k"), undefined, "nothing written");
-  } finally {
-    await counted.close();
   }
 });
 

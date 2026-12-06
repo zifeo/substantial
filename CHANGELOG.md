@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 Release notes are also published on [GitHub Releases](https://github.com/zifeo/substantial/releases).
 
+## [Unreleased]
+
+### Fixed
+
+- A Redis store that finds its Sentinel or Cluster primary with no replica online, or short of a `WAITAOF`, asks again which node is the primary and counts its replicas at its next attempt. It kept that primary and its count for up to 10 s, so its retries failed on the old count even once the replicas were back, or after a failover had promoted another node.
+
 ## [0.5.0] - 2026-12-03
 
 Substantial 0.5.0 makes the three hosts decide alike: a duration, a namespace or a key one host took and another refused, or read otherwise, is now refused by all of them, and `h3://` result waits read the head from their listing.
