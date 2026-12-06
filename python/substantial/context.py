@@ -176,12 +176,12 @@ class Context:
         if not isinstance(timeout, timedelta) or timeout < timedelta(0):
             raise InvalidArgument(f"timeout is a timedelta, not negative, not {timeout!r}")
         millis(timeout)
-        # § c5kkpjdz5.a@gzf5q
+        # § c5kkpjdz5.a@t49m9
         deadline = await self.now() + timeout
         # § end c5kkpjdz5.a
-        # § c5kkpjdz5@hz7ma
+        # § c5kkpjdz5@9m6e8
         while True:
-            # § c5kkpjdz5.b@kwshz
+            # § c5kkpjdz5.b@7vs3b
             value = await self.step(name, fn, *args, retry=retry)
             # § end c5kkpjdz5.b
             if value is not None:
@@ -233,13 +233,13 @@ class Context:
         if timeout is not None:
             millis(timeout)
             if counts.plain:
-                # § p6tzbmjaq.a@eqwbk
+                # § p6tzbmjaq.a@122rz
                 raise _both_pending(name)
             # Pending from the call, as a receive without timeout is, not from the first await.
             counts.timed += 1
             return self._receive_within(name, timeout, counts)
         if counts.timed:
-            # § p6tzbmjaq.a@ywqra
+            # § p6tzbmjaq.a@56crz
             raise _both_pending(name)
         received = self._shared.future(run.Call(receive=name), decode_json)
         counts.taken += 1
@@ -258,7 +258,7 @@ class Context:
             counts.timed -= 1
 
     async def _receive_claimed(self, name: str, timeout: timedelta, counts: Receives) -> Any:
-        # § p6tzbmjaq@wnjrg
+        # § p6tzbmjaq@34stj
         if not counts.bound:
 
             def count(_: run.Message) -> None:
@@ -334,7 +334,7 @@ class Context:
 
     def publish(self, key: str, value: Any) -> None:
         """Makes `value` the last one published under `key` by the chain (`run.read(key)`)."""
-        # § one px8dv58y7.a@yc2jf
+        # § one px8dv58y7.a@q1vma
         check_key("published key", key)
         published = layout.Published(key=key, value=json_value(child.encode(value, "the value")))
         self._shared.expect(run.Call(publish=published), "done")
@@ -380,10 +380,10 @@ class Context:
     ) -> None:
         """Ends the run and starts the next of its chain with `input`, of `workflow` if given;
         it does not return."""
-        # § aaev3rs1q.b@0yxxw
+        # § aaev3rs1q.b@z8sbn
         data = child.input_object(input)
         # § end aaev3rs1q.b
-        # § gjnefe4w6@exjv3
+        # § gjnefe4w6@rpqjh
         if workflow is None:
             raise ContinuedAsNew(None, None, data)
         if not isinstance(workflow, Workflow):
@@ -392,5 +392,5 @@ class Context:
 
     async def cancel(self, reason: str) -> None:
         """Ends the run cancelled; it does not return."""
-        # § dxgjekysz.c@c9c1d
+        # § dxgjekysz.c@ne50t
         raise Cancelled(check_str("a reason", reason))

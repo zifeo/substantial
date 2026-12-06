@@ -66,7 +66,7 @@ async fn an_error_of_the_code_blocks_the_run_until_a_fix() {
     let worker = env.worker(&broken).preset(Preset::Script).start().unwrap();
     let run = env.start(&broken, json!({"n": 2})).id("d").await.unwrap();
     env.settle().await.unwrap();
-    // § hzew2nw4v@mqvkq
+    // § hzew2nw4v@rb766
     assert_eq!(run.status().await.unwrap(), RunStatus::Blocked);
     let [info] = <[RunInfo; 1]>::try_from(listed(&env, &broken).await).unwrap();
     assert_eq!(info.waiting_on, WaitingOn::Blocked);
@@ -91,7 +91,7 @@ async fn an_error_of_the_code_blocks_the_run_until_a_fix() {
             error,
         }]
     );
-    // § yp7fv5sa7@prh6y
+    // § yp7fv5sa7@kxean
     assert_eq!(*ends.lock().unwrap(), ["blocked"]);
     env.advance(seconds(1)).await.unwrap();
     let [info] = <[RunInfo; 1]>::try_from(listed(&env, &broken).await).unwrap();
@@ -106,7 +106,7 @@ async fn an_error_of_the_code_blocks_the_run_until_a_fix() {
     let worker = env.worker(&fixed).preset(Preset::Script).start().unwrap();
     env.advance(seconds(2)).await.unwrap();
     assert_eq!(run.result().await.unwrap(), 4);
-    // § s8czpwhjh@r2s45
+    // § s8czpwhjh@smed7
     let (_, head) = env
         .__objects()
         .into_iter()
@@ -224,7 +224,7 @@ async fn a_divergence_the_code_catches_and_fails_on_still_blocks_the_run() {
         .start()
         .unwrap();
     env.settle().await.unwrap();
-    // § rbwstdetg.e@fbjne
+    // § rbwstdetg.e@dj41q
     assert_eq!(run.status().await.unwrap(), RunStatus::Blocked);
     let [info] = <[RunInfo; 1]>::try_from(listed(&env, &catching(false)).await).unwrap();
     assert_eq!(info.error.unwrap().kind, "NonDeterminism");
@@ -253,7 +253,7 @@ async fn fail_ends_the_run_failed() {
         .start()
         .unwrap();
     let run = env.start(&refusing, ()).await.unwrap();
-    // § dxgjekysz.d@12tcw
+    // § dxgjekysz.d@g3myb
     let Err(Error::RunFailed { error, .. }) = run.result().await else {
         panic!("a Fail ends the run failed");
     };

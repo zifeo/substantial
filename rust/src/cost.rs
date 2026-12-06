@@ -69,7 +69,7 @@ impl Prices {
 
     /// What `attempts` requests of the store operation `op` cost.
     pub(crate) fn of(&self, op: &str, attempts: u32) -> Amount {
-        // § vg9yp9xsf@8dae7
+        // § vg9yp9xsf@khxbn
         let per_1000 = match op {
             "create" => self.create,
             "cas" => self.cas,
@@ -141,7 +141,7 @@ pub struct Cost {
 
 /// Amounts as decimal strings, as they may pass 2^53.
 mod decimal {
-    // § hzh3dr6yh@gmdec
+    // § hzh3dr6yh@07r2t
     use std::collections::BTreeMap;
 
     use serde::{Deserialize, Deserializer, Serializer};

@@ -67,7 +67,7 @@ impl Incarnation {
     }
 
     pub(crate) fn now(&self) -> Time {
-        // § x55x5yqy4.c@m4x15
+        // § x55x5yqy4.c@6kzxr
         Time {
             ms: self.world.time.now(),
         }
@@ -211,7 +211,7 @@ impl Incarnation {
         deadline: Option<i64>,
         heartbeat: Option<&Heartbeat>,
     ) -> Result<(), Late> {
-        // § vvp37rp40@zdhkm
+        // § vvp37rp40@fgpye
         loop {
             let silent = heartbeat.map(Heartbeat::silent_at);
             let at = [deadline, silent].into_iter().flatten().min();

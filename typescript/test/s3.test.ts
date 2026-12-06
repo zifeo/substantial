@@ -202,7 +202,7 @@ test("the AWS environment and files name no app in the user agent", async () => 
     await store.list("q/", { maxKeys: 10 });
     const agents = h3.requests.map((headers) => headers["user-agent"] ?? "");
     assert.ok(agents.length > 0);
-    // § e9ern38bz@8xvg3
+    // § e9ern38bz@tej1c
     assert.ok(
       agents.every((agent) => !agent.includes("app/")),
       String(agents),
@@ -225,7 +225,7 @@ test("create and open run the probe", async () => {
   await created.close();
   await opened.close();
   const store = await openStore(url, "env");
-  // § mgfgmd25p.e@t5dw0
+  // § mgfgmd25p.e@m6bn8
   assert.deepEqual(
     (await store.list("probe/", { maxKeys: 10 })).keys,
     [],

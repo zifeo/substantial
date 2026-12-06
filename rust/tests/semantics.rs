@@ -36,7 +36,7 @@ async fn now_sleep_until_and_step_keys() {
             "timed-1/keyed/1",
             "timed-1/keyed/2",
         ];
-        // § rbwstdetg.a@s3sa5
+        // § rbwstdetg.a@bmtes
         assert_eq!(keys, expected, "{}", ns.name);
         worker.shutdown().await.unwrap();
     }
@@ -68,7 +68,7 @@ fn approver() -> Workflow<Vec<String>> {
 
 fn waiting() -> Workflow<String> {
     Workflow::without_input("waiting", |c| async move {
-        // § ezxksxayf@b9zbx
+        // § ezxksxayf@n03v2
         let reserved = c.receive::<String>("substantial.ended").await;
         if !matches!(reserved, Err(Error::InvalidArgument(_))) {
             return Err(Error::InvalidArgument(format!("receive: {reserved:?}")));
@@ -104,7 +104,7 @@ async fn a_handler_sees_past_messages_first_and_a_workflow_sends() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn handle_all_sees_past_messages_in_arrival_order() {
     let ordered = Workflow::without_input("ordered", |c| async move {
-        // § dnxwdv0ac@b3ye7
+        // § dnxwdv0ac@ept06
         c.receive::<()>("go").await?;
         let all = Arc::new(Mutex::new(Vec::<String>::new()));
         let (add, remove) = (all.clone(), all.clone());
@@ -138,7 +138,7 @@ async fn handle_all_sees_past_messages_in_arrival_order() {
         run.send("go", ()).await.unwrap();
         let worker = script(&sub, &ordered).start().unwrap();
         let (all, adds): (Vec<String>, Vec<u32>) = run.result().timeout(LONG).await.unwrap();
-        // § n4zyj94mr@82zqe
+        // § n4zyj94mr@aytvd
         assert_eq!(
             all,
             ["add:1", "remove:1", "add:2", "remove:2"],
@@ -222,7 +222,7 @@ async fn an_attempt_running_when_a_cancel_lands_is_recorded_and_returned() {
         let sub = internal::create(ns.store).await.unwrap();
         let worker = script(&sub, &held).start().unwrap();
         let run = sub.start(&held, ()).await.unwrap();
-        // § vmk2ydwta.d@smfah
+        // § vmk2ydwta.d@fhb37
         // A permit is consumed, not dropped: a dropped one goes back, and the next store's
         // run would then be cancelled before its attempt starts.
         started.acquire().await.unwrap().forget();
@@ -296,7 +296,7 @@ async fn clients_read_what_the_chain_published() {
         let run = sub.start(&publisher, Round { round: 0 }).await.unwrap();
         let refused: bool = run.result().timeout(LONG).await.unwrap();
         assert!(refused, "{}: a key outside the rules", ns.name);
-        // § fx1tv8nqp@z9d8k
+        // § fx1tv8nqp@061wp
         let progress: Option<serde_json::Value> = run.read("progress").await.unwrap();
         assert_eq!(
             progress,
@@ -323,7 +323,7 @@ async fn a_published_value_is_read_while_its_run_waits() {
         let sub = internal::create(ns.store).await.unwrap();
         let worker = script(&sub, &waiting).start().unwrap();
         let run = sub.start(&waiting, ()).await.unwrap();
-        // § fx1tv8nqp.a@z2g86
+        // § fx1tv8nqp.a@x796j
         eventually("the published value", async || {
             run.read::<u32>("p").await.unwrap() == Some(1)
         })
@@ -367,7 +367,7 @@ async fn a_workflow_fails_with_fail_and_blocks_on_its_other_errors() {
         let run = sub.start(&own, ()).await.unwrap();
         let expected = (RunStatus::Failed, "Refused".into(), "not today".into());
         assert_eq!(failure(run.result().timeout(LONG).await), expected);
-        // § dxgjekysz.d@ampg3
+        // § dxgjekysz.d@qd26e
         let run = sub.start(&parsing, ()).await.unwrap();
         let error = blocked(&sub, &parsing, run.chain()).await;
         let message = "parsing the count: invalid digit found in string";
@@ -385,7 +385,7 @@ async fn a_workflow_fails_with_fail_and_blocks_on_its_other_errors() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_workflow_send_to_a_missing_or_ended_run_raises_the_same_on_replay() {
-    // § b7g8bsqaq@jeng8
+    // § b7g8bsqaq@8xxz2
     let quick = Workflow::without_input("quick", |_c| async { Ok(1) });
     let sender = Workflow::new("sender", |c, input: serde_json::Value| async move {
         let missing = c.send("late", "m", 1).await;
@@ -447,7 +447,7 @@ async fn a_workflow_send_without_an_id_gets_one_derived_from_the_call() {
         let run = sub.start(&sender, ()).id("s").await.unwrap();
         run.result().timeout(LONG).await.unwrap();
         worker.shutdown().await.unwrap();
-        // § b7g8bsqaq.c@b8pf0
+        // § b7g8bsqaq.c@20jgh
         let history = run.history().await.unwrap();
         let ids: Vec<String> = (history.iter())
             .filter(|e| e.kind == "sent")
@@ -513,7 +513,7 @@ async fn effects_created_again_are_created_once() {
         run.send("go", ()).await.unwrap();
         run.result().timeout(LONG).await.unwrap();
         worker.shutdown().await.unwrap();
-        // § t8dqzpsm2@asftj
+        // § t8dqzpsm2@q96aq
         let created = recording.created();
         let of = |prefix: &str| -> Vec<&str> {
             (created.iter())
@@ -619,7 +619,7 @@ async fn a_consumed_inbox_key_left_behind_is_deleted_and_never_delivered_again()
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_workflow_send_the_core_refused_creates_nothing() {
-    // § dva6cx6nb.b@g3wr7
+    // § dva6cx6nb.b@by4bb
     let quick = Workflow::without_input("quick", |_c| async { Ok(1) });
     let refused = Workflow::without_input("refused", |c| async move {
         let missing = c.send("nobody", "m", 1).await;

@@ -46,11 +46,11 @@ function strict(root: unknown): void {
   const stack: unknown[] = [root];
   while (stack.length > 0) {
     const value = stack.pop();
-    // § one z6zyx22ss@fe7fk, aaev3rs1q.a@jssw2
+    // § one z6zyx22ss@s8j61, aaev3rs1q.a@1yfxd
     if (typeof value === "number" && !Number.isFinite(value)) {
       throw new TypeError(`${value} is not a JSON number`);
     }
-    // § z6zyx22ss.b@akckk
+    // § z6zyx22ss.b@addfx
     if (value === undefined) throw new TypeError("undefined is not JSON");
     if (typeof value === "function" || typeof value === "symbol" || typeof value === "bigint") {
       throw new TypeError(`a ${typeof value} is not JSON`);
@@ -77,17 +77,17 @@ function strict(root: unknown): void {
 export function jsonText(value: unknown): string {
   const whole = value === undefined ? null : value;
   strict(whole);
-  // § one e1dc4dar4@kaeqe
+  // § one e1dc4dar4@sm1fz
   return JSON.stringify(whole);
 }
 
 // Far larger values trap the core, which then fails every run of its worker (D1).
-// § one h8wg39cct@fy4q3
+// § one h8wg39cct@zmxpb
 export const MAX_VALUE = 64 * 1024 * 1024;
 
 /** `json` itself, or `ValueTooLarge` naming `what`. */
 export function capped(json: Uint8Array, what: string): Uint8Array {
-  // § h8wg39cct@p40b0
+  // § h8wg39cct@eqx74
   if (json.length > MAX_VALUE) {
     throw new ValueTooLarge(
       `${what} is ${json.length} bytes of JSON, over the limit of ${MAX_VALUE} bytes`,
@@ -99,9 +99,9 @@ export function capped(json: Uint8Array, what: string): Uint8Array {
 /** The JSON bytes of a value of the code, or `InvalidArgument` or `ValueTooLarge` naming
  * `what`. */
 export function encodeJson(value: unknown, what: string): Uint8Array {
-  // § h8wg39cct.c@p2zyk
+  // § h8wg39cct.c@z2zzy
   let json: Uint8Array;
-  // § one z6zyx22ss.c@nmvbq
+  // § one z6zyx22ss.c@wrx59
   try {
     json = encoder.encode(jsonText(value));
   } catch (e) {
@@ -112,11 +112,11 @@ export function encodeJson(value: unknown, what: string): Uint8Array {
 
 /** As `encodeJson`, canonical (RFC 8785): keys sorted, numbers as ECMAScript prints them. */
 export function encodeCanonical(value: unknown, what: string): Uint8Array {
-  // § aaev3rs1q.a@f8xbb
+  // § aaev3rs1q.a@2m6ej
   let json: Uint8Array;
   try {
     // The strict text first: canonicalize alone would turn a Map into {}.
-    // § one aaev3rs1q@est3z
+    // § one aaev3rs1q@hb24q
     json = encoder.encode(canonicalize(JSON.parse(jsonText(value))));
   } catch (e) {
     throw new InvalidArgument(`${what} is not JSON: ${e instanceof Error ? e.message : e}`);

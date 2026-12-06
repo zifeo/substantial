@@ -46,7 +46,7 @@ async def test_an_error_of_the_code_blocks_the_run_until_a_fix(
         async with env.worker([doubling(False)], preset="script"):
             run = await env.start(doubling(False), {"n": 2}, id="d")
             await env.settle()
-            # § hzew2nw4v@06fjb
+            # § hzew2nw4v@f3306
             assert await run.status() == "blocked"
             [info] = [i async for i in env.runs(doubling(False))]
             assert (info.waiting_on, info.error) == ("blocked", s.Failure("Broken", "bug at 4"))
@@ -128,7 +128,7 @@ async def test_a_divergence_the_code_catches_and_fails_on_still_blocks_the_run()
         await run.send("go")
         async with env.worker([catching(False)], preset="script"):
             await env.settle()
-            # § rbwstdetg.e@26c2q
+            # § rbwstdetg.e@d6fpq
             assert await run.status() == "blocked"
             [info] = [i async for i in env.runs(catching(False))]
             assert info.error is not None and info.error.type == "NonDeterminism", info
@@ -149,7 +149,7 @@ async def test_fail_ends_the_run_failed() -> None:
         env.worker([refusing], preset="script"),
     ):
         run = await env.start(refusing)
-        # § dxgjekysz.d@49xym
+        # § dxgjekysz.d@6yh81
         with pytest.raises(s.RunFailed) as failed:
             await run.result()
         assert failed.value.error == s.Failure("Refused", "not today")

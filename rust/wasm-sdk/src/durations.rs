@@ -19,6 +19,6 @@ pub const fn days(n: u64) -> Duration {
 /// Whole milliseconds, as the host counts every duration. One past u64 is past the longest a call
 /// carries, so it saturates to a value the host refuses with `InvalidArgument`.
 pub(crate) fn whole_millis(d: Duration) -> u64 {
-    // § one .:b60bm4szk@h158s
+    // § one .:b60bm4szk@jbbtr
     u64::try_from(d.as_millis()).unwrap_or(u64::MAX)
 }

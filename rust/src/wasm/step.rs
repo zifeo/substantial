@@ -70,7 +70,7 @@ pub(super) fn linker(engine: &Engine) -> wasmtime::Result<Linker<StepState>> {
     let mut context = linker.instance(CONTEXT)?;
     // A call of the context cannot exist in a step: its resource is never made there.
     context.resource("call", ResourceType::host::<()>(), |_, _| Ok(()))?;
-    // § mry4d64zv.a@z58q0
+    // § mry4d64zv.a@t6ywn
     for verb in VERBS {
         context.func_new(verb, move |_, _, _, _| {
             wasmtime::bail!("a step called {verb}, a verb of the workflow code")
@@ -91,7 +91,7 @@ impl Module {
     }
 
     async fn attempt(&self, name: String, args: String) -> Result<Vec<u8>, Failure> {
-        // § ztt9a58wy.b@jgftn
+        // § ztt9a58wy.b@ww2cz
         // The store and its instance are this future's: an abandoned attempt drops them.
         let state = StepState {
             table: ResourceTable::new(),
@@ -101,15 +101,15 @@ impl Module {
         let mut store = Store::new(&self.0.engine, state);
         // § end ztt9a58wy.b
         store.limiter(|s| &mut s.memory);
-        // § byxbyrk1c.c@wzr4j
+        // § byxbyrk1c.c@j5rjx
         let every_tick = 1;
         store.set_epoch_deadline(every_tick);
         store.epoch_deadline_async_yield_and_update(every_tick);
         // § end byxbyrk1c.c
-        // § s3vk5gvsj@x1ckk
+        // § s3vk5gvsj@swe6z
         let instance = self.0.steps.instantiate_async(&mut store).await;
         // § end s3vk5gvsj
-        // § jy9pjegjy.b@gcz4v
+        // § jy9pjegjy.b@9m7hd
         let trap = |store: &mut Store<StepState>, e: wasmtime::Error| {
             trapped(store.data_mut().panic.take(), &e)
         };
@@ -121,9 +121,9 @@ impl Module {
                 &self.0.step,
             )
             .map_err(|e| trap(&mut store, e))?;
-        // § ztt9a58wy@cvtx9
+        // § ztt9a58wy@05059
         match step.call_async(&mut store, (name, args)).await {
-            // § ztt9a58wy.c@xskrz
+            // § ztt9a58wy.c@92g87
             Ok((Ok(value),)) => module_value(&value)
                 .and_then(|value| crate::workflow::to_json(&value))
                 .map_err(|e| Failure {
@@ -145,7 +145,7 @@ impl Module {
                 details: None,
             }),
             // § end ztt9a58wy.c
-            // § one jy9pjegjy.c@pcyvn
+            // § one jy9pjegjy.c@6684a
             Err(e) => Err(trap(&mut store, e)),
         }
         // § end ztt9a58wy

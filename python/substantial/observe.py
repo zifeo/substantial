@@ -162,7 +162,7 @@ class ObservingStore:
     async def _observed[T](
         self, op: str, call: Callable[[], Awaitable[T]], outcome: Callable[[T], str]
     ) -> T:
-        # § yp7fv5sa7.a@4emby
+        # § yp7fv5sa7.a@hsy8z
         started = time.monotonic()
         try:
             with measured() as sent:
@@ -179,14 +179,14 @@ class ObservingStore:
             seconds=time.monotonic() - started,
             attempts=attempts,
             outcome=outcome,
-            # § one vg9yp9xsf@ek28x
+            # § one vg9yp9xsf@02szv
             cost=None if self._prices is None else self._prices._of(op, attempts),
         )
-        # § one yp7fv5sa7.a@5jve0
+        # § one yp7fv5sa7.a@7tzbc
         try:
             self._observe(event)
         except Exception as e:
-            # § yp7fv5sa7.b@jysjw
+            # § yp7fv5sa7.b@q4epg
             raise ObserverRaised(e) from e
 
     async def create(self, key: str, data: bytes, *, expiry: int | None) -> Create:

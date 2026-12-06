@@ -50,7 +50,7 @@ impl MemoryStore {
     /// The namespace `ns`, its expiries judged by `clock`, in ms since the epoch.
     #[doc(hidden)]
     pub fn with_clock(ns: &str, clock: Clock) -> Result<Self> {
-        // § e9ern38bz.d@33y7d
+        // § e9ern38bz.d@atk9x
         let objects = namespaces().entry(ns.to_owned()).or_default().clone();
         Ok(Self { objects, clock })
     }
@@ -96,7 +96,7 @@ impl MemoryStore {
     }
 
     fn entry(&self, bytes: Bytes, expiry: Option<u32>) -> Entry {
-        // § r4rsq6spn.a@sf40v
+        // § r4rsq6spn.a@t87za
         let expires = expiry.map(|d| (self.clock)() + (u64::from(d) * DAY_MS) as i64);
         Entry { bytes, expires }
     }
@@ -104,7 +104,7 @@ impl MemoryStore {
 
 /// The entry of `key` unless it expired by `now`: exact, as a store that expires keys itself.
 fn live<'a>(objects: &'a BTreeMap<String, Entry>, key: &str, now: i64) -> Option<&'a Entry> {
-    // § r4rsq6spn.b@266dj
+    // § r4rsq6spn.b@kj61g
     objects
         .get(key)
         .filter(|e| e.expires.is_none_or(|at| now < at))
@@ -129,7 +129,7 @@ impl Store for MemoryStore {
             check_days(expiry).map_err(StoreFailure::new)?;
             let entry = self.entry(bytes, expiry);
             let now = (self.clock)();
-            // § dfd6vt90h@s3whs
+            // § dfd6vt90h@67ba0
             let mut objects = self.objects();
             if live(&objects, key, now).is_some() {
                 return Ok(Create::Exists);
@@ -151,7 +151,7 @@ impl Store for MemoryStore {
             check_days(expiry).map_err(StoreFailure::new)?;
             let entry = self.entry(bytes, expiry);
             let now = (self.clock)();
-            // § kkad6aqxp@a65yp
+            // § kkad6aqxp@96nta
             let mut objects = self.objects();
             match live(&objects, key, now) {
                 Some(current) if digest_etag(&current.bytes) == etag => {
@@ -159,7 +159,7 @@ impl Store for MemoryStore {
                     objects.insert(key.to_owned(), entry);
                     Ok(Cas::Written { etag })
                 }
-                // § one kkad6aqxp.a@ze7r7
+                // § one kkad6aqxp.a@yq51r
                 _ => Ok(Cas::Mismatch),
             }
         })

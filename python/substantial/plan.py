@@ -42,7 +42,7 @@ async def plan_steps(
                     "cas": op.cas.key,
                 }.get(kind)
                 if read is not None and key == read[0]:
-                    # § y025f8qen.f@khp0z
+                    # § y025f8qen.f@r9epm
                     known, read = read[1], None
                     if kind == "get":
                         found = boundary.OpResult.Object(bytes=known.data, etag=known.etag)
@@ -91,7 +91,7 @@ def outcome_of(name: str, which: str, outcome: Any, expected: str) -> tuple[str,
     return case, getattr(outcome, case)
 
 
-# § one cq034wpjp@hh6rr
+# § one cq034wpjp@phyc6
 _CROCKFORD = "0123456789abcdefghjkmnpqrstvwxyz"
 
 
@@ -112,7 +112,7 @@ class Ulids:
             raise ValueError("a time after 1970")
         with self._lock:
             value = ((ms & ((1 << 48) - 1)) << 80) | self._bits(ms)
-            # § wtwx1e769.b@9tgva
+            # § wtwx1e769.b@0rara
             if value >> 80 <= self._last >> 80:
                 value = self._last + 1
             if value >> 128:
@@ -123,5 +123,5 @@ class Ulids:
 
 
 # The ULIDs of the process, monotonic across its clients.
-# § one gpzydmca3.b@aawqt
+# § one gpzydmca3.b@wnhr9
 ulid = Ulids(lambda _: secrets.randbits(80))

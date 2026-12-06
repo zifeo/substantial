@@ -31,7 +31,7 @@ function encodeState(state: unknown, error: (cause: string) => Error): Uint8Arra
 
 /** Makes `target` hold the fields of `source` alone: a continued loop starts from the carried
  * state, never merged with the one the code rebuilt. */
-// § hy3f1z5jj@0jgkx
+// § hy3f1z5jj@sy5hn
 function replaceFields(target: object, source: object): void {
   for (const key of Object.keys(target)) {
     // Only those the source lacks: a sealed state keeps its keys and stays writable.
@@ -42,7 +42,7 @@ function replaceFields(target: object, source: object): void {
 
 /** The chain's input, which each run of a loop starts with. */
 function chainInput(shared: Shared): Uint8Array {
-  // § hy3f1z5jj.b@6ddtn
+  // § hy3f1z5jj.b@nsrwq
   const input = shared.start.input;
   return input?.kind.case === "json" ? input.kind.value : encoder.encode("{}");
 }
@@ -84,14 +84,14 @@ export class Iteration<S extends object> implements AsyncIterableIterator<S> {
       replaceFields(this.#state, carried);
       return { value: this.#state, done: false };
     }
-    // § hy3f1z5jj@b6e39
+    // § hy3f1z5jj@b169q
     if (shouldContinueAsNew(shared, this.#upgrade)) {
-      // § hy3f1z5jj.c@4ez8d
+      // § hy3f1z5jj.c@j2mjp
       const state = encodeState(
         this.#state,
         (cause) => new NotCompressible(`the state of iterate does not serialize to JSON: ${cause}`),
       );
-      // § one hy3f1z5jj.b@gckmn
+      // § one hy3f1z5jj.b@sagw5
       throw new ContinuedAsNew(undefined, undefined, chainInput(shared), state, this.#upgrade);
     }
     return { value: this.#state, done: false };

@@ -264,7 +264,7 @@ export class Shared {
   call(call: run.Call): run.Called {
     if (this.closed) throw new ProtocolError("a call of the code after its replay ended");
     if (this.diverged !== undefined) throw new NonDeterminism(this.diverged);
-    // § one vkpvtd54g.a@k7863
+    // § one vkpvtd54g.a@x82p0
     if (this.tooLarge) throw new HistoryTooLarge(TOO_LARGE);
     let called: run.Called;
     try {
@@ -278,7 +278,7 @@ export class Shared {
       }
       // Only a history limit passed live ends the run while its code still runs: the core
       // recorded the end, which the next `next` commits.
-      // § vkpvtd54g.a@fqjkz
+      // § vkpvtd54g.a@rvdhs
       if (e instanceof CoreError && e.kind === "ENDED") {
         this.tooLarge = true;
         this.abandoned = true;
@@ -319,7 +319,7 @@ export class Shared {
       if (answer.case === "pending" && call.call.case === "step") {
         const name = call.call.value.name;
         // A retry keeps the keys of the failed run it resumes, for its half-done effects.
-        // § one b1cj6wtk9.a@t3f6n
+        // § one b1cj6wtk9.a@pa584
         const key = `${this.start.line ?? this.run}/${name}/${called.occurrence}`;
         // A step without a retry policy has one attempt (I-6).
         const maxAttempts = call.call.value.options?.retry?.maxAttempts ?? 1;
@@ -363,7 +363,7 @@ export class Shared {
   /** Binds `handler` to `names`: the messages consumed so far first, then each new one. */
   bind(names: string[], handler: Handler): void {
     const past = this.expect(makeCall({ case: "bind", value: { names } }), "messages");
-    // § aeby9bgqd@tx48e
+    // § aeby9bgqd@wdxqd
     try {
       for (const m of past.messages) handler(m);
     } catch (e) {
@@ -393,7 +393,7 @@ export class Shared {
 
   /** Tells the run machine of every wait whose predicate now holds. */
   evaluateWaits(): void {
-    // § k3zma9hjs.a@8q37p
+    // § k3zma9hjs.a@r332z
     if (this.abandoned) return;
     const pending: [bigint, Predicate][] = [];
     for (const [call, predicate] of this.waits) {

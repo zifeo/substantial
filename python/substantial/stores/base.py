@@ -77,7 +77,7 @@ class StoreFailure(Exception):
 class Store(Protocol):
     """An adapter scoped to its namespace: keys are relative to it."""
 
-    # § karttrcdb@x4zjd
+    # § karttrcdb@858ag
     @property
     def capabilities(self) -> Capabilities: ...
 
@@ -90,7 +90,7 @@ class Store(Protocol):
         """Atomic and exclusive: of concurrent creates of a key, exactly one gets `Created`."""
         ...
 
-    # § one kkad6aqxp@1e1b2
+    # § one kkad6aqxp@egkc0
     async def cas(self, key: str, data: bytes, etag: str, *, expiry: int | None) -> Cas:
         """Replaces the value whose ETag is `etag`, atomically with every other operation on
         `key`."""
@@ -119,7 +119,7 @@ class Store(Protocol):
 
 def check_days(expiry: int | None) -> None:
     """Refuses an expiry outside 1 to `EXPIRY_MAX_DAYS` days, which no store could keep."""
-    # § r4rsq6spn.c@7as14
+    # § r4rsq6spn.c@bkygm
     if expiry is not None and not (
         isinstance(expiry, int) and not isinstance(expiry, bool) and 1 <= expiry <= EXPIRY_MAX_DAYS
     ):
@@ -144,7 +144,7 @@ def digest_etag(data: bytes) -> str:
 def in_range(keys: Iterable[str], prefix: str, start_after: str | None, max_keys: int) -> list[str]:
     """The keys of a sorted run that lie under `prefix` and after `start_after`, up to
     `max_keys`."""
-    # § dfd6vt90h.b@2xazv
+    # § dfd6vt90h.b@y4cep
     out: list[str] = []
     for key in keys:
         if len(out) >= max_keys:

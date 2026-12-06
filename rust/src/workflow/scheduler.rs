@@ -118,7 +118,7 @@ impl Shared {
         heartbeat_timeout: Option<Duration>,
     ) -> Arc<Self> {
         let run = run_input.run.clone();
-        // § b1cj6wtk9.a@7s4xv
+        // § b1cj6wtk9.a@04gpb
         let line = (run_input.start.as_ref())
             .and_then(|start| start.line.clone())
             .unwrap_or_else(|| run.clone());
@@ -219,7 +219,7 @@ impl Shared {
             return Err(Error::NonDeterminism(message.clone()));
         }
         if state.core_ended {
-            // § vkpvtd54g.a@7v21t
+            // § vkpvtd54g.a@psvjp
             return Err(history_too_large());
         }
         let answer =
@@ -257,7 +257,7 @@ impl Shared {
                 kind: ErrorKind::Ended,
                 ..
             }) => {
-                // § vkpvtd54g.a@67f6n
+                // § vkpvtd54g.a@t68zc
                 state.core_ended = true;
                 state.waits.clear();
                 Err(history_too_large())
@@ -278,7 +278,7 @@ impl Shared {
         let (called, occurrence) = self.call_full(b::call::Call::Step(step))?;
         let occurrence = occurrence.expect("call_full checks that a step has its occurrence");
         if let Called::Pending(id) = called {
-            // § b1cj6wtk9@0eq1c
+            // § b1cj6wtk9@abk1c
             let key = format!("{}/{name}/{occurrence}", self.line);
             // § end b1cj6wtk9
             let mut state = self.lock();
@@ -374,7 +374,7 @@ impl Shared {
 
     /// Tells the run machine of every wait whose predicate now holds.
     pub(crate) fn evaluate_waits(&self) -> Result<()> {
-        // § k3zma9hjs.a@wysns
+        // § k3zma9hjs.a@0fk1g
         let waits = std::mem::take(&mut self.lock().waits);
         let (held, pending): (Vec<_>, Vec<_>) = waits.into_iter().partition(|(_, p)| p());
         let mut state = self.lock();
@@ -484,7 +484,7 @@ const LONGEST_MS: u64 = (1 << 53) - 1;
 /// `InvalidArgument` for a call carrying a duration past `LONGEST_MS`.
 fn check_durations(call: &b::call::Call) -> Result<()> {
     use b::call::Call;
-    // § b60bm4szk@nc9m4
+    // § b60bm4szk@sr8c7
     let durations: Vec<u64> = match call {
         Call::SleepMs(ms) => vec![*ms],
         Call::Wait(w) => w.timeout_ms.into_iter().collect(),
@@ -527,7 +527,7 @@ impl Future for CallFuture {
     fn poll(mut self: Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> Poll<Self::Output> {
         if let Some(call) = self.call.take() {
             check_durations(&call)?;
-            // § wv67rmrjm.a@b4h6t
+            // § wv67rmrjm.a@k5nfv
             let called = match (call, self.step.take()) {
                 (b::call::Call::Step(step), Some(spec)) => self.shared.call_step(step, spec)?,
                 (call, None) => self.shared.call(call)?,

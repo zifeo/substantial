@@ -52,7 +52,7 @@ export interface Listing {
 
 /** An adapter scoped to its namespace: keys are relative to it. */
 export interface Store {
-  // § karttrcdb@zr2dq
+  // § karttrcdb@qxyty
   readonly capabilities: Capabilities;
   /** Connects, throwing `ConfigError` on a store the adapter cannot use; the operations connect
    * too when it was not called. */
@@ -60,7 +60,7 @@ export interface Store {
   /** Atomic and exclusive: of concurrent creates of a key, exactly one is created. */
   create(key: string, data: Uint8Array, expiry: number | undefined): Promise<Create>;
   /** Replaces the value whose ETag is `etag`, atomically with every other operation on `key`. */
-  // § one kkad6aqxp@2yzxz
+  // § one kkad6aqxp@0c8sb
   cas(key: string, data: Uint8Array, etag: string, expiry: number | undefined): Promise<Cas>;
   get(key: string): Promise<StoreObject | undefined>;
   /** Keys under `prefix` and after `startAfter`, in byte order of the full key. */
@@ -102,7 +102,7 @@ export function inRange(
   startAfter: string | undefined,
   maxKeys: number,
 ): string[] {
-  // § dfd6vt90h.b@k9bsd
+  // § dfd6vt90h.b@1vxnd
   const out: string[] = [];
   for (const key of keys) {
     if (out.length >= maxKeys) break;
@@ -121,7 +121,7 @@ export function refuseWait(wait: ListWait | undefined): void {
 
 /** Refuses an expiry outside 1 to `EXPIRY_MAX_DAYS` days, which no store could keep. */
 export function checkDays(expiry: number | undefined): void {
-  // § r4rsq6spn.c@ekjfj
+  // § r4rsq6spn.c@3e9t3
   if (
     expiry !== undefined &&
     !(Number.isInteger(expiry) && expiry >= 1 && expiry <= EXPIRY_MAX_DAYS)

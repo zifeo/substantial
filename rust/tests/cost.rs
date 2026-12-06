@@ -175,7 +175,7 @@ async fn charge_refuses_an_amount_past_the_limit_and_runs_only_in_a_step() {
         .unwrap();
     assert!(refused);
     assert_eq!(key, "p/blocking/0");
-    // § one ap5tfnrja.c@dfaw1
+    // § one ap5tfnrja.c@pyfyq
     assert_eq!(amounts, usd(2));
     worker.shutdown().await.unwrap();
     env.close().await;
@@ -196,7 +196,7 @@ async fn an_unknown_currency_fails_the_step_with_invalid_argument() {
     });
     let worker = env.worker(&wf).preset(Preset::Service).start().unwrap();
     let kind = env.start(&wf, ()).await.unwrap().result().await.unwrap();
-    // § one ap5tfnrja.a@nhx8d
+    // § one ap5tfnrja.a@0m3f7
     assert_eq!(kind, "InvalidArgument");
     worker.shutdown().await.unwrap();
     env.close().await;
@@ -222,7 +222,7 @@ async fn cost_is_recorded_and_replays_the_same() {
     env.advance(minutes(1)).await.unwrap();
     let (before, after) = run.result().await.unwrap();
     let seen = seen.lock().unwrap().clone();
-    // § m0vtdttae.c@mpd42
+    // § m0vtdttae.c@9k1p2
     assert_eq!(seen, [before, before], "the replay got the recorded value");
     assert!(after > before, "{before} then {after}");
     // § end m0vtdttae.c
@@ -259,7 +259,7 @@ async fn a_budget_on_requests_passed_raises_and_fails_the_run() {
     let failed = run.result().await.unwrap_err();
     assert!(is_budget_exceeded(&failed), "{failed:?}");
     assert_eq!(run.status().await.unwrap(), RunStatus::Failed);
-    // § fkgsx3gvk.a@wvbhc
+    // § fkgsx3gvk.a@fehzf
     let (meter, limit, used): (String, u64, u64) = run.read("over").await.unwrap().unwrap();
     assert_eq!((meter.as_str(), limit), ("requests", 20));
     assert!(used > 20, "{used}");
@@ -308,7 +308,7 @@ async fn a_budget_passed_is_recorded_and_raised_at_the_same_place_on_replay() {
     env.advance(minutes(2)).await.unwrap();
     let failed = run.result().await.unwrap_err();
     assert_eq!(undos.load(Ordering::SeqCst), 2);
-    // § j2xzy4akb.a@15x5x
+    // § j2xzy4akb.a@bw6db
     let history = run.history().await.unwrap();
     let passed: Vec<&serde_json::Value> = (history.iter())
         .filter(|e| e.kind == "budget_exceeded")
@@ -386,7 +386,7 @@ async fn a_declared_budget_a_start_overrides_and_the_same_id_with_another() {
         .budget([("get", u64::MAX)])
         .await;
     assert!(matches!(past, Err(Error::InvalidArgument(_))), "{past:?}");
-    // § j2xzy4akb.c@sqrqk
+    // § j2xzy4akb.c@fg75x
     let unknown = env.start(&wf, input).budget([("QQQ", 1)]).await;
     assert!(
         matches!(unknown, Err(Error::InvalidArgument(_))),
@@ -411,12 +411,12 @@ async fn a_retry_with_a_larger_budget_completes_and_keeps_the_cost_spent() {
     let failed = run.result().await.unwrap_err();
     assert!(is_budget_exceeded(&failed), "{failed:?}");
     run.retry().budget([("USD", 100)]).await.unwrap();
-    // § vb6krfmej.b@p2pg2
+    // § vb6krfmej.b@b20z6
     let again = run.retry().budget([("USD", 1000)]).await;
     assert!(matches!(again, Err(Error::InvalidArgument(_))), "{again:?}");
     // § end vb6krfmej.b
     // The two payments of the failed run, and the retry's.
-    // § one j2xzy4akb.b@gj81p, m0vtdttae@xdvtn
+    // § one j2xzy4akb.b@zkgbx, m0vtdttae@fpspv
     assert_eq!(run.result().await.unwrap().amounts, usd(18));
     worker.shutdown().await.unwrap();
     env.check().await.unwrap();
@@ -448,7 +448,7 @@ async fn a_childs_cost_reaches_its_parent() {
         .result()
         .await
         .unwrap();
-    // § m0vtdttae.a@q1w03
+    // § m0vtdttae.a@997v7
     assert_eq!(mine.children.amounts, usd(12));
     assert!(mine.children.requests >= theirs.requests, "{mine:?}");
     assert_eq!(mine.amounts, usd(12));
@@ -518,7 +518,7 @@ async fn a_child_never_takes_its_parents_budget() {
         .unwrap();
     let run = env.start(&parent, ()).budget([("USD", 10)]).await.unwrap();
     env.settle().await.unwrap();
-    // § evdz71nzb@4rtk6
+    // § evdz71nzb@bjr65
     let child: String = run.read("child").await.unwrap().unwrap();
     assert_eq!(child, "completed");
     worker.shutdown().await.unwrap();

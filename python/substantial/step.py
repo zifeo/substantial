@@ -65,7 +65,7 @@ def heartbeat() -> None:
     """Tells the worker that the step attempt running is alive: a step with a
     `heartbeat_timeout` fails its attempt with a retryable `StepTimeout` once that long passed
     without one."""
-    # § vvp37rp40.a@n0jwg
+    # § vvp37rp40.a@kn36k
     try:
         running = _ATTEMPT.get()
     except LookupError:
@@ -77,14 +77,14 @@ def charge(currency: str, nano: int) -> None:
     """Adds `nano` nano-units of `currency` to the charges of the step attempt running, recorded
     with its outcome and counted in the run's cost; a currency outside ISO 4217 fails the step at
     once with `InvalidArgument`, once the attempt ended."""
-    # § cvnf47vy8@3ccq4
+    # § cvnf47vy8@eng4a
     try:
         running = _ATTEMPT.get()
     except LookupError:
         raise NotInWorkflow("charge is called inside a step") from None
     if not isinstance(currency, str):
         raise InvalidArgument(f"a currency is a string, not {currency!r}")
-    # § one cvnf47vy8.a@2exc7
+    # § one cvnf47vy8.a@f6rja
     if isinstance(nano, bool) or not isinstance(nano, int) or not 0 <= nano <= MAX:
         raise InvalidArgument(f"a charge is an int from 0 to {MAX}, not {nano!r}")
     running.charges.append(layout.Amount(currency=currency, nano=nano))
@@ -120,7 +120,7 @@ def body_of(fn: Callable[..., Any], args: tuple[Any, ...], kwargs: dict[str, Any
 
 
 async def _in_thread(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
-    # § v4n6ja42e.b@prz8x
+    # § v4n6ja42e.b@0vv4a
     task = asyncio.current_task()
     if task is not None:
         THREADED.add(task)
@@ -141,12 +141,12 @@ def call_step(
     """Calls the step `name`: its occurrence is taken now, and its value comes from its attempts
     or from the history."""
     check_options(retry, timeout, undo, heartbeat_timeout)
-    # § aym52h8ch@qadvn
+    # § aym52h8ch@j87n7
     options = run.StepOptions(
         timeout_ms=shared.step_timeout_ms if timeout is None else millis(timeout)
     )
     # § end aym52h8ch
-    # § vvp37rp40@8rnm8
+    # § vvp37rp40@hx1ye
     heartbeat_ms = (
         shared.heartbeat_timeout_ms if heartbeat_timeout is None else millis(heartbeat_timeout)
     )
@@ -158,7 +158,7 @@ def call_step(
         u = undo
         undo_options = run.StepOptions()
         undo_options.CopyFrom(options)
-        # § a5c1mfs8d@2jh84
+        # § a5c1mfs8d@f1crc
         undo_spec = (lambda value: body_of(u, (value, *args), kwargs), undo_options, heartbeat_ms)
         # § end a5c1mfs8d
         options.undo = True
@@ -166,7 +166,7 @@ def call_step(
     if saga is not None:
         options.saga = saga
     call = run.Call(step=run.Call.Step(name=name, options=options))
-    # § one wv67rmrjm@1kca6, vjy5p3exq@6zvj9
+    # § one wv67rmrjm@sg6y6, vjy5p3exq@bph3q
     spec = StepSpec(body_of(fn, args, kwargs), undo_spec, heartbeat_ms)
     return shared.future(call, decode_json, spec)
 
@@ -280,27 +280,27 @@ async def attempt(
     _ATTEMPT.set(running)
     ended = await clock.attempt(name, key, lambda: _outcome(body), timeout_ms, running.heartbeat)
     if ended == "timeout":
-        # § one aym52h8ch@9hy85, v4n6ja42e@aw9xd
+        # § one aym52h8ch@714wn, v4n6ja42e@4519f
         outcome = _failure("StepTimeout", f"attempt past {timeout_ms} ms", True)
     elif ended == "silent":
-        # § one vvp37rp40@24e6d
+        # § one vvp37rp40@hfkr0
         outcome = _failure("StepTimeout", f"no heartbeat within {heartbeat_ms} ms", True)
     else:
         outcome = ended
     # A copy: an attempt left running in its thread charges on, past its end.
-    # § one cvnf47vy8@vttjc
+    # § one cvnf47vy8@wra68
     return outcome, list(running.charges)
 
 
 async def _outcome(body: StepBody) -> run.Outcome:
-    # § epxcjcz4s@zrpjs
+    # § epxcjcz4s@5nd0e
     try:
         value = await body()
         # A sync function such as `lambda: charge(card)` may return a coroutine to await.
         if inspect.isawaitable(value):
             value = await value
     except Permanent as e:
-        # § epxcjcz4s.a@6wze0
+        # § epxcjcz4s.a@tnj56
         return _failure(type(e).__name__, str(e), False)
     except Exception as e:
         return _failure(type(e).__name__, str(e), True)
@@ -311,5 +311,5 @@ async def _outcome(body: StepBody) -> run.Outcome:
     try:
         return run.Outcome(value=json_value(data))
     except ValueTooLarge as e:
-        # § h8wg39cct.b@8z45c
+        # § h8wg39cct.b@f28m2
         return _failure(type(e).__name__, str(e), False)

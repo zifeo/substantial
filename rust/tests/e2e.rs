@@ -111,7 +111,7 @@ async fn a_waiting_run_is_cancelled() {
             run.status().await.unwrap() == RunStatus::Suspended
         })
         .await;
-        // § vmk2ydwta@raaq9
+        // § vmk2ydwta@smwgb
         run.cancel("not needed").await.unwrap();
         match run.result().timeout(LONG).await {
             Err(Error::RunFailed {
@@ -466,7 +466,7 @@ async fn a_cancel_reaches_a_run_looping_on_steps() {
         let worker = script(&sub, w.clone()).start().unwrap();
         let run = sub.start(&w, ()).await.unwrap();
         eventually("a few steps", async || ticks.load(Ordering::Relaxed) > 2).await;
-        // § vmk2ydwta.a@02h0j
+        // § vmk2ydwta.a@t8t2k
         run.cancel("stop looping").await.unwrap();
         match run.result().timeout(LONG).await {
             Err(Error::RunFailed {
@@ -495,7 +495,7 @@ async fn a_duration_past_the_longest_blocks_its_run_and_the_worker_goes_on() {
         });
         let worker = script(&sub, (wf.clone(), max.clone())).start().unwrap();
         let max_wf = max.clone();
-        // § b60bm4szk@42efm
+        // § b60bm4szk@hh5j4
         let long = sub
             .start(&wf, Sleep { long: true })
             .id("long")

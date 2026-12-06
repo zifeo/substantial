@@ -36,7 +36,7 @@ impl Context {
     pub(super) fn iteration<S: Serialize + DeserializeOwned>(&self, init: S) -> Result<S> {
         let initial = json(argument_json(&init, "the state of iterate")?)?;
         match self.shared.call(Call::Iterate(initial))? {
-            // § one hy3f1z5jj@njzr9
+            // § one hy3f1z5jj@zt7m7
             Called::Value(v) => decode(Some(v)),
             other => Err(Error::Protocol(format!("iterate answered {other:?}"))),
         }
@@ -45,14 +45,14 @@ impl Context {
     /// A loop's boundary: past the threshold, or with `upgrade` once the worker serves a higher
     /// version, the error that continues the run as new with the chain's input and `state`.
     pub(super) fn boundary<S: Serialize>(&self, state: &S, upgrade: bool) -> Result<()> {
-        // § hy3f1z5jj@3974k
+        // § hy3f1z5jj@4anjy
         if self.past_threshold(upgrade)? {
-            // § hy3f1z5jj.b@3zc0c
+            // § hy3f1z5jj.b@dmrhc
             return Err(Error::ContinuedAsNew(Continuation {
                 workflow: None,
                 version: None,
                 input: self.shared.input(),
-                // § hy3f1z5jj.c@tsdxr
+                // § hy3f1z5jj.c@7wj4t
                 state: Some(super::to_json(state).map_err(|e| {
                     Error::NotCompressible(format!(
                         "the state of iterate does not serialize to JSON: {e}"
@@ -96,9 +96,9 @@ impl Context {
 }
 
 fn continuation(workflow: Option<String>, version: Option<u32>, input: impl Serialize) -> Error {
-    // § aaev3rs1q.b@6xt2d
+    // § aaev3rs1q.b@8pvzg
     match input_object(input) {
-        // § one gjnefe4w6@4bg45
+        // § one gjnefe4w6@ddhgv
         Ok(input) => Error::ContinuedAsNew(Continuation {
             workflow,
             version,

@@ -1,7 +1,7 @@
 /** A failure as recorded in a history: a type name, a message, whether a retry may help, and the
  * JSON object of details the core records with the failures it makes, else `undefined`. */
 export interface Failure {
-  // § r3sd261h4@knsap
+  // § r3sd261h4@ggs5j
   readonly type: string;
   readonly message: string;
   readonly retryable: boolean;
@@ -22,7 +22,7 @@ export function makeFailure(
   return { type, message, retryable, details: details as Record<string, unknown> };
 }
 
-// § rabbgjpb2@wan8y
+// § rabbgjpb2@mcgwm
 /** The base of every error Substantial raises, control flow excepted. */
 export class SubstantialError extends Error {
   constructor(message: string) {
@@ -31,7 +31,7 @@ export class SubstantialError extends Error {
   }
 }
 
-// § b7wsejcvb.b@ae69b
+// § b7wsejcvb.b@3vx3m
 /** Control flow of Substantial: workflow code rethrows it, `isControl(e)`. */
 export class Control extends Error {
   constructor(message: string) {
@@ -195,7 +195,7 @@ export function wrappedFailure(stepDetails: unknown): Failure | undefined {
 
 /** The cause of a run failed with `type`: a `StepFailed`'s wraps it in its details. */
 export function runFailedCause(type: string, details: unknown): Failure | undefined {
-  // § r3sd261h4.a@9pby5
+  // § r3sd261h4.a@8va7d
   if (type !== "StepFailed") return undefined;
   const cause = wrappedFailure(details);
   if (cause === undefined) {
@@ -261,7 +261,7 @@ export function onlyOptions(
 
 /** The type name of a thrown value, as a failure records it. */
 export function typeName(e: unknown): string {
-  // § r3sd261h4.c@9ehkw
+  // § r3sd261h4.c@sk4q1
   if (e instanceof Error) {
     return e.constructor.name || e.name;
   }
@@ -278,14 +278,14 @@ export function failureOf(e: unknown): Failure {
     return e.failure;
   }
   if (e instanceof RolledBack) return { type: "RolledBack", message: e.reason, retryable: false };
-  // § one r3sd261h4.c@s7c4m
+  // § one r3sd261h4.c@3v4wf
   return { type: typeName(e), message: messageOf(e), retryable: false };
 }
 
 /** Whether an error the code lets out ends its run failed: a recorded outcome of a verb, the same
  * at every replay. Any other error blocks the run. */
 export function endsRun(e: unknown): boolean {
-  // § dxgjekysz.d@ssp3n
+  // § dxgjekysz.d@xfjme
   return (
     e instanceof Fail ||
     e instanceof StepFailed ||

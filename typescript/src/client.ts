@@ -148,7 +148,7 @@ const REAL_HOST: Host = {
 /** An id of this opener's own, so that two processes opening one namespace at once never share a
  * probe key. */
 function probe(): string {
-  // § mgfgmd25p.e@xxnd4
+  // § mgfgmd25p.e@fxqdz
   return ulid(Date.now());
 }
 
@@ -176,7 +176,7 @@ export async function opening(store: Store, input: plan.PlanInput): Promise<Core
   const opened = outcome.opened;
   if (opened.case === "layoutError") throw new LayoutError(opened.value);
   if (opened.case === "configError") throw new ConfigError(opened.value);
-  // § one zemxe46k3.b@srvzz
+  // § one zemxe46k3.b@k9ptb
   if (opened.case === "failed") throw new StoreError(opened.value.message);
   if (opened.case !== "open") throw new LayoutError("empty open outcome");
   return module;
@@ -321,17 +321,17 @@ export class Substantial {
     options: StartOptions,
     upgrade: boolean,
   ): Promise<{ run: Run<O>; versioned?: plan.Started_Versioned }> {
-    // § bxb0ygj7m@2418n
+    // § bxb0ygj7m@wrhz2
     if (!(workflow instanceof Workflow)) {
       throw new InvalidArgument(`start takes a workflow, not ${workflow}`);
     }
-    // § one h8wg39cct.a@q6bw5
+    // § one h8wg39cct.a@2dn2r
     const json = inputObject(input);
     onlyOptions(options, ["id", "budget", "message"], "start");
     checkKey("workflow name", workflow.name);
     const budget = effectiveBudget(options.budget, workflow.budget);
     const at = time(this.#host.now());
-    // § one cq034wpjp@bfbs4
+    // § one cq034wpjp@eh817
     const chain =
       options.id === undefined ? this.#host.ulid(Number(at.ms)) : checkKey("run id", options.id);
     const message = options.message === undefined ? undefined : this.#message(options.message, at);
@@ -408,7 +408,7 @@ export class Substantial {
     checkConfig(revision, cron, backfill);
     const wanted = config(revision, cron, backfill);
     const published = await this.run(workflow, id).read<Record<string, unknown>>("schedule");
-    // § ey8zhz0kq.b@xyb24
+    // § ey8zhz0kq.b@38p0v
     if (published !== undefined) {
       const applied = {
         revision: published.revision ?? null,
@@ -433,9 +433,9 @@ export class Substantial {
       }
     }
     // § end ey8zhz0kq.b
-    // § ey8zhz0kq.a@xfwcs
+    // § ey8zhz0kq.a@nw34p
     const { run, versioned } = await this.#start(workflow, undefined, { id }, true);
-    // § sfzkmddwj@0c8b5
+    // § sfzkmddwj@2f5km
     if (versioned !== undefined) {
       console.info(
         `substantial: schedule ${id} runs version ${versioned.version ?? "none"}: it moves to ` +
@@ -469,7 +469,7 @@ export class Substantial {
   /** Wakes the workers of this process serving `workflow`, which then list its due entries at
    * once instead of after `maxIdle`. */
   #wake(workflow: string): void {
-    // § c46hgkfse@ecq4p
+    // § c46hgkfse@mwvmw
     for (const worker of this.#workers) wakeOn(worker, workflow);
   }
 }

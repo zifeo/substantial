@@ -168,7 +168,7 @@ async def test_a_replay_that_blocks_ends_blocked() -> None:
     url = f"memory://observe-{secrets.token_hex(4)}"
     async with s.Substantial.create(url, observe=seen) as sub, script(sub, [buggy]):
         await blocked_with(sub, await sub.start(buggy))
-    # § yp7fv5sa7@20jad
+    # § yp7fv5sa7@bpfys
     assert "blocked" in [r.end for r in seen.replays()], seen.replays()
 
 

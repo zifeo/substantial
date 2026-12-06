@@ -197,13 +197,13 @@ export class RealClock implements Clock {
     const interrupt = new Interrupt(abandoned);
     let timer: ReturnType<typeof setTimeout> | undefined;
     if (timeoutMs !== undefined) {
-      // § aym52h8ch@npvhy
+      // § aym52h8ch@f3w5s
       timer = setTimeout(() => interrupt.abort(pastTimeout(timeoutMs)), timeoutMs);
     }
     let silent = false;
     let watching: ReturnType<typeof setTimeout> | undefined;
     if (heartbeat !== undefined) {
-      // § vvp37rp40@9ez8d
+      // § vvp37rp40@s73vn
       const deadline = timeoutMs === undefined ? undefined : this.elapsed() + timeoutMs;
       const watch = () => {
         if (interrupt.signal.aborted) return;
@@ -219,11 +219,11 @@ export class RealClock implements Clock {
       watching = setTimeout(watch, heartbeat.timeoutMs);
     }
     try {
-      // § v4n6ja42e.a@kg2gt
+      // § v4n6ja42e.a@anjqj
       const outcome = await Promise.race([body(interrupt.signal), interrupt.aborted]);
       if (outcome === ABANDONED && silent) return "silent";
       // A body that does not pass its signal on goes on: its late outcome is discarded.
-      // § one v4n6ja42e.c@shy05
+      // § one v4n6ja42e.c@9t9y4
       return outcome === ABANDONED ? undefined : outcome;
     } finally {
       clearTimeout(timer);

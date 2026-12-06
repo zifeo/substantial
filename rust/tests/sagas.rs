@@ -64,7 +64,7 @@ async fn a_rollback_undoes_every_step_most_recent_first() {
             (error.kind.as_str(), error.message.as_str()),
             ("RolledBack", "why")
         );
-        // § ej5k8q6w5@achvy
+        // § ej5k8q6w5@dwb71
         assert_eq!(*log.lock().unwrap(), ["c", "a"], "{}", ns.name);
     }
 }
@@ -101,7 +101,7 @@ async fn a_rollback_leaves_the_earlier_runs_of_the_chain() {
             "{}: {result:?}",
             ns.name
         );
-        // § one ej5k8q6w5.a@s4xts
+        // § one ej5k8q6w5.a@xpnjc
         assert_eq!(*log.lock().unwrap(), ["current"], "{}", ns.name);
     }
 }
@@ -138,7 +138,7 @@ async fn a_saga_undoes_its_own_steps_then_raises_again() {
         let sub = internal::create(ns.store).await.unwrap();
         let error = rolled_back(&sub, &w).await;
         assert_eq!(error.kind, "RolledBack", "{}", ns.name);
-        // § sft633bnn@9kys0
+        // § sft633bnn@yzf7n
         assert_eq!(*log.lock().unwrap(), ["c", "b", "a"], "{}", ns.name);
     }
 }
@@ -155,7 +155,7 @@ async fn an_undo_without_attempts_left_fails_the_run() {
         let sub = internal::create(ns.store).await.unwrap();
         let error = rolled_back(&sub, &w).await;
         assert_eq!(error.kind, "UndoFailed", "{}: {error}", ns.name);
-        // § dzbz2dz7v@wqckd
+        // § dzbz2dz7v@3249j
         assert!(
             error.message.contains("charge.undo"),
             "{}: {error}",
@@ -177,7 +177,7 @@ async fn a_saga_that_succeeds_leaves_its_steps_to_a_rollback() {
                 .saga(|c| async move { Ok((undoable(&c, &inner, "b").await?, c)) })
                 .await?;
             assert_eq!(value, "b");
-            // § sft633bnn.b@a2c0s
+            // § sft633bnn.b@rfndd
             let late = scoped.step("late", || async { Ok::<_, Error>(()) }).await;
             assert!(matches!(late, Err(Error::InvalidArgument(_))), "{late:?}");
             // § end sft633bnn.b
@@ -189,7 +189,7 @@ async fn a_saga_that_succeeds_leaves_its_steps_to_a_rollback() {
         let sub = internal::create(ns.store).await.unwrap();
         let error = rolled_back(&sub, &w).await;
         assert_eq!(error.kind, "RolledBack", "{}: {error}", ns.name);
-        // § sft633bnn.a@vyqtt
+        // § sft633bnn.a@87acm
         assert_eq!(*log.lock().unwrap(), ["b", "a"], "{}", ns.name);
     }
 }
@@ -299,7 +299,7 @@ async fn a_step_waiting_for_its_retry_raises_cancelled_and_its_undos_run() {
         let sub = internal::create(ns.store).await.unwrap();
         let worker = script(&sub, &w).start().unwrap();
         let run = sub.start(&w, ()).await.unwrap();
-        // § vmk2ydwta.b@kax2e
+        // § vmk2ydwta.b@sxgnv
         eventually("the step waits for its retry", async || {
             run.status().await.unwrap() == RunStatus::Suspended
         })

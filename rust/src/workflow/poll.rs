@@ -32,7 +32,7 @@ impl Context {
         Poll {
             ctx: self.clone(),
             attempt: Arc::new(move |c: &Context| {
-                // § c5kkpjdz5.b@zdqgw
+                // § c5kkpjdz5.b@4pj5d
                 let f = f.clone();
                 c.step(&name, move || f())
             }),
@@ -91,11 +91,11 @@ impl<T: DeserializeOwned + Send + 'static> IntoFuture for Poll<T> {
             call_millis(every)?;
             call_millis(timeout)?;
             let c = self.ctx;
-            // § c5kkpjdz5.a@ese94
+            // § c5kkpjdz5.a@j14kz
             let deadline = c.now().await? + timeout;
             // § end c5kkpjdz5.a
             loop {
-                // § c5kkpjdz5.b@2zwq8
+                // § c5kkpjdz5.b@nnpx6
                 let mut attempt = (self.attempt)(&c);
                 if let Some(retry) = self.retry {
                     attempt = attempt.retry(retry);
@@ -104,7 +104,7 @@ impl<T: DeserializeOwned + Send + 'static> IntoFuture for Poll<T> {
                     return Ok(Some(value));
                 }
                 // § end c5kkpjdz5.b
-                // § c5kkpjdz5@we5ry
+                // § c5kkpjdz5@tqkh0
                 let left = deadline - c.now().await?;
                 // A negative left is not a std duration: the timeout passed.
                 let Ok(left) = left.to_std() else {

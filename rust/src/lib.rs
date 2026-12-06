@@ -35,7 +35,7 @@ pub mod testing;
 #[cfg(not(target_family = "wasm"))]
 mod time;
 #[cfg(all(not(target_family = "wasm"), feature = "wasm-runner"))]
-// § one c7aw13gws.c@95tqq
+// § one c7aw13gws.c@btk5n
 pub mod wasm;
 #[cfg(not(target_family = "wasm"))]
 mod worker;
@@ -58,7 +58,7 @@ pub use settings::Preset;
 #[cfg(not(target_family = "wasm"))]
 pub use store::{Credentials, Keys, Password};
 #[cfg(not(target_family = "wasm"))]
-// § one c7aw13gws@c885e
+// § one c7aw13gws@vzccr
 pub use substantial_macros::{export, step, workflow};
 #[cfg(not(target_family = "wasm"))]
 pub use time::{days, hours, minutes, seconds};
@@ -128,5 +128,5 @@ pub mod __internal {
 }
 
 #[cfg(target_family = "wasm")]
-// § one c7aw13gws.a@94g96
+// § one c7aw13gws.a@573zq
 pub use substantial_wasm_sdk::*;

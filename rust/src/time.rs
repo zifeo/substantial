@@ -36,7 +36,7 @@ pub(crate) fn millis(d: Duration) -> u64 {
 /// `InvalidArgument`.
 pub(crate) fn call_millis(d: Duration) -> Result<u64> {
     let micros = (d.as_nanos() + 500) / 1000;
-    // § b60bm4szk.a@2hy1b
+    // § b60bm4szk.a@cn7ps
     if !micros.is_multiple_of(1000) {
         return Err(Error::InvalidArgument(format!(
             "a duration is a whole number of milliseconds, not {d:?}"

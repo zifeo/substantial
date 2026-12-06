@@ -39,7 +39,7 @@ export function stepSignal(): AbortSignal {
 /** Tells the worker that the step attempt running is alive: a step with a `heartbeatTimeout`
  * fails its attempt with a retryable `StepTimeout` once that long passed without one. */
 export function heartbeat(): void {
-  // § vvp37rp40.a@vdy2r
+  // § vvp37rp40.a@57vf3
   const running = attempts.getStore();
   if (running === undefined) throw new NotInWorkflow("heartbeat is called inside a step");
   running.beat();
@@ -54,12 +54,12 @@ export function charge(currency: string, nano: bigint): void {
   if (typeof currency !== "string") {
     throw new InvalidArgument(`a currency is a string, not ${String(currency)}`);
   }
-  // § one cvnf47vy8.a@ce2w3
+  // § one cvnf47vy8.a@bhac4
   if (typeof nano !== "bigint" || nano < 0n || nano > MAX) {
     const shown = typeof nano === "bigint" ? `${nano}n` : String(nano);
     throw new InvalidArgument(`a charge is a bigint from 0n to ${MAX}n, not ${shown}`);
   }
-  // § one cvnf47vy8@5xjq0
+  // § one cvnf47vy8@kta8v
   running.charges.push(create(layout.AmountSchema, { currency, nano }));
 }
 
@@ -126,13 +126,13 @@ export function callStep<T>(
   args: unknown[],
   options: DeclaredStepOptions<unknown[], unknown>,
 ): Promise<T> {
-  // § wv67rmrjm@fkq83
+  // § wv67rmrjm@xp3tr
   if (typeof name !== "string") throw new InvalidArgument(`a step name is a string, not ${name}`);
   if (typeof fn !== "function") throw new InvalidArgument(`a step runs a function, not ${fn}`);
   const { retry, timeout, heartbeatTimeout, decode, undo } = options;
   const policy = retry === undefined ? undefined : retryPolicy(retry);
   const saga = sagaScope.getStore();
-  // § one aym52h8ch@m9cxb
+  // § one aym52h8ch@e943g
   const timeoutMs = BigInt((timeout ?? shared.stepTimeout).ms);
   const stepOptions = create(run.StepOptionsSchema, {
     undo: undo !== undefined,
@@ -141,17 +141,17 @@ export function callStep<T>(
     ...(policy === undefined ? {} : { retry: policy }),
   });
   const call = makeCall({ case: "step", value: { name, options: stepOptions } });
-  // § vjy5p3exq@ty8t3
+  // § vjy5p3exq@0vecm
   const decoded = (value: Parameters<typeof decodeValue>[0]) => {
     const json = decodeValue(value);
     return decode === undefined ? json : decode(json);
   };
   // § end vjy5p3exq
   const body: StepBody = () => fn(...args);
-  // § vvp37rp40@ka44p
+  // § vvp37rp40@35azj
   const heartbeatMs = (heartbeatTimeout ?? shared.heartbeatTimeout)?.ms;
   // § end vvp37rp40
-  // § a5c1mfs8d@6gddk
+  // § a5c1mfs8d@nad5s
   const undoSpec =
     undo === undefined
       ? undefined
@@ -159,7 +159,7 @@ export function callStep<T>(
           body: (value: unknown) => () => undo(value, ...args),
           retry: policy,
           timeoutMs,
-          // § one vvp37rp40.b@116hb
+          // § one vvp37rp40.b@yadsf
           heartbeatMs,
         };
   // § end a5c1mfs8d
@@ -229,16 +229,16 @@ export async function attempt(
     heartbeat,
   );
   // A copy: an attempt left running charges on, past its end.
-  // § cvnf47vy8@nf5xh
+  // § cvnf47vy8@4ags5
   const charged = [...charges];
   if (outcome === "silent") {
-    // § vvp37rp40@nbsxg
+    // § vvp37rp40@ej3hs
     const silent = failure("StepTimeout", `no heartbeat within ${heartbeatMs} ms`, true);
     return { outcome: silent, charges: charged, abandoned: false };
   }
-  // § v4n6ja42e@grk29
+  // § v4n6ja42e@brnpd
   if (outcome !== undefined) return { outcome, charges: charged, abandoned: false };
-  // § one aym52h8ch@ra1s5, epxcjcz4s@g1bnf
+  // § one aym52h8ch@020d7, epxcjcz4s@zje9f
   const timedOut = failure("StepTimeout", `attempt past ${timeoutMs} ms`, true);
   return { outcome: timedOut, charges: charged, abandoned: abandoned.aborted };
   // § end v4n6ja42e
@@ -248,12 +248,12 @@ async function outcomeOf(
   body: StepBody,
   running: { key: string; signal: AbortSignal; charges: layout.Amount[]; beat: () => void },
 ): Promise<run.Outcome> {
-  // § epxcjcz4s@5ba0b
+  // § epxcjcz4s@kj854
   let value: unknown;
   try {
     value = await current.exit(() => attempts.run(running, async () => await body()));
   } catch (e) {
-    // § epxcjcz4s.a@r4tpn
+    // § epxcjcz4s.a@9z0f6
     return failure(typeName(e), messageOf(e), !(e instanceof Permanent));
   }
   let text: string;
@@ -266,7 +266,7 @@ async function outcomeOf(
   try {
     json = capped(new TextEncoder().encode(text), "the step's value");
   } catch (e) {
-    // § h8wg39cct.b@878n9
+    // § h8wg39cct.b@5fjqw
     return failure(typeName(e), messageOf(e), false);
   }
   return create(run.OutcomeSchema, { outcome: { case: "value", value: jsonValue(json) } });

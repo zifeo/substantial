@@ -130,7 +130,7 @@ eachAdapter(
     });
     const sub = await createOn(store);
     await using _ = script(sub, [dropping], { continueAsNewAfter: 0 });
-    // § hy3f1z5jj@mndt9
+    // § hy3f1z5jj@04jnn
     assert.deepEqual(await (await sub.start(dropping)).result({ timeout: LONG }), { i: 3 });
   },
   ["memory"],

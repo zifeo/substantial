@@ -42,7 +42,7 @@ async def versions_of(upgrade: bool) -> list[int]:
 
 
 async def test_a_loop_that_upgrades_continues_into_the_highest_version_served() -> None:
-    # § zsyv7772c@t2b13
+    # § zsyv7772c@nbx6m
     assert await versions_of(upgrade=True) == [2, 1, 2, 2]
     # § end zsyv7772c
     assert await versions_of(upgrade=False) == [1, 1, 1, 1]
@@ -64,7 +64,7 @@ async def test_a_schedule_of_a_newer_version_moves_the_running_one() -> None:
             run = await env.schedule(ticking(1), "tick", hourly, revision=1)
             await env.settle()
         async with env.worker([ticking(1), ticking(2)], preset="service"):
-            # § sfzkmddwj@jvn1b
+            # § sfzkmddwj@907v9
             moved = await env.schedule(ticking(2), "tick", hourly, revision=2)
             assert moved.chain == run.chain
             await env.advance(s.hours(1))

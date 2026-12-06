@@ -104,7 +104,7 @@ async fn a_start_while_the_run_is_kept_raises_run_exists() {
     let run = env.start(quick(), ()).id("q").await.unwrap();
     assert_eq!(run.result().await.unwrap(), 1);
     env.advance(days(30) - minutes(1)).await.unwrap();
-    // § jbkv4v0we.e@hmsry
+    // § jbkv4v0we.e@6131q
     let again = env.start(quick(), json!({ "other": true })).id("q").await;
     assert!(
         matches!(&again, Err(Error::RunExists { id }) if id == "q"),
@@ -197,7 +197,7 @@ async fn messages_of_one_client_in_one_millisecond_are_consumed_in_send_order() 
     for id in ["d", "b", "c", "a"] {
         run.send("m", id).id(id).await.unwrap();
     }
-    // § a1qvxtaj6@n4qp2
+    // § a1qvxtaj6@t7be3
     assert_eq!(run.result().await.unwrap(), ["d", "b", "c", "a"]);
     worker.shutdown().await.unwrap();
     done(env).await;
@@ -232,7 +232,7 @@ async fn messages_of_one_run_in_one_millisecond_are_consumed_in_call_order() {
     sender.result().await.unwrap();
     // Served once every message waits: its first replay consumes them in key order.
     let receiving = env.worker(inbox()).preset(Preset::Script).start().unwrap();
-    // § one a1qvxtaj6.a@drasp
+    // § one a1qvxtaj6.a@p2asg
     assert_eq!(run.result().await.unwrap(), ["e", "d", "c", "b", "a"]);
     sending.shutdown().await.unwrap();
     receiving.shutdown().await.unwrap();
@@ -270,7 +270,7 @@ async fn a_parent_is_removed_after_its_own_retention_whatever_its_child() {
     let run = env.start(adopting(), ()).id("p").await.unwrap();
     assert_eq!(run.result().await.unwrap(), 2);
     let child = env.run(kept(), "child");
-    // § a1ys7at7p@egywh
+    // § a1ys7at7p@gpfy5
     // The parent's own retention is 30 days, its child's 90.
     env.advance(days(30) + minutes(1)).await.unwrap();
     assert!(not_found(run.status().await));
@@ -309,7 +309,7 @@ async fn a_continued_run_expires_while_its_abandoned_child_lives() {
         .unwrap();
     let run = env.start(continuing(), json!({})).id("p").await.unwrap();
     assert_eq!(run.result().await.unwrap(), 1);
-    // § a1ys7at7p.c@fgd4y
+    // § a1ys7at7p.c@rrp29
     env.advance(days(1) + minutes(1)).await.unwrap();
     assert!(env.__keys("archives/").is_empty(), "the continued run");
     assert!(not_found(run.status().await));
@@ -317,7 +317,7 @@ async fn a_continued_run_expires_while_its_abandoned_child_lives() {
     assert_eq!(kid.status().await.unwrap(), RunStatus::Suspended);
     // § end a1ys7at7p.c
     // Its end tells a parent its retention removed: the notice is deleted unconsumed.
-    // § n0ge6zsws@r5vaj
+    // § n0ge6zsws@v1b5p
     kid.send("go", 2).await.unwrap();
     assert_eq!(kid.result().await.unwrap(), 2);
     env.settle().await.unwrap();
@@ -349,7 +349,7 @@ async fn a_child_s_end_reaching_a_run_that_took_its_parent_s_id_is_ignored() {
     assert_eq!(parent.result().await.unwrap(), 0);
     env.advance(days(1) + minutes(1)).await.unwrap();
     assert!(not_found(parent.status().await));
-    // § n0ge6zsws@dy2hw
+    // § n0ge6zsws@4xpqa
     let stranger = env.start(lingering(), ()).id("p").await.unwrap();
     env.settle().await.unwrap();
     let kid = env.run(lingering(), "kid");
@@ -411,7 +411,7 @@ async fn a_run_that_took_its_parent_s_id_adopting_its_ended_child_gets_its_end()
         .preset(Preset::Script)
         .start()
         .unwrap();
-    // § svx76xx41@d92x8
+    // § svx76xx41@9vdg5
     let again = env.start(returning(true), ()).id("p4").await.unwrap();
     assert_eq!(again.result().await.unwrap(), 4);
     // § end svx76xx41
@@ -466,7 +466,7 @@ async fn child_gone(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_cancel_reaching_a_child_past_its_retention_is_dropped() {
-    // § n0ge6zsws@8s5rw
+    // § n0ge6zsws@drym2
     let (store, sub, worker) = child_gone("retention-cancel-gone").await;
     let run = sub.run(owing(), "p");
     run.send("go", 1).await.unwrap();
@@ -478,7 +478,7 @@ async fn a_cancel_reaching_a_child_past_its_retention_is_dropped() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_cancel_never_reaches_a_run_that_took_its_child_s_id() {
-    // § n0ge6zsws@918sq
+    // § n0ge6zsws@mw54k
     let (_store, sub, worker) = child_gone("retention-cancel-retaken").await;
     let run = sub.run(owing(), "p");
     let stranger = sub.start(lingering(), ()).id("kid").await.unwrap();
@@ -504,7 +504,7 @@ async fn a_retention_change_reaches_only_the_runs_that_end_after_it() {
     let long = env.worker(quick()).preset(Preset::Script).start().unwrap();
     let after = env.start(quick(), ()).id("after").await.unwrap();
     assert_eq!(after.result().await.unwrap(), 1);
-    // § a1ys7at7p.b@e1yt3
+    // § a1ys7at7p.b@rkkyk
     env.advance(days(3)).await.unwrap();
     assert!(not_found(before.status().await));
     assert_eq!(after.status().await.unwrap(), RunStatus::Completed);
@@ -530,7 +530,7 @@ async fn a_retry_of_a_removed_chain_raises_run_not_found() {
     let run = env.start(failing(), ()).id("f").await.unwrap();
     assert!(matches!(run.result().await, Err(Error::RunFailed { .. })));
     env.advance(days(31)).await.unwrap();
-    // § vb6krfmej.d@1sdd1
+    // § vb6krfmej.d@t67cv
     let retried = run.retry().await;
     assert!(
         matches!(
@@ -589,7 +589,7 @@ async fn a_failed_run_is_kept_until_its_retry_holds_its_history() {
     // Serves the name, but not the retry's version, which waits.
     let other = worker(2);
     // The failed run's retention passed: its archive expired, its history is in the retry's head.
-    // § a1ys7at7p.d@ztzmd
+    // § a1ys7at7p.d@4x0se
     env.advance(days(2)).await.unwrap();
     assert!(env.__keys("archives/").is_empty());
     let replaying = worker(1);
@@ -663,7 +663,7 @@ async fn a_send_to_a_removed_chain_raises_run_not_found() {
     let run = env.start(quick(), ()).id("q").await.unwrap();
     assert_eq!(run.result().await.unwrap(), 1);
     env.advance(days(31)).await.unwrap();
-    // § qkh68yrf1@ax6fe
+    // § qkh68yrf1@yajc5
     let sent = run.send("m", 1).await;
     assert!(
         matches!(&sent, Err(Error::RunNotFound { chain }) if chain == "q"),
@@ -689,7 +689,7 @@ async fn a_result_wait_sees_its_chain_removed() {
     let wait = tokio::spawn(run.result().timeout(Duration::from_secs(10)).into_future());
     tokio::time::sleep(Duration::from_millis(20)).await;
     store.delete("runs/q").await.unwrap();
-    // § hnjtggsx7.a@cj7qr
+    // § hnjtggsx7.a@ek30r
     assert!(matches!(
         wait.await.unwrap(),
         Err(Error::RunNotFound { .. })

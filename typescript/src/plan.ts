@@ -53,7 +53,7 @@ export async function* planOutcomes(
               ? op.value.key
               : undefined;
         if (known !== undefined && key === known[0]) {
-          // § y025f8qen.f@sjvx3
+          // § y025f8qen.f@1gp8r
           const [, object] = known;
           known = undefined;
           if (op.case === "get") {
@@ -91,7 +91,7 @@ export function outcomeOf<K extends Outcome["case"]>(
   return outcome.value as never;
 }
 
-// § one cq034wpjp@y9wqr
+// § one cq034wpjp@8cwz3
 const CROCKFORD = "0123456789abcdefghjkmnpqrstvwxyz";
 const MAX_MS = 2n ** 48n - 1n;
 
@@ -111,7 +111,7 @@ export function ulids(bits: (ms: number) => bigint): (ms: number) => string {
   return (ms) => {
     if (!Number.isSafeInteger(ms) || ms < 0) throw new RangeError("a time after 1970");
     let value = ((BigInt(ms) & MAX_MS) << 80n) | bits(ms);
-    // § wtwx1e769.b@2zatf
+    // § wtwx1e769.b@z2fwe
     if (value >> 80n <= last >> 80n) {
       value = last + 1n;
     }
@@ -127,5 +127,5 @@ export function ulids(bits: (ms: number) => bigint): (ms: number) => string {
 }
 
 /** The ULIDs of the process, monotonic across its clients. */
-// § one gpzydmca3.b@skmtc
+// § one gpzydmca3.b@b27yj
 export const ulid: (ms: number) => string = ulids(randomBits);

@@ -110,7 +110,7 @@ async fn a_count_that_differs_from_the_bodies_is_a_store_failure() {
     five_keys(&*s).await;
     h3.inline(Inline::Miscounted);
     let failure = s.list("q/", None, 10, inline(None, 0)).await.unwrap_err();
-    // § yqchtxhbj.a@hh1c7
+    // § yqchtxhbj.a@c74eg
     assert!(
         failure.message.contains("x-herald-inline-count"),
         "{failure}"
@@ -126,7 +126,7 @@ async fn a_server_refusing_bodies_answers_listings_without_them() {
         .await
         .unwrap();
     h3.inline(Inline::Refused);
-    // § yqchtxhbj.b@a16kn
+    // § yqchtxhbj.b@52jwy
     let listed = s.list("q/", None, 10, inline(None, 0)).await.unwrap();
     assert_eq!(listed.keys, ["q/a"]);
     assert!(listed.etag.is_some() && listed.inline.is_empty());
@@ -423,7 +423,7 @@ fn listings(t: &Tally) -> usize {
 async fn a_result_wait_reads_each_commit_from_its_listing() {
     let h3 = FakeH3::start().await;
     let t = result_wait(&h3, 0).await;
-    // § y025f8qen.f@08fkv
+    // § y025f8qen.f@tkbts
     assert_eq!(t.get, 1, "the first read alone: {t:?}");
     assert!(listings(&t) >= 2, "{t:?}");
     assert_eq!(t.ops(), t.get + listings(&t), "{t:?}");
@@ -493,7 +493,7 @@ async fn a_result_wait_ended_on_the_same_etag_reads_nothing() {
         head.len() - changed >= 2,
         "listings that ended unchanged: {head:?}"
     );
-    // § y025f8qen.g@9c7rp
+    // § y025f8qen.g@xes9t
     assert_eq!(got, 1 + changed, "a read after each change alone");
     tokio::time::timeout(Duration::from_secs(30), worker.shutdown())
         .await
@@ -564,7 +564,7 @@ async fn a_bucket_is_used_whatever_its_versioning() {
     // The fake answers no versioning request: an adapter reading it would fail to open.
     let h3 = FakeH3::start().await;
     let url = h3.url("unversioned");
-    // § x79k6r9e5@90zxj
+    // § x79k6r9e5@xt5n7
     Substantial::create(url.as_str())
         .credentials(FakeH3::credentials())
         .await

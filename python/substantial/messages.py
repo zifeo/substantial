@@ -55,7 +55,7 @@ def _parameter(fn: Callable[..., Any]) -> tuple[type, ...] | None:
     ]
     if len(params) != 1:
         raise InvalidArgument(f"a handler takes one argument, the message's value: {fn!r}")
-    # § one aeby9bgqd.b@nge2f
+    # § one aeby9bgqd.b@rcaq0
     if inspect.iscoroutinefunction(fn):
         raise InvalidArgument(f"a handler is a plain function, not async: {fn!r}")
     return _accepted(params[0].annotation, repr(fn))
@@ -78,7 +78,7 @@ def _handler(fn: Callable[[Any], object]) -> Callable[[run.Message], None]:
     accepted = _parameter(fn)
 
     def handle(m: run.Message) -> None:
-        # § aeby9bgqd.d@cwc1a
+        # § aeby9bgqd.d@e6wxh
         try:
             value = decode_json(m.value if m.HasField("value") else None)
         except ValueError as e:
@@ -91,7 +91,7 @@ def _handler(fn: Callable[[Any], object]) -> Callable[[run.Message], None]:
         except Exception as e:
             raise _decode_failure(m, f"{type(e).__name__}: {e}") from None
         # § end aeby9bgqd.d
-        # § aeby9bgqd.e@yjyan
+        # § aeby9bgqd.e@1y0bc
         if inspect.isawaitable(returned):
             if inspect.iscoroutine(returned):
                 returned.close()

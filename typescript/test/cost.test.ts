@@ -365,7 +365,7 @@ test(
     await using _worker = env.worker([parent, kid], service);
     const run = await env.start(parent, undefined, { budget: { USD: 10n } });
     await env.settle();
-    // § evdz71nzb@mrazm
+    // § evdz71nzb@mv3cy
     assert.equal(await run.read("child"), "completed");
   }),
 );

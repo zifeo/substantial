@@ -182,7 +182,7 @@ async def etag(store: Store, key: str) -> str:
 
 
 async def test_compare_and_set(store: Store) -> None:
-    # § kkad6aqxp@2xbkc
+    # § kkad6aqxp@1pmaz
     await store.create("runs/c", b"one", expiry=None)
     first = await etag(store, "runs/c")
     # An ETag no store makes, which RustFS takes as well formed.
@@ -191,13 +191,13 @@ async def test_compare_and_set(store: Store) -> None:
     assert await value(store, "runs/c") == b"one"
     written = await store.cas("runs/c", b"two", first, expiry=None)
     assert isinstance(written, Written), "the ETag read names the value"
-    # § one kkad6aqxp.b@wp5n1
+    # § one kkad6aqxp.b@dmjny
     assert written.etag != first, "the bytes changed, so did the ETag"
     assert await etag(store, "runs/c") == written.etag
     assert await value(store, "runs/c") == b"two"
     assert await store.cas("runs/c", b"three", first, expiry=None) == "mismatch"
     assert await value(store, "runs/c") == b"two"
-    # § one kkad6aqxp.a@e8qfq
+    # § one kkad6aqxp.a@rr4cc
     assert await store.cas("runs/none", b"x", first, expiry=None) == "mismatch"
     assert await value(store, "runs/none") is None
 
@@ -206,7 +206,7 @@ async def test_compare_and_set_after_a_delete(store: Store) -> None:
     await store.create("runs/d", b"one", expiry=None)
     read = await etag(store, "runs/d")
     await store.delete("runs/d")
-    # § one kkad6aqxp.a@atw5z
+    # § one kkad6aqxp.a@j7e1e
     assert await store.cas("runs/d", b"two", read, expiry=None) == "mismatch"
     assert await value(store, "runs/d") is None
 
@@ -269,7 +269,7 @@ async def test_concurrent_compare_and_sets_of_one_key(store: Store) -> None:
 
 
 async def test_expiries_in_range(store: Store) -> None:
-    # § r4rsq6spn.c@x8s35
+    # § r4rsq6spn.c@sskt6
     for days in (0, 36_501, True):
         with pytest.raises(StoreFailure):
             await store.create("runs/x", b"x", expiry=days)
@@ -301,17 +301,17 @@ async def exact_expiry(store: Store, clock: Clock) -> None:
     """How the stores that expire keys themselves, by their own clock, keep them."""
     await store.create("runs/e", b"one", expiry=1)
     await store.create("runs/kept", b"kept", expiry=1)
-    # § one r4rsq6spn.a@2sn36
+    # § one r4rsq6spn.a@t3jg2
     cleared = await store.cas("runs/kept", b"kept", await etag(store, "runs/kept"), expiry=None)
     assert isinstance(cleared, Written)
     clock.at = T0 + DAY_MS - 1
     assert await value(store, "runs/e") == b"one", "kept for the whole day"
     read = await etag(store, "runs/e")
     clock.at = T0 + DAY_MS
-    # § one r4rsq6spn@8y1kf
+    # § one r4rsq6spn@sj4fn
     assert await value(store, "runs/e") is None, "removed once its day passed"
     assert await store.cas("runs/e", b"two", read, expiry=1) == "mismatch"
-    # § one r4rsq6spn.b@hb00b
+    # § one r4rsq6spn.b@get9w
     assert await value(store, "runs/e") is None
     assert await value(store, "runs/kept") == b"kept", "its expiry cleared"
     assert kind(await store.create("runs/e", b"new", expiry=None)) == "created"
@@ -351,14 +351,14 @@ async def test_fs_expires_keys_exactly_and_sweeps_them(tmp_path: Path) -> None:
     store = FsStore(tmp_path, clock=clock)
     await exact_expiry(store, clock)
     await store.create("runs/swept", b"x", expiry=2)
-    # § qf98sbvzj@rjc99
+    # § qf98sbvzj@rmhr2
     file = version_file(tmp_path, "runs/swept", 0).read_bytes()
     at = T0 + 102 * DAY_MS
     assert file[:8] == at.to_bytes(8, "big"), "the expiry heads the version"
     assert file[24:] == b"x", "after the incarnation"
     assert header_of(version_file(tmp_path, "runs/kept", 1)) == 0, "no expiry"
     clock.at = at
-    # § one qf98sbvzj.a@16t2g
+    # § one qf98sbvzj.a@yd3ae
     assert store.sweep() == 1, "a tombstone over the expired key"
     assert header_of(version_file(tmp_path, "runs/swept", 1)) == -1
     # The fake clock is past the real time of every link: what they superseded is old enough,
@@ -376,7 +376,7 @@ async def test_fs_keeps_a_key_as_numbered_versions(tmp_path: Path) -> None:
     store = FsStore(tmp_path)
     with pytest.raises(StoreFailure):
         await store.create("a/.00000000000000000001", b"x", expiry=None)
-    # § j4b9rkhg8@45gz7
+    # § j4b9rkhg8@4zk6p
     first = await store.create("runs/a", b"x", expiry=None)
     assert isinstance(first, Created) and first.etag.endswith(".0") and len(first.etag) == 34
     assert await store.cas("runs/a", b"y", first.etag, expiry=None) == Written(
@@ -396,7 +396,7 @@ async def test_fs_a_delete_takes_the_version_a_late_write_names(tmp_path: Path) 
     store = FsStore(tmp_path)
     await store.create("k", b"one", expiry=None)
     read = await etag(store, "k")
-    # § j4b9rkhg8.a@33986
+    # § j4b9rkhg8.a@6wndj
     await store.delete("k")
     assert header_of(version_file(tmp_path, "k", 1)) == -1
     assert await store.cas("k", b"late", read, expiry=None) == "mismatch"
@@ -433,7 +433,7 @@ async def test_fs_refuses_an_etag_of_a_removed_incarnation(tmp_path: Path) -> No
     clock.at = T0 + 100 * DAY_MS
     store.sweep()
     assert not (tmp_path / "k").exists(), "the key's directory reclaimed"
-    # § j4b9rkhg8.d@qy5w7
+    # § j4b9rkhg8.d@kaszk
     fresh = await store.create("k", b"new", expiry=None)
     assert isinstance(fresh, Created) and fresh.etag.endswith(".0"), "numbered from 0 again"
     assert fresh.etag != stale, "a new incarnation"
@@ -453,7 +453,7 @@ async def test_fs_reclaims_every_deleted_key_and_its_empty_parents(tmp_path: Pat
             await store.create("probe/deleted", b"", expiry=None)
             await store.delete("probe/deleted")
     clock.at = T0 + 100 * DAY_MS
-    # § w8a4smsae@0cdy0
+    # § w8a4smsae@jvaat
     store.sweep()
     assert left(tmp_path) == [
         "runs",
@@ -556,7 +556,7 @@ async def test_s3_writes_its_expiry_as_a_tag(variable: str) -> None:
         return [f"{t['Key']}={t['Value']}" for t in answer["TagSet"]]
 
     try:
-        # § c4fyc3wyk@t994s
+        # § c4fyc3wyk@f21v4
         await store.create("runs/t", b"one", expiry=1)
         assert tags("runs/t") == ["substantial-retention=1d"]
         await store.cas("runs/t", b"two", await etag(store, "runs/t"), expiry=30)
@@ -575,7 +575,7 @@ async def test_s3_checks_a_lifecycle_rule_expires_each_retention(variable: str) 
     store = open_store(url, "env")
     elsewhere = open_store(url.replace("/tests/", "/elsewhere-"), "env")
     try:
-        # § cfdckf61n@1m8s0
+        # § cfdckf61n@d362e
         await store.check_expiry([1, 30, 1])
         with pytest.raises(ConfigError) as refused:
             await store.check_expiry([30, 7, 365])

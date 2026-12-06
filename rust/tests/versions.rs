@@ -40,7 +40,7 @@ async fn runs_are_replayed_by_the_code_of_their_version() {
         let two = sub.start(&versioned(2), ()).await.unwrap();
         assert_eq!(none.result().timeout(LONG).await.unwrap(), "none");
         assert_eq!(one.result().timeout(LONG).await.unwrap(), "v1");
-        // § d9vmk6y6y.c@7c5xp
+        // § d9vmk6y6y.c@hqfrz
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert_eq!(
             two.status().await.unwrap(),
@@ -68,7 +68,7 @@ async fn a_worker_with_versions_only_leaves_unversioned_runs_alone() {
         let none = sub.start(&unversioned(), ()).await.unwrap();
         let one = sub.start(&versioned(1), ()).await.unwrap();
         assert_eq!(one.result().timeout(LONG).await.unwrap(), "v1");
-        // § d9vmk6y6y.d@64eg6
+        // § d9vmk6y6y.d@c7ve4
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert_eq!(
             none.status().await.unwrap(),
@@ -98,7 +98,7 @@ async fn runs_a_worker_cannot_take_do_not_hide_the_runs_behind_them() {
             .hidden("due_page", "2")
             .start()
             .unwrap();
-        // § d9vmk6y6y.f@8hmyx
+        // § d9vmk6y6y.f@svp44
         assert_eq!(
             two.result().timeout(LONG).await.unwrap(),
             "v2",
@@ -165,7 +165,7 @@ async fn a_continuation_names_the_version_of_its_workflow() {
         let worker = script(&sub, all).start().unwrap();
         let to_two = sub.start(&hop(), ()).await.unwrap();
         let to_none = sub.start(&hop_unversioned(), ()).await.unwrap();
-        // § er426j04s.a@6c5sc
+        // § er426j04s.a@m1dqf
         assert_eq!(to_two.result().timeout(LONG).await.unwrap(), "v2");
         assert_eq!(to_none.result().timeout(LONG).await.unwrap(), "none");
         let one = sub.start(&target(1), N { n: 2 }).await.unwrap();
@@ -207,7 +207,7 @@ async fn an_incompatible_change_blocks_the_run_until_the_code_is_rolled_back() {
             .start()
             .unwrap();
         run.send("go", "now").await.unwrap();
-        // § rbwstdetg@387za
+        // § rbwstdetg@w43ee
         let error = common::blocked(&sub, changed(false), run.chain()).await;
         assert_eq!(error.kind, "NonDeterminism", "{}: {error}", ns.name);
         assert!(
@@ -246,7 +246,7 @@ async fn a_continuation_naming_its_own_workflow_takes_the_version_named() {
         let sub = internal::create(ns.store).await.unwrap();
         let worker = script(&sub, (renamed(1), renamed(2))).start().unwrap();
         let run = sub.start(&renamed(1), N { n: 1 }).await.unwrap();
-        // § er426j04s.a@xfndk
+        // § er426j04s.a@d6cv4
         assert_eq!(
             run.result().timeout(LONG).await.unwrap(),
             "v2",
@@ -302,7 +302,7 @@ async fn a_patch_is_true_live_and_on_replay_and_false_in_an_older_history() {
     for run in [&older, &newer] {
         run.send("b", ()).await.unwrap();
     }
-    // § hbsrjm0w2@0q8n7
+    // § hbsrjm0w2@n4aph
     assert_eq!(
         older.result().await.unwrap(),
         [false, true],
@@ -339,7 +339,7 @@ async fn a_patch_id_outside_the_rules_is_refused() {
         .unwrap();
     let run = env.start(&misnamed, ()).await.unwrap();
     let refused = run.result().await.unwrap();
-    // § hbsrjm0w2.a@baq1a
+    // § hbsrjm0w2.a@kv3gq
     assert!(
         refused.contains(r#"patch id "Not a label" is invalid"#),
         "{refused}"
@@ -406,7 +406,7 @@ async fn versions_of(upgrade: bool) -> Vec<u32> {
 
 #[tokio::test]
 async fn a_loop_that_upgrades_continues_into_the_highest_version_served() {
-    // § zsyv7772c@z4r30
+    // § zsyv7772c@mq0ed
     assert_eq!(versions_of(true).await, [2, 1, 2, 2]);
     // § end zsyv7772c
     assert_eq!(versions_of(false).await, [1, 1, 1, 1]);
@@ -438,7 +438,7 @@ async fn a_schedule_of_a_newer_version_moves_the_running_one() {
     worker.shutdown().await.unwrap();
     let both = (ticking(1), ticking(2));
     let worker = env.worker(both).preset(Preset::Service).start().unwrap();
-    // § sfzkmddwj@vzhht
+    // § sfzkmddwj@74dw2
     let moved = env.schedule(ticking(2), "tick", hourly(), 2).await.unwrap();
     assert_eq!(moved.chain(), run.chain());
     env.advance(hours(1)).await.unwrap();

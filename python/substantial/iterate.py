@@ -30,7 +30,7 @@ def _fields(state: Any) -> Any:
 
 
 def _encode(value: Any, what: str) -> bytes:
-    # § hy3f1z5jj.c@8tbze
+    # § hy3f1z5jj.c@f2c88
     try:
         data = dumps(value)
     except (TypeError, ValueError) as e:
@@ -89,12 +89,12 @@ class Iteration:
             self._started = True
             initial = encode(_fields(self._init), "the state of iterate")
             value = shared.expect(run.Call(iterate=json_value(initial)), "value")
-            # § hy3f1z5jj@17vx9
+            # § hy3f1z5jj@6f700
             self._state = _decode(type(self._init), decode_json(value))
             return self._state
         if should_continue_as_new(shared, self._upgrade):
-            # § hy3f1z5jj@9sk5c
+            # § hy3f1z5jj@djxwj
             state = _encode(_fields(self._state), "the state of iterate")
-            # § one hy3f1z5jj.b@3cmx5
+            # § one hy3f1z5jj.b@14tnh
             raise ContinuedAsNew(None, None, shared.input, state, self._upgrade)
         return self._state

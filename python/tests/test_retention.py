@@ -198,7 +198,7 @@ async def test_a_parent_is_removed_after_its_own_retention_whatever_its_child(
         run = await env.start(adopting, id="p")
         assert await run.result() == 2
         child = env.run(kept, "child")
-        # § a1ys7at7p@6zzj9
+        # § a1ys7at7p@aw1ka
         # The parent's own retention is 30 days, its child's 90.
         await env.advance(s.days(30) + s.minutes(1))
         with pytest.raises(s.RunNotFound):
@@ -232,7 +232,7 @@ async def test_a_continued_run_expires_while_its_abandoned_child_lives(
     async with env.worker([continuing, lingering], preset="script", retention=1):
         run = await env.start(continuing, {}, id="p")
         assert await run.result() == 1
-        # § a1ys7at7p.c@v72rt
+        # § a1ys7at7p.c@erat8
         await env.advance(s.days(1) + s.minutes(1))
         assert keys(env, "archives/") == [], "the continued run"
         with pytest.raises(s.RunNotFound):
@@ -241,7 +241,7 @@ async def test_a_continued_run_expires_while_its_abandoned_child_lives(
         assert await kid.status() == "suspended"
         # § end a1ys7at7p.c
         # Its end tells a parent its retention removed: the notice is deleted unconsumed.
-        # § n0ge6zsws@adz98
+        # § n0ge6zsws@959vs
         await kid.send("go", 2)
         assert await kid.result() == 2
         await env.settle()
@@ -267,7 +267,7 @@ async def test_a_child_s_end_reaching_a_run_that_took_its_parent_s_id_is_ignored
         await env.advance(s.days(1) + s.minutes(1))
         with pytest.raises(s.RunNotFound):
             await parent.status()
-        # § n0ge6zsws@21326
+        # § n0ge6zsws@ay3e8
         stranger = await env.start(lingering, id="p")
         await env.settle()
         kid = env.run(lingering, "kid")
@@ -314,7 +314,7 @@ async def test_a_run_that_took_its_parent_s_id_adopting_its_ended_child_gets_its
             await parent.status()
         assert await env.run(late, "k4").result() == 4
     async with env.worker([returning(True), late], preset="script"):
-        # § svx76xx41@7c1yd
+        # § svx76xx41@4kv4v
         again = await env.start(returning(True), id="p4")
         assert await again.result() == 4
         # § end svx76xx41
@@ -351,7 +351,7 @@ async def _is(run: s.Run, status: str) -> bool:
 
 
 async def test_a_cancel_reaching_a_child_past_its_retention_is_dropped() -> None:
-    # § n0ge6zsws@dh8st
+    # § n0ge6zsws@99ywh
     store = MemoryStore("retention-cancel-gone")
     async with await s.Substantial._create(store) as sub:
         async with script(sub, [owing, lingering]):
@@ -363,7 +363,7 @@ async def test_a_cancel_reaching_a_child_past_its_retention_is_dropped() -> None
 
 
 async def test_a_cancel_never_reaches_a_run_that_took_its_child_s_id() -> None:
-    # § n0ge6zsws@wfzff
+    # § n0ge6zsws@fsnfa
     store = MemoryStore("retention-cancel-retaken")
     async with await s.Substantial._create(store) as sub, script(sub, [owing, lingering]):
         run = await child_gone(store, sub)
@@ -383,7 +383,7 @@ async def test_a_retention_change_reaches_only_the_runs_that_end_after_it(
     async with env.worker([quick], preset="script"):
         after = await env.start(quick, id="after")
         assert await after.result() == 1
-        # § a1ys7at7p.b@ek9wm
+        # § a1ys7at7p.b@vd65r
         await env.advance(s.days(3))
         with pytest.raises(s.RunNotFound):
             await before.status()

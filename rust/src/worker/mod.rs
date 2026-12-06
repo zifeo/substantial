@@ -95,7 +95,7 @@ impl Worker {
                 ));
             }
         };
-        // § dh7y75pvn.a@hzaj6
+        // § dh7y75pvn.a@m13fw
         tokio::select! {
             () = running.task.returned() => {
                 running.ended()?;
@@ -190,7 +190,7 @@ impl Worker {
 
 /// The signals that stop a served worker: SIGTERM, and Ctrl-C.
 pub(crate) struct Signals {
-    // § one k6m3smdpk@kt775
+    // § one k6m3smdpk@03cw1
     term: tokio::signal::unix::Signal,
 }
 
@@ -203,7 +203,7 @@ impl Signals {
     }
 
     async fn recv(&mut self) -> Result<()> {
-        // § dh7y75pvn.a@vqqs2
+        // § dh7y75pvn.a@8cddx
         tokio::select! {
             _ = self.term.recv() => Ok(()),
             interrupted = tokio::signal::ctrl_c() => Ok(interrupted?),

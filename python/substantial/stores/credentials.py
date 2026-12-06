@@ -11,7 +11,7 @@ from typing import Literal
 from substantial.errors import ConfigError
 
 # A provider's keys are fetched again by the first request made this close to their expiry.
-# § one kesrnhfsp@81gp4
+# § one kesrnhfsp@rd4yr
 REFRESH_BEFORE = timedelta(minutes=5)
 
 
@@ -61,7 +61,7 @@ CredentialsArg = Credentials | Password | Literal["env"] | Provider | None
 
 
 def refuse(url: str, credentials: CredentialsArg) -> None:
-    # § e9ern38bz.c@0bney
+    # § e9ern38bz.c@6hjkc
     if credentials is not None:
         raise ConfigError(f"{url!r} takes no credentials")
 
@@ -78,7 +78,7 @@ def resolve(credentials: CredentialsArg) -> Credentials | Provider:
     for them."""
     if callable(credentials) and not isinstance(credentials, Credentials | Password):
         return credentials
-    # § one e9ern38bz.c@karpr
+    # § one e9ern38bz.c@52gad
     if credentials is None:
         raise ConfigError('an S3 store needs credentials, "env", Credentials(...) or a provider')
     if isinstance(credentials, Credentials):
@@ -89,7 +89,7 @@ def resolve(credentials: CredentialsArg) -> Credentials | Provider:
         raise ConfigError(
             f'credentials are "env", Credentials(...) or a provider, not {credentials!r}'
         )
-    # § kesrnhfsp.b@sddsw
+    # § kesrnhfsp.b@bvykk
     return Credentials(
         access_key_id=_required("AWS_ACCESS_KEY_ID"),
         secret_access_key=_required("AWS_SECRET_ACCESS_KEY"),
@@ -113,7 +113,7 @@ def resolve_password(credentials: CredentialsArg) -> Password | Provider | None:
         raise ConfigError(
             f'a Redis store takes "env", Password(...), a provider or None, not {credentials!r}'
         )
-    # § one kesrnhfsp.b@gtvz8
+    # § one kesrnhfsp.b@asp2p
     return Password(_required("REDIS_PASSWORD"), os.environ.get("REDIS_USERNAME") or None)
 
 

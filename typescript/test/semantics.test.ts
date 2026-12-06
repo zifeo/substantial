@@ -178,7 +178,7 @@ test("a published key is checked as other keys", async () => {
   const sub = await Substantial.create(`memory://publish-${token()}`);
   await using _ = script(sub, [publishing]);
   const messages = await (await sub.start(publishing)).result({ timeout: LONG });
-  // § px8dv58y7.a@ywqjx
+  // § px8dv58y7.a@wxbkj
   assert.deepEqual(
     messages,
     keys.map(
@@ -197,7 +197,7 @@ eachAdapter("a published value is read while its run waits", async (store) => {
   const sub = await createOn(store);
   await using _ = script(sub, [waiting]);
   const run = await sub.start(waiting);
-  // § fx1tv8nqp.a@bw2d8
+  // § fx1tv8nqp.a@hggn2
   await eventually("the published value", async () => (await run.read("p")) === 1);
   assert.equal(await run.status(), "suspended");
   // § end fx1tv8nqp.a

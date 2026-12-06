@@ -38,7 +38,7 @@ fn parent() -> Workflow<(u32, String, String, String)> {
     Workflow::without_input("parent", |c| async move {
         let ok = c.start(&double(), N { n: 21 }).id("kid-ok").await?;
         let failing = c.start(&double(), N { n: 0 }).await?;
-        // § b7g8bsqaq.b@9a463
+        // § b7g8bsqaq.b@204sg
         let listening = c.start(&listener(), ()).await?;
         listening.send("hurry", "now").await?;
         let heard: String = listening.result().await?;
@@ -164,7 +164,7 @@ async fn a_continued_loop_starts_from_the_carried_state_alone() {
         .start()
         .unwrap();
     let run = sub.start(&shrinking, ()).await.unwrap();
-    // § hy3f1z5jj@xdb5c
+    // § hy3f1z5jj@1g9n8
     let last = run.result().timeout(LONG).await.unwrap();
     assert_eq!(serde_json::Value::Object(last), serde_json::json!({"i": 3}));
     worker.shutdown().await.unwrap();
@@ -233,10 +233,10 @@ async fn continue_as_new_by_hand() {
         let sub = internal::create(ns.store).await.unwrap();
         let worker = script(&sub, &countdown).start().unwrap();
         let run = sub.start(&countdown, N { n: 3 }).await.unwrap();
-        // § ng8x15zmr@bxn1y
+        // § ng8x15zmr@ga0se
         let value: String = run.result().timeout(LONG).await.unwrap();
         assert_eq!(value, "liftoff", "{}", ns.name);
-        // § one f91jrjyjy.a@qs64b
+        // § one f91jrjyjy.a@7v25y
         assert_eq!(run.status().await.unwrap(), RunStatus::Completed);
         worker.shutdown().await.unwrap();
     }
@@ -261,7 +261,7 @@ async fn a_parent_waits_until_a_child_is_done() {
         let sub = internal::create(ns.store).await.unwrap();
         let worker = script(&sub, (waiter(), double())).start().unwrap();
         let run = sub.start(&waiter(), ()).await.unwrap();
-        // § yb61qtt3s.c@8zjma
+        // § yb61qtt3s.c@3yttn
         let done = run.result().timeout(LONG).await.unwrap();
         assert_eq!(done, (false, true, 4), "{}", ns.name);
         worker.shutdown().await.unwrap();
@@ -280,7 +280,7 @@ async fn a_loop_state_is_an_object() {
         let sub = internal::create(ns.store).await.unwrap();
         let worker = script(&sub, &scalar).start().unwrap();
         let run = sub.start(&scalar, ()).await.unwrap();
-        // § ev8h2ngd8@n1eay
+        // § ev8h2ngd8@d3f0z
         assert!(run.result().timeout(LONG).await.unwrap(), "{}", ns.name);
         worker.shutdown().await.unwrap();
     }
@@ -305,7 +305,7 @@ async fn a_child_id_taken_by_another_run_fails_the_child() {
         let taken = sub.start(&double(), N { n: 1 }).id("taken").await.unwrap();
         assert_eq!(taken.result().timeout(LONG).await.unwrap(), 2);
         let run = sub.start(&w, ()).await.unwrap();
-        // § yb61qtt3s.d@p63ak
+        // § yb61qtt3s.d@nvkj4
         let kind = run.result().timeout(LONG).await.unwrap();
         assert_eq!(kind, "RunExists", "{}", ns.name);
         worker.shutdown().await.unwrap();
@@ -324,7 +324,7 @@ async fn two_children_with_one_id_from_one_run_raise_invalid_argument() {
         let sub = internal::create(ns.store).await.unwrap();
         let worker = script(&sub, (twins.clone(), double())).start().unwrap();
         let run = sub.start(&twins, ()).await.unwrap();
-        // § yb61qtt3s.b@n2rtx
+        // § yb61qtt3s.b@28gh7
         let (refused, value) = run.result().timeout(LONG).await.unwrap();
         assert!(refused, "{}", ns.name);
         assert_eq!(value, 42, "{}: the first child stands", ns.name);
@@ -335,7 +335,7 @@ async fn two_children_with_one_id_from_one_run_raise_invalid_argument() {
 
 #[tokio::test]
 async fn a_message_reaching_a_run_as_it_continues_goes_to_the_next_run() {
-    // § er426j04s@9h63x
+    // § er426j04s@d095q
     let env = Env::open(Utc.with_ymd_and_hms(2030, 1, 7, 9, 0, 0).unwrap())
         .await
         .unwrap();
@@ -355,7 +355,7 @@ async fn a_message_reaching_a_run_as_it_continues_goes_to_the_next_run() {
     let run = env.start(&looping, N { n: 0 }).id("l").await.unwrap();
     env.settle().await.unwrap();
     assert_eq!(hold.held(), 1);
-    // § dnxwdv0ac.a@6xbvm
+    // § dnxwdv0ac.a@m9vm4
     run.send("m", "hello").await.unwrap();
     assert_eq!(
         env.__keys("queues/looping/due/19700101t000000000z~l~m")
@@ -405,7 +405,7 @@ async fn a_run_knows_its_chain_through_its_continuations() {
         let sub = internal::create(ns.store).await.unwrap();
         let worker = script(&sub, (named(), naming())).start().unwrap();
         let run = sub.start(&named(), N { n: 2 }).await.unwrap();
-        // § ng8x15zmr.a@dn3wk
+        // § ng8x15zmr.a@7w5br
         assert_eq!(run.result().timeout(LONG).await.unwrap(), run.chain());
         let run = sub.start(&naming(), ()).id("naming-1").await.unwrap();
         let (own, child, theirs) = run.result().timeout(LONG).await.unwrap();

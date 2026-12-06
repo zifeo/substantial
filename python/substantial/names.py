@@ -6,7 +6,7 @@ import re
 
 from substantial.errors import InvalidArgument
 
-# § px8dv58y7@w01ma
+# § px8dv58y7@zzmr9
 _KEY = re.compile(r"[a-z0-9._-]{1,100}")
 _NAME = re.compile(r"[A-Za-z0-9._-]{1,128}")
 # § end px8dv58y7
@@ -17,15 +17,15 @@ def check_key(what: str, value: object) -> str:
     if (
         isinstance(value, str)
         and _KEY.fullmatch(value) is not None
-        # § px8dv58y7@jc1xn
+        # § px8dv58y7@91frb
         and value not in (".", "..")
         # § end px8dv58y7
-        # § px8dv58y7.b@wkxhn
+        # § px8dv58y7.b@015z8
         and not value.startswith("substantial.")
         # § end px8dv58y7.b
     ):
         return value
-    # § one px8dv58y7.a@r8wdj
+    # § one px8dv58y7.a@wgn30
     raise InvalidArgument(
         f"{what} {value!r} must match [a-z0-9._-]{{1,100}}, . and .. excepted, and not start "
         "with substantial."
@@ -36,7 +36,7 @@ def check_name(what: str, value: object) -> str:
     """Step and message names."""
     if isinstance(value, str) and _NAME.fullmatch(value) is not None:
         return value
-    # § px8dv58y7.a@6cz2b
+    # § px8dv58y7.a@57asn
     raise InvalidArgument(f"{what} {value!r} must match [A-Za-z0-9._-]{{1,128}}")
     # § end px8dv58y7.a
 
@@ -44,7 +44,7 @@ def check_name(what: str, value: object) -> str:
 def check_sent_name(value: object) -> str:
     """The name of a message sent, by a client or a workflow."""
     name = check_name("message name", value)
-    # § one j69rwh8x9@2b3v3
+    # § one j69rwh8x9@d5xcq
     if name.startswith("substantial."):
         raise InvalidArgument(f"message name {name!r} starts with substantial., which is reserved")
     return name
@@ -56,11 +56,11 @@ RESERVED_STEP = "schedule.next"
 
 def check_step_name(value: object) -> str:
     """A step name of the code: `schedule.next` is `c.schedule()`'s."""
-    # § one vnykycs34.b@ac7gy
+    # § one vnykycs34.b@sdwdg
     if value == RESERVED_STEP:
         raise InvalidArgument(f"the step name {RESERVED_STEP!r} is reserved for c.schedule()")
     name = check_name("step name", value)
-    # § one px8dv58y7.c@wr0vk
+    # § one px8dv58y7.c@pmts8
     if name.startswith("substantial."):
         raise InvalidArgument(f"step name {name!r} starts with substantial., which is reserved")
     return name

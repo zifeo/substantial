@@ -87,7 +87,7 @@ export class WorkerClock implements Clock, Owner {
   }
 
   now(): number {
-    // § x55x5yqy4.c@m8znr
+    // § x55x5yqy4.c@7xqwb
     return this.world.time.ms;
   }
 
@@ -170,7 +170,7 @@ export class WorkerClock implements Clock, Owner {
     deadline: number | undefined,
     heartbeat: Heartbeat | undefined,
   ): Promise<"timeout" | "silent" | undefined> {
-    // § vvp37rp40@2xts7
+    // § vvp37rp40@tqa56
     for (;;) {
       const at = [deadline, silentAt(heartbeat)].filter((t) => t !== undefined);
       await this.wait(futures, at.length === 0 ? undefined : Math.min(...at));

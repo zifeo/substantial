@@ -14,7 +14,7 @@ pub struct Log {
 macro_rules! level {
     ($name:ident, $level:ident) => {
         pub fn $name(&self, message: impl Display) {
-            // § k3zma9hjs.b@k8q5x
+            // § k3zma9hjs.b@e55zb
             if self.shared.live() {
                 tracing::$level!(run = self.shared.run(), "{message}");
             }

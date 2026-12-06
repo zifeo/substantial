@@ -337,7 +337,7 @@ async def test_a_child_never_takes_its_parents_budget() -> None:
     async with s.testing.Env.open(now=T0) as env, env.worker([parent, kid], preset="service"):
         run = await env.start(parent, budget={"USD": 10})
         await env.settle()
-        # § evdz71nzb@a68vs
+        # § evdz71nzb@1np54
         assert await run.read("child") == "completed"
 
 

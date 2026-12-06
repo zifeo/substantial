@@ -257,7 +257,7 @@ async def test_a_waiting_listing_on_a_closed_store_fails_at_once() -> None:
 
 
 async def test_no_cap_on_connections() -> None:
-    # § x2qrbh9jk.a@3gpdf
+    # § x2qrbh9jk.a@8m0gw
     store = open_store(require_redis("redis"), None)
 
     async def attempts_of_a_get(key: str) -> int:
@@ -409,7 +409,7 @@ async def test_an_expiry_is_the_servers_own(admin: Redis) -> None:
     store = open_store(url, None)
     obj, expiries, etags = f"{{{ns}}}:o:runs/e", f"{{{ns}}}:e", f"{{{ns}}}:t"
     try:
-        # § hxvcx7f2a@1d97q
+        # § hxvcx7f2a@z1pr2
         await store.create("runs/e", b"one", expiry=1)
         day = 86_400_000
         left = await admin.pttl(obj)
@@ -417,7 +417,7 @@ async def test_an_expiry_is_the_servers_own(admin: Redis) -> None:
         assert await admin.zscore(expiries, "runs/e") is not None
         read = await store.get("runs/e")
         assert read is not None
-        # § one rz3se15bd@zeezv
+        # § one rz3se15bd@aqx19
         assert read.etag == hashlib.sha1(b"one").hexdigest()
         assert await admin.hget(etags, "runs/e") == read.etag.encode()
         assert isinstance(await store.cas("runs/e", b"two", read.etag, expiry=None), Written)

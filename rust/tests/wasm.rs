@@ -104,7 +104,7 @@ async fn a_wasm_workflow_sleeps_then_steps_replayed_from_its_history() {
         let run = sub.start(&workflow, input).await.unwrap();
         let result = run.result().timeout(LONG).await.unwrap();
         assert_eq!(result, "hello wasm, greeting 1", "{}", ns.name);
-        // § s3vk5gvsj@2kwc4
+        // § s3vk5gvsj@a3ncz
         // One replay suspended on the sleep, and the one after it ran the step once.
         let replays = replays.lock().unwrap().clone();
         assert!(replays.contains(&"suspended"), "{}: {replays:?}", ns.name);
@@ -138,7 +138,7 @@ async fn one_source_runs_natively_and_as_a_wasm_workflow_alike() {
     let module = Module::new(&component("same_source"), BOUNDS, |_| Ok(())).unwrap();
     for ns in namespaces() {
         let sub = internal::create(ns.store).await.unwrap();
-        // § c7aw13gws@hnqxh
+        // § c7aw13gws@b9zzj
         let wasm = module.workflow("greeting-wasm");
         let worker = script(&sub, (same_source::greeting, wasm.clone()))
             .start()
@@ -185,7 +185,7 @@ async fn a_wasm_workflow_receives_a_message_or_its_timeout_passes() {
 
 #[test]
 fn a_wasm_workflow_importing_what_no_one_gives_is_refused() {
-    // § de970qkh4@pfh9d
+    // § de970qkh4@5syf7
     let refused = Module::new(&component("sleep_then_step"), BOUNDS, |_| Ok(()));
     let Err(Error::ConfigError(message)) = refused else {
         panic!("a module whose counter no one gives is loaded");
@@ -197,7 +197,7 @@ fn a_wasm_workflow_importing_what_no_one_gives_is_refused() {
 #[test]
 fn an_embedder_calls_an_export_of_its_own() {
     let module = sleep_then_step(Arc::default());
-    // § jf9zy7nf7@tze48
+    // § jf9zy7nf7@pyh1d
     let mut linker = Linker::new(module.engine());
     linker
         .define_unknown_imports_as_traps(module.component())
@@ -233,21 +233,21 @@ async fn a_wasm_workflow_past_its_bounds_traps_and_its_worker_goes_on() {
         let step_memory = start("step-memory").await.unwrap();
         let code_memory = start("code-memory").await.unwrap();
         let within = start("within").await.unwrap();
-        // § byxbyrk1c.b@w3swc
+        // § byxbyrk1c.b@qvpag
         let error = blocked(&sub, &workflow, code_time.chain()).await;
         assert_eq!(error.kind, "WasmTrap", "{}: {error:?}", ns.name);
         // § end byxbyrk1c.b
-        // § byxbyrk1c.c@sm8ah
+        // § byxbyrk1c.c@qn6y1
         let cause = step_time.result().timeout(LONG).await.unwrap();
         assert_eq!(cause, "StepTimeout", "{}", ns.name);
         // § end byxbyrk1c.c
-        // § byxbyrk1c.a@517gc
+        // § byxbyrk1c.a@ztxnc
         let cause = step_memory.result().timeout(LONG).await.unwrap();
         assert_eq!(cause, "WasmTrap", "{}", ns.name);
         let error = blocked(&sub, &workflow, code_memory.chain()).await;
         assert_eq!(error.kind, "WasmTrap", "{}: {error:?}", ns.name);
         // § end byxbyrk1c.a
-        // § jy9pjegjy.b@4vjtk
+        // § jy9pjegjy.b@6db8t
         // A step tried thrice if it failed retryably.
         let kinds = kinds(&step_memory).await;
         assert!(
@@ -265,7 +265,7 @@ async fn a_wasm_workflow_past_its_bounds_traps_and_its_worker_goes_on() {
 #[test]
 fn bounds_with_no_memory_or_under_a_tick_are_refused() {
     let wasm = component("receive_with_timeout");
-    // § byxbyrk1c.d@h8eat
+    // § byxbyrk1c.d@gszy9
     for limits in [
         Limits {
             memory: 0,
@@ -289,7 +289,7 @@ async fn a_wasm_workflow_awaits_its_calls_through_any_combinator() {
         let sub = internal::create(ns.store).await.unwrap();
         let workflow = module.workflow("edges");
         let worker = script(&sub, workflow.clone()).start().unwrap();
-        // § gtezqzzdn@tqv8q
+        // § gtezqzzdn@9wrdc
         for (edge, slept) in [("unordered", "2"), ("join-all", "40")] {
             let input = serde_json::json!({ "edge": edge });
             let run = sub.start(&workflow, input).id(edge).await.unwrap();
@@ -308,7 +308,7 @@ async fn a_wasm_workflow_duration_past_the_longest_blocks_its_run_and_the_worker
         let sub = internal::create(ns.store).await.unwrap();
         let workflow = module.workflow("edges");
         let worker = script(&sub, workflow.clone()).start().unwrap();
-        // § b60bm4szk@a2thv
+        // § b60bm4szk@a0x0n
         for edge in ["huge-sleep", "huge-receive", "max-sleep"] {
             let input = serde_json::json!({ "edge": edge });
             let run = sub.start(&workflow, input).id(edge).await.unwrap();
@@ -349,7 +349,7 @@ async fn a_wasm_workflow_returning_a_verb_error_ends_as_the_host_code_would() {
         let input = serde_json::json!({ "edge": "timeout-returned" });
         let wasm_run = sub.start(&workflow, input).id("wasm").await.unwrap();
         let native_run = sub.start(&native, ()).id("native").await.unwrap();
-        // § q2x1ma914@8qnke
+        // § q2x1ma914@wn089
         let ended = |r: substantial::Result<_>| match r {
             Err(Error::RunFailed { error, .. }) => *error,
             other => panic!("{}: ended {other:?}", ns.name),
@@ -391,7 +391,7 @@ async fn a_workflow_of_the_embedder_runs_the_wasm_workflows_its_runs_name() {
         let shelf = Shelf::default();
         let workflow = by_name(shelf.clone());
         let worker = script(&sub, workflow.clone()).start().unwrap();
-        // § c53nbqaa7@xn2v4
+        // § c53nbqaa7@khanb
         // Loaded once the worker serves: what a Wasm workflow published later is.
         let bumps = Arc::new(AtomicU32::new(0));
         let greeter = sleep_then_step(bumps.clone());
@@ -449,7 +449,7 @@ async fn a_wasm_run_ends_on_another_worker_that_loads_its_module_anew() {
         })
         .await;
         worker.shutdown().await.unwrap();
-        // § c53nbqaa7.a@ecv2k
+        // § c53nbqaa7.a@w4th4
         // Another process: its own module, loaded anew from the same bytes.
         let greeter = sleep_then_step(bumps_second.clone());
         (second.lock().unwrap()).insert("sleep_then_step".into(), greeter);
@@ -551,7 +551,7 @@ async fn the_time_of_the_code_counts_anew_from_each_verb_it_calls() {
     let sub = internal::create(ns.store).await.unwrap();
     let workflow = module.workflow("bounds");
     let worker = script(&sub, workflow.clone()).start().unwrap();
-    // § byxbyrk1c.b@qy0vs
+    // § byxbyrk1c.b@3e5ye
     let segments = serde_json::json!({"past": "segments", "spins": 50_000, "segments": 600});
     let segments = sub.start(&workflow, segments).id("segments").await.unwrap();
     let whole = serde_json::json!({"past": "segments", "spins": 30_000_000, "segments": 1});
@@ -582,7 +582,7 @@ async fn a_wasm_workflow_runs_its_branches_at_once_in_the_order_it_calls() {
             ns.name
         );
         let history = run.history().await.unwrap();
-        // § gtezqzzdn@z091g
+        // § gtezqzzdn@vnxwk
         // Both timers taken before either fired: the branches ran at once.
         let kinds: Vec<&str> = history.iter().map(|e| e.kind.as_str()).collect();
         assert_eq!(
@@ -592,7 +592,7 @@ async fn a_wasm_workflow_runs_its_branches_at_once_in_the_order_it_calls() {
             ns.name
         );
         // § end gtezqzzdn
-        // § gtezqzzdn.a@s79xg
+        // § gtezqzzdn.a@hx1n0
         // The longer sleep, called first, is the first timer.
         let timers: Vec<_> = (history.iter())
             .filter(|e| e.kind == "timer")
@@ -611,7 +611,7 @@ async fn a_wait_that_nothing_would_end_traps() {
         let sub = internal::create(ns.store).await.unwrap();
         let workflow = module.workflow("edges");
         let worker = script(&sub, workflow.clone()).start().unwrap();
-        // § gtezqzzdn.c@feewm
+        // § gtezqzzdn.c@9wnjr
         for edge in ["wait-none", "wait-taken"] {
             let input = serde_json::json!({ "edge": edge });
             let run = sub.start(&workflow, input).id(edge).await.unwrap();
@@ -632,7 +632,7 @@ async fn every_replay_and_every_attempt_runs_in_an_instance_of_its_own() {
         let worker = script(&sub, workflow.clone()).start().unwrap();
         let input = serde_json::json!({ "edge": "fresh" });
         let run = sub.start(&workflow, input).id("fresh").await.unwrap();
-        // § s3vk5gvsj@2q7f0
+        // § s3vk5gvsj@6mpe7
         // Each count starts from zero: no replay or attempt saw another's memory.
         assert_eq!(
             run.result().timeout(LONG).await.unwrap(),
@@ -655,7 +655,7 @@ async fn the_code_calling_what_a_step_calls_and_a_step_calling_a_verb_trap() {
         let worker = script(&sub, (edges.clone(), greeter.clone()))
             .start()
             .unwrap();
-        // § mry4d64zv.a@bddqm
+        // § mry4d64zv.a@ek8r6
         let input = serde_json::json!({ "edge": "code-step-key" });
         let keyed = sub.start(&edges, input).id("code-step-key").await.unwrap();
         let error = blocked(&sub, &edges, keyed.chain()).await;
@@ -686,7 +686,7 @@ async fn a_step_that_export_does_not_list_fails_not_retryable() {
         let worker = script(&sub, workflow.clone()).start().unwrap();
         let input = serde_json::json!({ "edge": "unlisted" });
         let run = sub.start(&workflow, input).id("unlisted").await.unwrap();
-        // § ztt9a58wy.d@460cf
+        // § ztt9a58wy.d@va73q
         assert_eq!(
             run.result().timeout(LONG).await.unwrap(),
             "Error false",
@@ -720,7 +720,7 @@ async fn a_wasm_workflow_blocks_on_what_json_cannot_hold_and_fails_as_its_steps_
             let input = serde_json::json!({ "failure": failure });
             sub.start(&workflow, input).id(failure)
         };
-        // § ea0fw6qrw.b@p5rzx
+        // § ea0fw6qrw.b@1rk83
         for (failure, kind) in [
             ("nan-result", "Json"),
             ("nan-message", "InvalidArgument"),
@@ -732,7 +732,7 @@ async fn a_wasm_workflow_blocks_on_what_json_cannot_hold_and_fails_as_its_steps_
             assert_eq!(error.kind, kind, "{}: {failure}", ns.name);
         }
         // § end ea0fw6qrw.b
-        // § ztt9a58wy.c@ez2kw
+        // § ztt9a58wy.c@akwq2
         for (failure, cause, retried) in [
             ("nan-value", ("Json", false), false),
             ("step-error", ("Error", true), true),
@@ -753,7 +753,7 @@ async fn a_wasm_workflow_blocks_on_what_json_cannot_hold_and_fails_as_its_steps_
             assert_eq!(was_retried, retried, "{}: {failure} {kinds:?}", ns.name);
         }
         // § end ztt9a58wy.c
-        // § q2x1ma914@vmvnv
+        // § q2x1ma914@exga6
         let run = start("own-failure").await.unwrap();
         let native = native_run.result().timeout(LONG).await;
         let Err(Error::RunFailed { error: native, .. }) = native else {
@@ -790,7 +790,7 @@ async fn an_abandoned_attempt_stops_at_once_and_a_host_error_traps_its_attempt()
         let worker = script(&sub, (spinning.clone(), failing.clone()))
             .start()
             .unwrap();
-        // § ztt9a58wy.b@639wb
+        // § ztt9a58wy.b@ftxzy
         let input = serde_json::json!({ "name": "spin" });
         let spun = sub.start(&spinning, input).id("spin").await.unwrap();
         assert_eq!(
@@ -804,7 +804,7 @@ async fn an_abandoned_attempt_stops_at_once_and_a_host_error_traps_its_attempt()
         tokio::time::sleep(Duration::from_millis(200)).await;
         assert_eq!(bumps.load(Ordering::SeqCst), after, "{}", ns.name);
         // § end ztt9a58wy.b
-        // § jy9pjegjy.c@adpdf
+        // § jy9pjegjy.c@g003g
         let input = serde_json::json!({ "name": "wasm" });
         let down = sub.start(&failing, input).id("down").await.unwrap();
         let (error, cause) = failed(&down).await;
@@ -833,7 +833,7 @@ fn wat(wat: &str) -> Vec<u8> {
 
 #[test]
 fn a_module_with_threads_does_not_compile() {
-    // § ad2tnbnvg@b5d0x
+    // § ad2tnbnvg@8d2qk
     let shared = wat("(component (core module (memory 1 1 shared)))");
     let Err(Error::ConfigError(message)) = Module::new(&shared, BOUNDS, |_| Ok(())) else {
         panic!("a module with a shared memory loaded");
@@ -850,7 +850,7 @@ fn a_module_of_another_minor_version_of_the_world_is_refused() {
                 (instance (export "chain" (func (result string))))))"#
         ))
     };
-    // § j67tqxstm.a@tydnh
+    // § j67tqxstm.a@0m7hq
     let Err(Error::ConfigError(message)) = Module::new(&importing("0.2.0"), BOUNDS, |_| Ok(()))
     else {
         panic!("a module of the world 0.2.0 loaded");
@@ -873,7 +873,7 @@ async fn a_module_whose_workflow_has_other_types_loads_then_blocks_its_runs() {
             (func $f (canon lift (core func $i "f")))
             (instance $w (export "run" (func $f)) (export "step" (func $f)))
             (export "substantial:wasm/workflow@0.1.0" (instance $w)))"#);
-    // § jf9zy7nf7.a@8w42q
+    // § jf9zy7nf7.a@5erjz
     let module = Module::new(&other, BOUNDS, |_| Ok(())).unwrap();
     for ns in namespaces() {
         let sub = internal::create(ns.store).await.unwrap();

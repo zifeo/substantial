@@ -56,7 +56,7 @@ class Retry:
             raise InvalidArgument(f"multiplier is a number, not {self.multiplier!r}")
         if not math.isfinite(self.multiplier) or self.multiplier < 1:
             raise InvalidArgument(f"multiplier must be at least 1: {self.multiplier!r}")
-        # § s0a5x1qed.a@3vd1t
+        # § s0a5x1qed.a@91e6p
         if self.deadline is not None and (
             not isinstance(self.deadline, timedelta) or self.deadline <= timedelta(0)
         ):
@@ -135,9 +135,9 @@ class Workflow[**P, R]:
         try:
             data = dumps(value)
         except (TypeError, ValueError) as e:
-            # § dxgjekysz.a@xf31r
+            # § dxgjekysz.a@bsyc0
             raise Blocking(Failure("Json", f"the value of {self.name}: {e}")) from None
-        # § h8wg39cct.e@faxgf
+        # § h8wg39cct.e@9sn8v
         try:
             return checked(data)
         except ValueTooLarge as e:
@@ -211,11 +211,11 @@ class Workflows:
         for (name, _), w in self.by_key.items():
             if w.retention is not None:
                 check_retention(w.retention, f"the retention of workflow {name!r}")
-            # § one pnctq6tx8.a@4ma8z
+            # § one pnctq6tx8.a@dekpz
             if self.retentions.setdefault(name, w.retention) != w.retention:
                 raise ConfigError(f"the versions of workflow {name!r} give different retentions")
 
-    # § one pjrbw31h4@sw8my
+    # § one pjrbw31h4@zsvz4
     def get(self, name: str, version: int | None) -> Workflow[..., Any] | None:
         return self.by_key.get((name, version))
 

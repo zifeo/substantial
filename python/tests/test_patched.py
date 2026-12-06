@@ -40,7 +40,7 @@ async def test_a_patch_is_true_live_and_on_replay_and_false_in_an_older_history(
             await env.settle()
             for run in (older, newer):
                 await run.send("b")
-            # § hbsrjm0w2@yvjgw
+            # § hbsrjm0w2@9jq9g
             assert await older.result() == [False, True], "past its point, then live"
             assert await newer.result() == [True, True], "recorded, then live"
             patches = [e.data for e in await newer.history() if e.kind == "patched"]
@@ -63,6 +63,6 @@ async def test_a_patch_id_outside_the_rules_is_refused() -> None:
         env.worker([misnamed], preset="script"),
     ):
         run = await env.start(misnamed)
-        # § hbsrjm0w2.a@w6yz1
+        # § hbsrjm0w2.a@wtj0n
         assert 'patch id "Not a label" is invalid' in await run.result()
         # § end hbsrjm0w2.a

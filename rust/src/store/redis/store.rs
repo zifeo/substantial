@@ -183,7 +183,7 @@ impl Shared {
         what: &str,
         created: bool,
     ) -> Result<(), Failure> {
-        // § htbc4k715@wr84j
+        // § htbc4k715@mvqmp
         let fault = |m: String| -> Failure {
             if created {
                 Fault::Ambiguous(m).into()
@@ -195,7 +195,7 @@ impl Shared {
             Err(Failure::Fault(Fault::Transient(e))) => return Err(fault(format!("{what}: {e}"))),
             other => other?,
         };
-        // § dfd6vt90h.e@90hm9
+        // § dfd6vt90h.e@wehxm
         let waited: Result<Vec<i64>, _> = ::redis::cmd("WAITAOF")
             .arg(1)
             .arg(replicas)
@@ -245,7 +245,7 @@ impl Shared {
             counted.replicas
         };
         if replicas == 0 && self.connector.location.topology != Topology::Standalone {
-            // § htbc4k715.c@xqvtb
+            // § htbc4k715.c@s1xcp
             return Err(Fault::Transient(format!("{} has no replica online", primary.at)).into());
         }
         Ok(replicas)
@@ -319,7 +319,7 @@ impl Shared {
         etag: &str,
         expiry: Option<u32>,
     ) -> Result<Cas, Failure> {
-        // § rz3se15bd@6qmfq
+        // § rz3se15bd@6cda3
         let mut lease = primary.lease(&self.connector).await?;
         self.replicas(&primary, &mut lease.conn).await?;
         let written: i64 = ::redis::cmd("EVALSHA")
@@ -345,7 +345,7 @@ impl Shared {
             _ => Cas::Mismatch,
         };
         let what = format!("cas {key}");
-        // § one htbc4k715.g@g2bhe
+        // § one htbc4k715.g@sx2eb
         let written = matches!(outcome, Cas::Written { .. });
         self.durable(&primary, &mut lease.conn, &what, written)
             .await?;
@@ -365,7 +365,7 @@ impl Shared {
         command: ::redis::Cmd,
         resolving: bool,
     ) -> Result<Value, Failure> {
-        // § htbc4k715.a@6pqg9
+        // § htbc4k715.a@ev57j
         let mut lease = primary.lease(&self.connector).await?;
         let (found, _): (Value, i64) = ::redis::pipe()
             .add_command(command)
@@ -445,7 +445,7 @@ impl Shared {
     }
 
     async fn remove(&self, primary: Arc<Primary>, key: &str) -> Result<(), Failure> {
-        // § htbc4k715.a@m2yk7
+        // § htbc4k715.a@4mpdd
         let mut lease = primary.lease(&self.connector).await?;
         let _: Value = ::redis::cmd("EVALSHA")
             .arg(&DELETE.sha)
@@ -470,7 +470,7 @@ impl Shared {
 
 /// The expiry of a write in ms for the scripts, 0 for none.
 fn expiry_ms(expiry: Option<u32>) -> u64 {
-    // § hxvcx7f2a@8hrx4
+    // § hxvcx7f2a@pw4pg
     expiry.map_or(0, |d| u64::from(d) * DAY_MS)
 }
 
@@ -502,7 +502,7 @@ impl RedisStore {
     ) -> Result<Self> {
         retry.validate()?;
         let auth = credentials.redis()?;
-        // § htbc4k715.d@b2mra
+        // § htbc4k715.d@qgthz
         let tag = format!("{{{}}}", location.namespace);
         let cluster = location.topology == Topology::Cluster;
         let channel = format!("{tag}:c");

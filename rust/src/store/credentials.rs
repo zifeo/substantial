@@ -172,7 +172,7 @@ fn sdk_keys(
 
 impl Credentials {
     pub(crate) fn refuse(&self, url: &str) -> Result<()> {
-        // § e9ern38bz.c@eagfw
+        // § e9ern38bz.c@faxk7
         match self {
             Credentials::None => Ok(()),
             _ => Err(Error::ConfigError(format!("{url:?} takes no credentials"))),
@@ -181,7 +181,7 @@ impl Credentials {
 
     pub(crate) fn s3(&self) -> Result<S3Auth> {
         match self {
-            // § e9ern38bz.c@j853q
+            // § e9ern38bz.c@121bt
             Credentials::None => Err(Error::ConfigError(
                 "an S3 store needs credentials, Env, explicit or a provider".into(),
             )),
@@ -193,7 +193,7 @@ impl Credentials {
                 ))
             }
             Credentials::Env => {
-                // § kesrnhfsp.b@4nrkb
+                // § kesrnhfsp.b@exhaw
                 let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
                 let required = |name: &str| {
                     var(name).ok_or_else(|| Error::ConfigError(format!("{name} is not set")))
@@ -239,7 +239,7 @@ impl Credentials {
         match self {
             Credentials::None => Ok(RedisAuth::None),
             Credentials::Env => {
-                // § kesrnhfsp.b@wvxv1
+                // § kesrnhfsp.b@xy05p
                 let password = std::env::var("REDIS_PASSWORD")
                     .ok()
                     .filter(|v| !v.is_empty())
@@ -292,7 +292,7 @@ impl PasswordRefresh {
     /// The password and username a new connection authenticates with; the provider's error is
     /// the connection's.
     pub(crate) async fn fresh(&self) -> std::result::Result<(String, Option<String>), String> {
-        // § kesrnhfsp.c@889aw
+        // § kesrnhfsp.c@k7t1p
         let mut held = self.held.lock().await;
         let usable = held.as_ref().is_some_and(|p| {
             p.expires_at
@@ -312,7 +312,7 @@ impl PasswordRefresh {
 }
 
 /// Keys this close to their expiry are refreshed before a request.
-// § one kesrnhfsp@130qa
+// § one kesrnhfsp@7r9ew
 const REFRESH_BEFORE: TimeDelta = TimeDelta::minutes(5);
 
 /// The keys of a provider, refreshed before a request when they near their expiry.
@@ -331,7 +331,7 @@ impl std::fmt::Debug for Refresh {
 
 impl Refresh {
     fn usable(&self) -> bool {
-        // § kesrnhfsp@a4c2g
+        // § kesrnhfsp@vfmxy
         match &*self.held.lock().expect("never poisoned") {
             None => false,
             Some((_, None)) => true,
@@ -343,7 +343,7 @@ impl Refresh {
 
     /// Calls the provider unless the keys held are usable; its error is the request's.
     pub(crate) async fn fresh(&self) -> std::result::Result<(), String> {
-        // § kesrnhfsp.a@h16fy
+        // § kesrnhfsp.a@9gxfk
         if self.usable() {
             return Ok(());
         }

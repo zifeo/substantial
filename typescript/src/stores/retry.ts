@@ -38,7 +38,7 @@ class Backoff {
 
   /** Waits before the next attempt, or fails once every attempt is spent. */
   async next(error: string, wait: boolean): Promise<void> {
-    // § zemxe46k3@hrq6x
+    // § zemxe46k3@zdbgs
     if (this.#attempt >= this.#policy.attempts) {
       const unit = this.#attempt === 1 ? "attempt" : "attempts";
       throw new StoreFailure(`${error} (after ${this.#attempt} ${unit})`);
@@ -61,7 +61,7 @@ export async function withRetry<T>(
   op: () => Promise<T>,
   wait: Sleep = sleep,
 ): Promise<T> {
-  // § zemxe46k3@my1qw
+  // § zemxe46k3@vp40v
   const backoff = new Backoff(policy, wait);
   for (;;) {
     sent();
@@ -88,7 +88,7 @@ export async function create(
   get: () => Promise<StoreObject | undefined>,
   wait: Sleep = sleep,
 ): Promise<Create> {
-  // § pnvmmdmz4@ydske
+  // § pnvmmdmz4@0awmr
   const backoff = new Backoff(policy, wait);
   let ambiguous = false;
   // An earlier attempt left unanswered may land after the get, so a later "exists" is checked.
@@ -126,7 +126,7 @@ export async function create(
       continue;
     }
     if (outcome === "exists" && wasAmbiguous) {
-      // § pnvmmdmz4.a@5zx1s
+      // § pnvmmdmz4.a@25v4d
       ambiguous = true;
       await backoff.next("exists after an ambiguous create", false);
       continue;
@@ -146,7 +146,7 @@ export async function cas(
   get: () => Promise<StoreObject | undefined>,
   wait: Sleep = sleep,
 ): Promise<Cas> {
-  // § dqf0ythhp@6cy6w
+  // § dqf0ythhp@7rjh5
   const backoff = new Backoff(policy, wait);
   let ambiguous = false;
   let wasAmbiguous = false;
@@ -182,7 +182,7 @@ export async function cas(
       continue;
     }
     if (outcome === "mismatch" && wasAmbiguous) {
-      // § dqf0ythhp.a@8p40z
+      // § dqf0ythhp.a@wtptk
       ambiguous = true;
       await backoff.next("mismatch after an ambiguous compare-and-set", false);
       continue;

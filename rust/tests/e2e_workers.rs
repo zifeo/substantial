@@ -70,7 +70,7 @@ async fn concurrency_bounds_the_replays_at_once() {
         for run in runs {
             run.result().timeout(LONG).await.unwrap();
         }
-        // § rb377j7db@3b62r
+        // § rb377j7db@k1q58
         assert_eq!(
             probe.most.load(Ordering::SeqCst),
             concurrency,
@@ -152,7 +152,7 @@ async fn a_shutdown_past_its_grace_interrupts() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn shutdown_past_the_grace_loses_the_step_in_flight() {
-    // § ftq7bbgff.a@gd64p
+    // § ftq7bbgff.a@r7f9q
     for ns in namespaces() {
         let probe = Probe::default();
         let workflow = probe.workflow(|attempt| if attempt == 1 { 30_000 } else { 10 });
@@ -221,7 +221,7 @@ async fn a_timer_fires_while_a_step_is_in_flight() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn two_workers_racing_for_a_commit() {
-    // § rnx5b50bn@924qe
+    // § rnx5b50bn@6xkwe
     for ns in namespaces() {
         let started = Arc::new(Notify::new());
         let attempts = Arc::new(AtomicU32::new(0));
@@ -267,7 +267,7 @@ async fn two_workers_racing_for_a_commit() {
             .unwrap();
         assert_eq!(value, 2, "{}: the second worker's attempt won", ns.name);
         thaw.send(true).unwrap();
-        // § rnx5b50bn.b@21f8v
+        // § rnx5b50bn.b@5vetk
         let head = format!("runs/{}", run.chain());
         eventually("the frozen commit", async || {
             slow.cased()

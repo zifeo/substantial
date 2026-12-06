@@ -18,7 +18,7 @@ function isThenable(value: unknown): boolean {
 
 function checkPlain(fn: unknown): void {
   if (typeof fn !== "function") throw new InvalidArgument(`a handler is a function, not ${fn}`);
-  // § one aeby9bgqd.b@dww7c
+  // § one aeby9bgqd.b@0vnqf
   if (fn.constructor.name === "AsyncFunction") {
     throw new InvalidArgument("a handler is a plain function, not async");
   }
@@ -32,7 +32,7 @@ function handler<T>(fn: (value: T) => unknown, decode?: (value: unknown) => T): 
   }
   return (m) => {
     let returned: unknown;
-    // § aeby9bgqd.d@86yw9
+    // § aeby9bgqd.d@cksw9
     try {
       const json = decodeValue(m.value);
       returned = fn(decode === undefined ? (json as T) : decode(json));
@@ -40,7 +40,7 @@ function handler<T>(fn: (value: T) => unknown, decode?: (value: unknown) => T): 
       throw decodeFailure(m, `${typeName(e)}: ${messageOf(e)}`);
     }
     // § end aeby9bgqd.d
-    // § one aeby9bgqd.e@fhq4r
+    // § one aeby9bgqd.e@f8kx6
     if (isThenable(returned)) throw decodeFailure(m, "a handler returned a promise");
   };
 }

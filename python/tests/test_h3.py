@@ -89,7 +89,7 @@ async def test_a_count_that_differs_from_the_bodies_is_a_store_failure(
     h3.inline = "miscounted"
     with pytest.raises(StoreFailure, match="x-herald-inline-count") as failure:
         await store.list("q/", start_after=None, max_keys=10, wait=inline(0))
-    # § yqchtxhbj.a@zye76
+    # § yqchtxhbj.a@2hjg3
     assert failure.value.message
     assert len(h3.listed) == 1, "not retried"
 
@@ -99,7 +99,7 @@ async def test_a_server_refusing_bodies_answers_listings_without_them(
 ) -> None:
     await store.create("q/a", b"a", expiry=None)
     h3.inline = "refused"
-    # § yqchtxhbj.b@7pr7y
+    # § yqchtxhbj.b@mev5b
     listed = await store.list("q/", start_after=None, max_keys=10, wait=inline(0))
     assert listed.keys == ["q/a"]
     assert listed.etag is not None and listed.inline == {}
@@ -153,7 +153,7 @@ async def result_wait(h3: FakeH3, pad: int) -> tuple[int, int]:
 
 async def test_a_result_wait_reads_each_commit_from_its_listing(h3: FakeH3) -> None:
     got, listed = await result_wait(h3, 0)
-    # § y025f8qen.f@mt34r
+    # § y025f8qen.f@5rkb1
     assert got == 1, f"the first read alone, then {listed} listings"
     assert listed >= 2
 
@@ -203,7 +203,7 @@ async def test_a_result_wait_ended_on_the_same_etag_reads_nothing(h3: FakeH3) ->
     head = [listed for listed in h3.listed if listed.prefix.endswith(f"runs/{run.chain}")]
     changed = [listed for listed in head if listed.headers.get("x-herald-wait-etag") != listed.etag]
     assert len(head) - len(changed) >= 2, "listings that ended unchanged"
-    # § y025f8qen.g@6dabq
+    # § y025f8qen.g@3azv8
     assert len(client.got) - got == 1 + len(changed), "a read after each change alone"
 
 
@@ -373,7 +373,7 @@ async def test_a_run_ends_promptly_with_4_workflows_waiting(h3: FakeH3) -> None:
 async def test_a_bucket_is_used_whatever_its_versioning(h3: FakeH3) -> None:
     # The fake answers no versioning request: an adapter reading it would fail to open.
     url = h3.url("unversioned")
-    # § x79k6r9e5@p171q
+    # § x79k6r9e5@55v0f
     await (await Substantial.create(url, credentials=CREDENTIALS)).close()
     await (await Substantial.open(url, credentials=CREDENTIALS)).close()
     assert not [target for _, target in h3.requests if "versioning" in target]

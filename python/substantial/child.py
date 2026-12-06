@@ -22,9 +22,9 @@ def encode(value: Any, what: str) -> bytes:
     try:
         data = dumps(value)
     except (TypeError, ValueError) as e:
-        # § z6zyx22ss.c@hvbj0
+        # § z6zyx22ss.c@znqj7
         raise InvalidArgument(f"{what} is not JSON: {e}") from None
-    # § one h8wg39cct.c@w04nr
+    # § one h8wg39cct.c@wdxf9
     # silcrow:follow
     return checked(data)
 
@@ -32,22 +32,22 @@ def encode(value: Any, what: str) -> bytes:
 def input_object(input: dict[str, Any] | None) -> bytes:
     """An input as canonical JSON (RFC 8785), as the core compares a start's input byte for
     byte."""
-    # § e1dc4dar4.a@40n3v
+    # § e1dc4dar4.a@xnj02
     if input is None:
         return b"{}"
     if not isinstance(input, dict):
         raise InvalidArgument(f"an input is a JSON object, not {input!r}")
     # § end e1dc4dar4.a
     try:
-        # § aaev3rs1q@kkjy7
-        # § one z6zyx22ss.a@e95e0
+        # § aaev3rs1q@9dmch
+        # § one z6zyx22ss.a@twbhp
         # silcrow:follow
         check_json(input)
         data = rfc8785.dumps(input)
     except (ValueError, rfc8785.CanonicalizationError) as e:
-        # § one aaev3rs1q.a@3tsmk, aaev3rs1q.c@x981t
+        # § one aaev3rs1q.a@cprqb, aaev3rs1q.c@amzkq
         raise InvalidArgument(f"the input is not JSON: {e}") from None
-    # § one h8wg39cct.c@0qskf
+    # § one h8wg39cct.c@eehxn
     # silcrow:follow
     return checked(data)
 
@@ -56,7 +56,7 @@ def effective_budget(
     budget: Mapping[str, int] | None, workflow: Workflow[..., Any]
 ) -> layout.Budget | None:
     """The start's own budget, else its workflow's, else none."""
-    # § evdz71nzb.a@nrvk2
+    # § evdz71nzb.a@9msdq
     if budget is not None:
         return budget_proto(budget)
     if workflow.budget is not None:
@@ -146,13 +146,13 @@ def start[R](
     abandon: bool,
 ) -> asyncio.Future[Child[R]]:
     if not isinstance(workflow, Workflow):
-        # § bxb0ygj7m@w83g7
+        # § bxb0ygj7m@7zqd7
         raise InvalidArgument(f"start takes a workflow, not {workflow!r}")
-    # § aaev3rs1q.b@jxqf8
+    # § aaev3rs1q.b@q7byf
     data = run.Call.Start(
         workflow=workflow.name,
         input=json_value(input_object(input)),
-        # § one evdz71nzb@q5jt4
+        # § one evdz71nzb@9a9mw
         budget=effective_budget(budget, workflow),
     )
     # § end aaev3rs1q.b

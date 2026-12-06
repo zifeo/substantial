@@ -32,7 +32,7 @@ use crate::settings::StoreRetry;
 pub(super) const PAGE: u32 = 1000;
 /// A request that hangs must become an ambiguous outcome, not a stuck worker. An attempt fits a
 /// waiting listing (20 s at most) with 40 s to spare.
-// § one gvqb04830.b@gb23s
+// § one gvqb04830.b@dvy6n
 const ATTEMPT_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// The suffix of an S3 directory bucket's name.
@@ -104,7 +104,7 @@ impl S3Location {
         if bucket.is_empty() {
             return Err(invalid("names no bucket"));
         }
-        // § h1b3afst6@474qw
+        // § h1b3afst6@f2rs1
         if bucket.ends_with(DIRECTORY_BUCKET) {
             return Err(invalid(DIRECTORY_REFUSED));
         }
@@ -115,7 +115,7 @@ impl S3Location {
             ));
         }
         let allowed = |b: u8| b.is_ascii_alphanumeric() || b"._-".contains(&b);
-        // § e9ern38bz.e@3cmab
+        // § e9ern38bz.e@aha8p
         if namespace
             .split('/')
             .any(|c| c == "." || c == ".." || !c.bytes().all(allowed))
@@ -124,7 +124,7 @@ impl S3Location {
                 "the namespace's components match [A-Za-z0-9._-]+, . and .. excepted",
             ));
         }
-        // § e9ern38bz.b@7pvcz
+        // § e9ern38bz.b@b7g4f
         let mut query = BTreeMap::new();
         for (name, value) in parsed.query_pairs() {
             if query.insert(name.to_string(), value.to_string()).is_some() {
@@ -173,7 +173,7 @@ impl S3Store {
         retry.validate()?;
         let auth = credentials.s3()?;
         // Retries are `store_retry`'s alone.
-        // § gvqb04830.b@ngq79
+        // § gvqb04830.b@pet4d
         let timeouts = TimeoutConfig::builder()
             .connect_timeout(Duration::from_secs(5))
             .operation_attempt_timeout(ATTEMPT_TIMEOUT)
@@ -195,7 +195,7 @@ impl S3Store {
         };
         // No cap, as in every host: the SDK's default client, hyper's pool, opens a
         // connection per request in flight, so a waiting listing queues nothing behind it.
-        // § x2qrbh9jk.a@kdw1v
+        // § x2qrbh9jk.a@rfxqw
         // Pinned, not the newest: a newer one needs a newer SDK than the floor this crate declares.
         #[allow(deprecated)]
         let config = config
@@ -244,7 +244,7 @@ impl S3Store {
     }
 
     async fn put(&self, key: &str, bytes: &Bytes, expiry: Option<u32>) -> Result<Create, Fault> {
-        // § gvqb04830@jm1sj
+        // § gvqb04830@yc9j6
         self.fresh().await?;
         let sent = self
             .client
@@ -289,7 +289,7 @@ impl S3Store {
         etag: &str,
         expiry: Option<u32>,
     ) -> Result<Cas, Fault> {
-        // § c4fyc3wyk@kzqpr
+        // § c4fyc3wyk@395jx
         self.fresh().await?;
         let sent = self
             .client
@@ -302,7 +302,7 @@ impl S3Store {
             .send()
             .await;
         let e = match sent {
-            // § one c4fyc3wyk.b@9rrwr
+            // § one c4fyc3wyk.b@jy4ma
             Ok(out) => {
                 return match out.e_tag() {
                     Some(etag) => Ok(Cas::Written {
@@ -316,7 +316,7 @@ impl S3Store {
             Err(e) => e,
         };
         let message = describe("cas", key, &e);
-        // § c4fyc3wyk.a@b69sg
+        // § c4fyc3wyk.a@n6wj4
         match status(&e) {
             Some(412) => Ok(Cas::Mismatch),
             Some(404) if e.code() == Some("NoSuchKey") => Ok(Cas::Mismatch),
@@ -341,7 +341,7 @@ impl S3Store {
         match sent {
             Ok(out) => Ok(out.rules().to_vec()),
             Err(e) if e.code() == Some("NoSuchLifecycleConfiguration") => Ok(Vec::new()),
-            // § one cfdckf61n.a@2g0nq
+            // § one cfdckf61n.a@a6kzz
             Err(e) if status(&e) == Some(403) => Err(Fault::Permanent(format!(
                 "reading the lifecycle rules of the bucket {:?} needs the permission \
                  s3:GetLifecycleConfiguration: {}",
@@ -353,7 +353,7 @@ impl S3Store {
     }
 
     async fn read(&self, key: &str) -> Result<Option<Object>, Fault> {
-        // § gvqb04830.a@k6k6m
+        // § gvqb04830.a@06hg1
         self.fresh().await?;
         let sent = self
             .client
@@ -390,7 +390,7 @@ impl S3Store {
         self.fresh().await?;
         let mut keys = Vec::new();
         let mut after = start_after.map(|s| self.full(s));
-        // § dfd6vt90h.c@jhssy
+        // § dfd6vt90h.c@y5r8p
         while (keys.len() as u32) < max_keys {
             let page = (max_keys - keys.len() as u32).min(PAGE);
             let out = self
@@ -424,7 +424,7 @@ impl S3Store {
         max_keys: u32,
         wait: &ListWait,
     ) -> Result<Listing, Fault> {
-        // § gvqb04830.d@wtxre
+        // § gvqb04830.d@qf6nk
         self.fresh().await?;
         let send = |inline| async move {
             let page = self.page(prefix, start_after.map(|s| self.full(s)), max_keys);
@@ -433,7 +433,7 @@ impl S3Store {
         };
         let inline = wait.inline && !self.inline_refused.load(Ordering::Relaxed);
         let (mut sent, mut answer) = send(inline).await?;
-        // § yqchtxhbj.b@5v4zt
+        // § yqchtxhbj.b@fqtt3
         if inline && sent.as_ref().is_err_and(|e| status(e) == Some(501)) {
             self.inline_refused.store(true, Ordering::Relaxed);
             // The retry layer counted the refused request.
@@ -493,7 +493,7 @@ impl S3Store {
             .await;
         match sent {
             Ok(_) => Ok(()),
-            // § one dfd6vt90h.d@q0r7r
+            // § one dfd6vt90h.d@31krm
             Err(e) if e.code() == Some("NoSuchKey") => Ok(()),
             Err(e) => Err(fault("delete", key, &e)),
         }
@@ -502,7 +502,7 @@ impl S3Store {
 
 /// The tag of a write's expiry, which a lifecycle rule of the bucket expires.
 fn tagging(expiry: Option<u32>) -> Option<String> {
-    // § one c4fyc3wyk@vr1yy
+    // § one c4fyc3wyk@hypjc
     expiry.map(|d| format!("{RETENTION_TAG}={d}d"))
 }
 
@@ -510,7 +510,7 @@ const RETENTION_TAG: &str = "substantial-retention";
 
 /// Whether `rule` expires, after `days`, the keys under `prefix` tagged with that expiry.
 fn expires(rule: &LifecycleRule, prefix: &str, days: u32) -> bool {
-    // § cfdckf61n@s9zgt
+    // § cfdckf61n@a8535
     let value = format!("{days}d");
     let tagged =
         |tags: &[Tag]| matches!(tags, [tag] if tag.key() == RETENTION_TAG && tag.value() == value);
@@ -594,7 +594,7 @@ impl Store for S3Store {
     }
 
     fn open(&self) -> BoxFuture<'_, Result<()>> {
-        // § x79k6r9e5@pnpr1
+        // § x79k6r9e5@q57zj
         Box::pin(async { Ok(()) })
     }
 

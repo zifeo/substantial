@@ -55,10 +55,10 @@ pub mod __bindings {
 #[doc(hidden)]
 pub use wit_bindgen as __wit_bindgen;
 
-// § one .:c7aw13gws@ajj31
+// § one .:c7aw13gws@zf4fh
 pub use context::{Context, Log, Receive, SendFromWorkflow, Step, step_key};
 pub use error::{Error, Failure, Permanent, Raised, Result};
-// § one .:c7aw13gws@8atgr
+// § one .:c7aw13gws@1dadm
 pub use durations::{days, hours, minutes, seconds};
 pub use substantial_macros::{wasm_export as export, wasm_step as step, wasm_workflow as workflow};
 

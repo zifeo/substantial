@@ -18,7 +18,7 @@ fn version_hint(error: &Failure) -> String {
 /// JSON object of details the core records with the failures it makes, else `None`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Failure {
-    // § r3sd261h4@ze1w6
+    // § r3sd261h4@vy30s
     pub kind: String,
     pub message: String,
     pub retryable: bool,
@@ -65,7 +65,7 @@ impl From<Failure> for layout::Failure {
     }
 }
 
-// § rabbgjpb2@sw2zy
+// § rabbgjpb2@3zkba
 /// The errors of I-20 the host raises so far, and the host's own failures around the core.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -90,7 +90,7 @@ pub enum Error {
     /// whatever the code does next.
     #[error("history too large: {0}")]
     HistoryTooLarge(String),
-    // § b7wsejcvb@pt2j8
+    // § b7wsejcvb@j41hg
     #[error("cancelled: {0}")]
     Cancelled(String),
     /// The undos of a rollback ran; the run ends failed with this reason.
@@ -273,7 +273,7 @@ impl Error {
 /// any other is an error of the code, of type `Error` with its message and causes.
 impl From<anyhow::Error> for Error {
     fn from(e: anyhow::Error) -> Self {
-        // § r3sd261h4.c@w067t
+        // § r3sd261h4.c@0pf1p
         match e.downcast::<Error>() {
             Ok(e) => e,
             Err(e) => Error::Code(Failure {
@@ -479,7 +479,7 @@ pub(crate) fn run_failed_cause(
     kind: &str,
     details: Option<serde_json::Value>,
 ) -> Result<Option<Box<Failure>>> {
-    // § r3sd261h4.a@p3wxa
+    // § r3sd261h4.a@ecgh8
     if kind != "StepFailed" {
         return Ok(None);
     }

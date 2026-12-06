@@ -370,7 +370,7 @@ fn row(label: &str, t: &Tally) {
 
 fn check(label: &str, measured: Tally, expected: Tally) {
     row(label, &measured);
-    // § qashr34zn@0242y
+    // § qashr34zn@epvht
     if !measuring() {
         assert_eq!(measured, expected, "{label}");
     }
@@ -382,7 +382,7 @@ fn check_wakeups(label: &str, w: &Worked, expected: &[Tally]) {
     }
     println!("{label}: {} scans, {} listings", w.scans, w.scan_lists);
     let measured: Vec<Tally> = w.wakeups.iter().map(|(_, t)| *t).collect();
-    // § qashr34zn@7wgws
+    // § qashr34zn@r5ndj
     if !measuring() {
         assert_eq!(measured, expected, "{label}");
     }
@@ -430,13 +430,13 @@ async fn client_verbs() {
     let (run, t) = b.client(b.sub.start(&wf, K { k: 0 }).id("r")).await;
     let run = run.unwrap();
     // The chain's head, then its due entry.
-    // § one jbkv4v0we@713kt
+    // § one jbkv4v0we@8qf9r
     check("start", t, ops(2, 0, 0, 0, 0, 2));
     let (again, t) = b.client(b.sub.start(&wf, K { k: 0 }).id("r")).await;
     again.unwrap();
     // The head exists: read to compare its start, then the due entry again.
     check("start, same id and input again", t, ops(2, 0, 1, 0, 0, 3));
-    // § jbkv4v0we.b@zaarh
+    // § jbkv4v0we.b@saexm
     let (taken, t) = b.client(b.sub.start(&wf, K { k: 1 }).id("r")).await;
     assert!(matches!(taken, Err(Error::RunExists { .. })), "{taken:?}");
     check("start, id taken: RunExists", t, ops(1, 0, 1, 0, 0, 2));
@@ -446,7 +446,7 @@ async fn client_verbs() {
     assert_eq!(status.unwrap(), RunStatus::Pending);
     // The chain's head alone, wherever its run is.
     check("status, pending", t, ops(0, 0, 1, 0, 0, 1));
-    // § dva6cx6nb.c@va7hf
+    // § dva6cx6nb.c@4ndze
     let (sent, t) = b.client(run.send("m", 1)).await;
     sent.unwrap();
     check("send", t, ops(1, 0, 1, 0, 0, 2));
@@ -458,7 +458,7 @@ async fn client_verbs() {
     assert_eq!(read.unwrap(), None);
     check("read, nothing published", t, ops(0, 0, 1, 0, 0, 1));
     let missing = b.sub.run(&wf, "nobody");
-    // § dva6cx6nb@wgdt1
+    // § dva6cx6nb@7ggqp
     let (sent, t) = b.client(missing.send("m", 1)).await;
     assert!(matches!(sent, Err(Error::RunNotFound { .. })), "{sent:?}");
     // § end dva6cx6nb
@@ -466,7 +466,7 @@ async fn client_verbs() {
 
     // Polls at 0, 10, 30, 70, 150, 310, 630, 1,270, 2,550 and 5,110 ms, the interval doubling up
     // to 30 s: 10 in 6 s.
-    // § hnjtggsx7@0x1df
+    // § hnjtggsx7@ewmv7
     let (not_ended, t) = b.client(run.result().timeout(Duration::from_secs(6))).await;
     assert!(
         matches!(not_ended, Err(Error::WaitTimeout)),
@@ -489,7 +489,7 @@ async fn client_verbs() {
     );
     // § end hnjtggsx7
     let (_, t) = b.client(run.result()).await;
-    // § fw4aw2ath@g0823
+    // § fw4aw2ath@3che1
     check("result, ended", t, ops(0, 0, 1, 0, 0, 1));
     let (status, t) = b.client(run.status()).await;
     assert_eq!(status.unwrap(), RunStatus::Completed);
@@ -537,7 +537,7 @@ async fn steps_and_commit_every() {
         b.check_recorded(&label, &w, run.chain(), &[run.chain()])
             .await;
     }
-    // § wkryj60b0@9hxp4
+    // § wkryj60b0@hhqk4
     // The last step is in the end's segment; each step before it is a progress commit, the
     // head's cas and a listing of the chain's messages, made as the next one starts. A wakeup
     // reads the head, and one that runs a step takes the lease first, a cas of the head; the
@@ -630,7 +630,7 @@ async fn store_requests_priced() {
     let label = "a step, a sleep, a step, priced";
     b.check_recorded(label, &w, run.chain(), &[run.chain()])
         .await;
-    // § ap5tfnrja.b@h5prj
+    // § ap5tfnrja.b@khsqc
     let (mut put, mut get, mut list) = (0, 0, 0);
     for (_, t) in &w.wakeups {
         (put, get, list) = (put + t.put + t.cas, get + t.get, list + t.list + t.wait);
@@ -664,8 +664,8 @@ async fn three_steps_a_sleep_and_the_end() {
     internal::wake(&worker);
     run.result().timeout(LONG).await.unwrap();
     let w = b.since(mark).await;
-    // § czph3f9yv.d@shr24
-    // § gnhavbn5m@n14e3
+    // § czph3f9yv.d@v7en1
+    // § gnhavbn5m@1qxhw
     // The third step lands in the suspension, after its timer's due entry; the worker holds the
     // head for the second wakeup, which needs no GET.
     let expected = [ops(1, 4, 1, 2, 1, 9), ops(0, 1, 0, 1, 1, 3)];
@@ -740,7 +740,7 @@ async fn an_order_waits_for_its_payment() {
     let run = b.sub.start(&wf, ()).await.unwrap();
     internal::wake(&worker);
     quiet(&b.workers).await;
-    // § f91jrjyjy.b@w7xtp
+    // § f91jrjyjy.b@raxpy
     let (status, _) = b.client(run.status()).await;
     assert_eq!(status.unwrap(), RunStatus::Suspended, "an empty replay");
     // § end f91jrjyjy.b
@@ -752,7 +752,7 @@ async fn an_order_waits_for_its_payment() {
     // run reads suspended, and creates its rest marker instead of a due entry; its end deletes it.
     // The message is a due entry holding its body: one GET.
     let expected = [ops(1, 1, 1, 0, 1, 4), ops(0, 3, 1, 2, 2, 8)];
-    // § one d9vmk6y6y.b@tb5yc
+    // § one d9vmk6y6y.b@bheby
     // silcrow:follow
     check_wakeups("receive, 2 steps, end", &w, &expected);
     assert_eq!(w.scans, 2, "each wakeup found by a scan");
@@ -940,7 +940,7 @@ async fn continue_as_new_by_hand() {
             (Kind::Put, format!("runs/{next}")),
         ],
     );
-    // § czph3f9yv.f@smkzq
+    // § czph3f9yv.f@tx75d
     // The next run starts from the first's total.
     let first = run.chain();
     let archived = through(&b.workers.since(mark), first, &format!("runs/{next}"));
@@ -1001,7 +1001,7 @@ async fn a_polling_loop_compresses() {
     internal::wake(&worker);
     run.result().timeout(LONG).await.unwrap();
     let w = b.since(mark).await;
-    // § hdzwp5tnf@3b0na
+    // § hdzwp5tnf@gjaj9
     // An iteration: its lease's cas, its timer's due entry and the suspension's cas, DELETE 1 for
     // the entry it was woken by, and a GET of the head at its first wakeup: the worker holds it
     // after.
@@ -1157,7 +1157,7 @@ async fn an_end_with_children(end: &str, children: u32) -> (Worked, String, Vec<
     let all = worked(&b.workers.since(0));
     // The parent's end is its last segment: the wakeups its children's ends bring come after it.
     let before = worked(&b.workers.since(0)[..mark]);
-    // § m0vtdttae.e@g8x3b
+    // § m0vtdttae.e@znew8
     // Its end's fan-out to its children included.
     let mut through_end = recordable(&before, &[run.chain()]);
     assert_eq!(w.wakeups[0].0, run.chain(), "{w:?}");
@@ -1194,7 +1194,7 @@ fn minus(a: Tally, b: Tally) -> Tally {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_end_cancels_its_children() {
     for end in ["cancelled", "completed", "failed"] {
-        // § one fca4h4ker@kjrp6
+        // § one fca4h4ker@x6xss
         // silcrow:follow
         let (one, parent, _) = an_end_with_children(end, 1).await;
         let (three, three_parent, _) = an_end_with_children(end, 3).await;
@@ -1376,7 +1376,7 @@ async fn a_parent_before_its_abandoned_child() {
         .await
         .unwrap();
     let w = b.since(mark).await;
-    // § a1ys7at7p@feh38
+    // § a1ys7at7p@gpb2h
     assert_eq!(
         b.workers.expiry("runs/p2"),
         Some(30),
@@ -1446,7 +1446,7 @@ async fn an_idle_worker_lists_each_workflow_every_max_idle() {
     println!("idle 2 s, max_idle 200ms, 2 workflows: {w:?}");
     assert!(w.wakeups.is_empty());
     // A scan every max_idle, the first after the worker's phase.
-    // § one qsw5w98x3@tt1mj
+    // § one qsw5w98x3@yakke
     assert!((9..=11).contains(&w.scans), "a scan every max_idle: {w:?}");
     assert_eq!(w.scan_lists, 2 * w.scans, "a listing per workflow");
     worker.shutdown().await.unwrap();
@@ -1474,7 +1474,7 @@ async fn on_h3_a_waiting_listing_replaces_polling() {
     row("idle 6 s on h3, wait 1s, max_idle 3s", &idle);
     println!("waiting listings {}, listings {}", idle.wait, idle.list);
     // A waiting listing held `wait` then sent again, and a scan every max_idle.
-    // § qsw5w98x3.c@w3yfx
+    // § qsw5w98x3.c@b841m
     assert!((5..=7).contains(&idle.wait), "{idle:?}");
     assert!((1..=3).contains(&idle.list), "{idle:?}");
     assert_eq!(idle.ops(), idle.wait + idle.list, "{idle:?}");
@@ -1521,36 +1521,37 @@ async fn an_ended_run_expires_and_its_id_is_free_again() {
     tokio::time::sleep(Duration::from_millis(400)).await;
     internal::wake(&worker);
     let w = b.since(mark).await;
-    // § jbkv4v0we.e@bp5e0
-    // § one a1ys7at7p.a@m0c0b
+    // § one a1ys7at7p.a@n0yw7
     // silcrow:follow
     check_wakeups(
         "a run of one segment, then nothing",
         &w,
         &[ops(0, 1, 1, 1, 1, 4)],
     );
-    // § a1ys7at7p@hyf5k
+    // § a1ys7at7p@hb5qb
     assert_eq!(b.workers.expiry("runs/r"), Some(30), "the end's expiry");
     let stored = b.stored().await;
     let kinds: Vec<&str> = stored.keys().map(String::as_str).collect();
     assert_eq!(kinds, ["runs", "substantial.json"]);
-    // § qkh68yrf1@w960v
+    // § jbkv4v0we.e@vds07
     let (taken, t) = b.client(b.sub.start(&wf, K { k: 1 }).id("r")).await;
     assert!(matches!(taken, Err(Error::RunExists { .. })), "{taken:?}");
     check("start, id kept: RunExists", t, ops(1, 0, 1, 0, 0, 2));
     // As its expiry removes it.
     b.inner.delete("runs/r").await.unwrap();
+    // § qkh68yrf1@vakcj
     let (status, t) = b.client(run.status()).await;
     assert!(
         matches!(status, Err(Error::RunNotFound { .. })),
         "{status:?}"
     );
     check("status, removed: RunNotFound", t, ops(0, 0, 1, 0, 0, 1));
+    // § end qkh68yrf1
     let (again, t) = b.client(b.sub.start(&wf, K { k: 1 }).id("r")).await;
     again.unwrap();
     check("start, after the run's removal", t, ops(2, 0, 0, 0, 0, 2));
-    // § end qkh68yrf1
     // § end jbkv4v0we.e
+    // § end a1ys7at7p
     worker.shutdown().await.unwrap();
 }
 
@@ -1604,7 +1605,7 @@ async fn a_long_lived_chain_keeps_each_run_readable() {
     for (i, (run, t)) in w.wakeups.iter().enumerate() {
         row(&format!("a chain of 3 runs, wakeup {} ({run})", i + 1), t);
     }
-    // § a1ys7at7p.c@j08k1
+    // § a1ys7at7p.c@km8e5
     let head = b.current("c").await;
     let first = b.head(&head.start.clone().unwrap().previous.unwrap()).await;
     let runs = [
@@ -1662,7 +1663,7 @@ async fn three_workers_at_a_timer() {
     });
     let script = |sub: &Substantial| sub.worker(&wf).preset(Preset::Script).set("max_idle", "1h");
     let fleet = fleet(&b, 3, script).await;
-    // § qsw5w98x3.a@c9ena
+    // § qsw5w98x3.a@9a7w6
     let run = b.sub.start(&wf, ()).await.unwrap();
     internal::wake(&fleet[0].1);
     quiet(&fleet[0].0).await;
@@ -1865,7 +1866,7 @@ async fn live_runs_history_and_a_retry() {
     quiet(&b.workers).await;
     refuse.store(false, Ordering::SeqCst);
     let mark = b.workers.mark();
-    // § vb6krfmej@stpz6
+    // § vb6krfmej@fpprh
     let (retried, t) = b.client(run.retry()).await;
     retried.unwrap();
     // The head, its cas pending with the failed run's archive, the archive, the retry's pointer and
@@ -1878,7 +1879,7 @@ async fn live_runs_history_and_a_retry() {
     let compensated = b.sub.start(&undone, ()).id("u").await.unwrap();
     internal::wake(&worker);
     assert!(compensated.result().timeout(LONG).await.is_err());
-    // § vb6krfmej.a@h6p5j
+    // § vb6krfmej.a@m10h4
     let (refused, t) = b.client(compensated.retry()).await;
     assert!(
         matches!(refused, Err(Error::InvalidArgument(_))),
@@ -1924,10 +1925,10 @@ fn drained(b: &Bench, label: &str, mark: usize, expected: Tally, scans: usize) -
 async fn a_drain() {
     let b = bench().await;
     let wf = steps();
-    // § m2284agp0@vnwcw
+    // § m2284agp0@b1pef
     let mark = b.workers.mark();
     b.worker(&wf).drain(SLEEP).await.unwrap();
-    // § one m2284agp0.b@a1dsa
+    // § one m2284agp0.b@pejm6
     // silcrow:follow
     drained(&b, "drain, nothing due", mark, ops(0, 0, 0, 1, 0, 1), 1);
 

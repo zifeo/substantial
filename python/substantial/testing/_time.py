@@ -116,7 +116,7 @@ class Time:
 
     async def passing(self, owner: Owner) -> None:
         """Returns once the gate is open and `owner` not paused."""
-        # § x55x5yqy4.a@e61rz
+        # § x55x5yqy4.a@0atr6
         if not self.open or owner.paused:
             done = asyncio.get_running_loop().create_future()
             done.set_result(None)
@@ -190,7 +190,7 @@ class Time:
         self, paused: Callable[[], bool], done: Callable[[], bool], what: str
     ) -> None:
         """Settles, then moves the clock from deadline to deadline until `done()`."""
-        # § x55x5yqy4.d@ter2j
+        # § x55x5yqy4.d@qxpd0
         _outside()
         async with self._lock:
             await self._settle()
@@ -206,7 +206,7 @@ class Time:
         return [w.at for w in self.parked.values() if w.at is not None and not w.owner.paused]
 
     async def _move(self, target: int) -> None:
-        # § x55x5yqy4.b@dyf12
+        # § x55x5yqy4.b@8recv
         while self.ms < target:
             self.skip(target)
             nxt = min([target, *self._deadlines()])

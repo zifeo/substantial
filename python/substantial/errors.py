@@ -15,7 +15,7 @@ class Failure:
     """A failure as recorded in a history: a type name, a message, whether a retry may help, and
     the JSON object of details the core records with the failures it makes, else None."""
 
-    # § r3sd261h4@6qb4s
+    # § r3sd261h4@hnzt6
     type: str
     message: str
     retryable: bool = False
@@ -47,7 +47,7 @@ def _object(type_: str, details: Any) -> dict[str, Any] | None:
     raise ProtocolError(f"{type_} with details {details!r}, not an object")
 
 
-# § rabbgjpb2@sqq2c
+# § rabbgjpb2@tqks2
 class SubstantialError(Exception):
     """The base of every error Substantial raises, control flow excepted."""
 
@@ -100,7 +100,7 @@ class Blocking(Exception):
         self.failure = failure
 
 
-# § b7wsejcvb.a@2fnmm
+# § b7wsejcvb.a@q00zf
 class Control(BaseException):
     """Control flow of Substantial: catch it by name only, never with a bare `except:`."""
 
@@ -332,7 +332,7 @@ def _step_failed(f: layout_pb2.Failure, failure: Failure) -> SubstantialError:
 
 def run_failed_cause(type_: str, details: Any) -> Failure | None:
     """The cause of a run failed with `type_`: a `StepFailed`'s wraps it in its details."""
-    # § r3sd261h4.a@8nypn
+    # § r3sd261h4.a@nk3c8
     if type_ != "StepFailed":
         return None
     cause = _wrapped(details)
@@ -364,5 +364,5 @@ def failure_of(e: BaseException) -> Failure:
         return e.failure
     if isinstance(e, RolledBack):
         return Failure("RolledBack", e.reason)
-    # § one r3sd261h4.c@j02nv
+    # § one r3sd261h4.c@3qa49
     return Failure(type(e).__name__, str(e))
