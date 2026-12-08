@@ -58,6 +58,8 @@ A service whose runs are all on a schedule, or that tolerates minutes of delay, 
 
 - (c) A run due after the horizon is left to the next drain.
 
+- (d) When nothing else is left by its horizon, it lets its lingering runs go, their leases cleared, and stops.
+
 ## Replay and commit
 
 **§ <a id="t916k65mb">t916k65mb</a> A store operation of a worker that still fails after its adapter's retries is issued again up to `op_retries` times, then the replay is dropped and the due entry stays for a later wakeup.**
@@ -114,7 +116,15 @@ A run whose failure ran undos is refused: the retry would give back the recorded
 
 ## Status
 
-**§ <a id="f91jrjyjy">f91jrjyjy</a><a id="gt35c42xy"></a> `status` is `pending` while no replay committed and no lease is held, `running` while a worker holds a live lease, `suspended` while the run waits on time or messages, then the run's end, and an ended run never reads `running`.**
+**§ <a id="f91jrjyjy">f91jrjyjy</a><a id="gt35c42xy"></a> ~~`status` is `pending` while no replay committed and no lease is held, `running` while a worker holds a live lease, `suspended` while the run waits on time or messages, then the run's end, and an ended run never reads `running`.~~**
+
+- (a) ~~A run that continues as new reads as its own state until its end is written, then the chain reads as its next run.~~
+
+- (b) ~~A run a worker took reads `suspended`, not `pending`, even when its first replay recorded nothing.~~
+
+Struck for [b72fmqrm4](#b72fmqrm4): a lingering run holds a live lease while it waits.
+
+**§ <a id="b72fmqrm4">b72fmqrm4</a> `status` is `pending` while no replay committed and no lease is held, `running` while a worker holds a live lease to run the run's steps, `suspended` while the run waits on time or messages, lingering or not, then the run's end, and an ended run never reads `running`.**
 
 - (a) A run that continues as new reads as its own state until its end is written, then the chain reads as its next run.
 

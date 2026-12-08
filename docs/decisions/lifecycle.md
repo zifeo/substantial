@@ -18,7 +18,7 @@ This note holds no law. It follows one run from its start to its expiry, the ord
 ## Commit and suspension
 
 8. The replay commits what it recorded by a compare-and-set of the chain's head, and of two replays the first wins ([rnx5b50bn](core/commit.md#rnx5b50bn)), and each effect it records happens once ([t8dqzpsm2](core/commit.md#t8dqzpsm2)), as often as `commit_every` says ([wkryj60b0](core/lifecycle.md#wkryj60b0)).
-9. A run that waits on time or messages suspends: the host drops its code ([d9818h4m4](workflows.md#d9818h4m4)), and the run sends nothing until its wakeup ([gnhavbn5m](core/cost.md#gnhavbn5m)). A message is an entry in its workflow's queue ([dnxwdv0ac](core/messages.md#dnxwdv0ac)) and a sleep's end is fixed when it first runs ([eqpe8dchq](core/steps.md#eqpe8dchq)).
+9. A run that waits on time or messages suspends: the host drops its code, at the end of its linger for a run that lingers ([qj5m7n52w](workflows.md#qj5m7n52w)), and the run sends nothing but its lease's renewals until its wakeup ([gnhavbn5m](core/cost.md#gnhavbn5m)). A message is an entry in its workflow's queue ([dnxwdv0ac](core/messages.md#dnxwdv0ac)) and a sleep's end is fixed when it first runs ([eqpe8dchq](core/steps.md#eqpe8dchq)).
 10. The runs of a worker that crashed are taken over once its leases expire ([bwqm3kjas.a](core/lifecycle/leases.md#bwqm3kjas)); one that leaves lets its steps end within `shutdown_grace` ([dh7y75pvn](workers.md#dh7y75pvn), [ywes67t3h](core/lifecycle.md#ywes67t3h)).
 
 ## End

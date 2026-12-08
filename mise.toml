@@ -1,0 +1,8 @@
+[tools]
+# wasm32 for the guest SDK and the Wasm workflows of rust/tests/wasm.rs.
+rust ={ version = "1.100.1", components = "clippy,rustfmt", targets = "wasm32-unknown-unknown" }
+node = "24.23.0"
+python = "3.13.18"
+uv = "0.13.12"
+"github:zifeo/silcrow" = "0.4.1"
+"github:taiki-e/parse-changelog" = "0.6.16"

@@ -831,7 +831,7 @@ await sub.worker([checkout, verify], { preset: "service", concurrency: 32 }).ser
 
 </details>
 
-A preset, `script` or `service`, sets every setting; `concurrency`, `max_idle`, `shutdown_grace`, `claim_ttl`, `continue_as_new_after`, `step_timeout` and `retention` can be overridden by name. `serve()` stops on SIGTERM or Ctrl-C, letting steps in flight end. A worker logs a warning for each run that ends failed or cancelled, and a worker that dies logs at once and fails the `result()` waits of its process. The runs of a worker that crashed are taken over by the others within 35 seconds. More in [I-18].
+A preset, `script` or `service`, sets every setting; `concurrency`, `max_idle`, `shutdown_grace`, `claim_ttl`, `continue_as_new_after`, `step_timeout`, `retention`, `linger` and `lingering` can be overridden by name. `serve()` stops on SIGTERM or Ctrl-C, letting steps in flight end. A worker logs a warning for each run that ends failed or cancelled, and a worker that dies logs at once and fails the `result()` waits of its process. The runs of a worker that crashed are taken over by the others within 35 seconds. More in [I-18].
 
 A job run on a schedule, such as a Kubernetes CronJob, drains instead of serving:
 
@@ -853,6 +853,31 @@ await sub.worker([nightly, report], { preset: "script" }).drain({ within: s.minu
 </details>
 
 `drain` serves every run due now or within 2 minutes, takes over the runs of crashed workers whose leases expire by then, and returns once nothing is due within that horizon and nothing is in flight; between two jobs no worker lists the store. A schedule it serves needs a `backfill` of at least the job's period divided by the cron's. More in [I-18] and the [integration] guide.
+
+A run that waits on its children can linger: its worker keeps its code paused and its lease for a while after each suspension, so the next wakeup resumes it with no read of its head and no replay.
+
+```python
+@s.workflow(linger=s.minutes(1))
+async def pipeline(c: s.Context, order: str) -> str:
+    job = await c.start(pack, order)
+    return await job.result()
+```
+
+<details>
+<summary>In Rust and TypeScript</summary>
+
+```rust
+#[s::workflow(linger = s::minutes(1))]
+async fn pipeline(c: s::Context, order: String) -> s::Result<String> { ... }
+```
+
+```ts
+const pipeline = s.workflow("pipeline", async (c, order: string) => { ... }, { linger: s.minutes(1) });
+```
+
+</details>
+
+A run started through the `Substantial` of a worker that serves it, and a child its worker serves, are created with that worker's lease, so their first replay reads nothing. While a run lingers its worker renews its lease every `claim_ttl / 2`, 240 writes an hour, and another worker leaves its wakeups alone: linger pays where a deployment routes each chain's wakeups to one process, which `run.holder()` names by `worker.id`. A worker lingers on `lingering` runs at most, 1,000 by default, and lets them go when it stops or drains. More in [I-18].
 
 ### Wasm workflows
 
@@ -915,6 +940,8 @@ A Wasm workflow has no network, clock or filesystem: its workflow code calls onl
 The store contract and the core's boundary are in [the reference][I-22]. What each verb does to the store, its round trips, its failure behaviour and its monthly cost on S3 are in [the architecture](https://github.com/zifeo/substantial/blob/main/docs/architecture.md).
 
 ## Development
+
+`mise install` installs the toolchain CI runs, as `mise.toml` and `mise.lock` pin it.
 
 ```sh
 cargo test --workspace

@@ -75,6 +75,9 @@ message StartPlan {
   bool upgrade = 9;
   // Signal with start: sent to the chain once the start is created or found, as a send.
   StartMessage message = 10;
+  // AgentResponse.reserved.lease of the process's agent: the head is created with it. Absent, the
+  // head holds no lease.
+  layout.v1.Lease lease = 11;
 }
 
 // A message start sends, as SendPlan's fields.
@@ -229,6 +232,13 @@ message Started {
     // its next continuation that asks for the highest version served.
     Versioned versioned = 6;
   }
+  // With StartPlan.lease, once the start created the run: the head's bytes and the etag the create
+  // answered, for AgentRequest.started.
+  message Head {
+    bytes head = 1;
+    string etag = 2;
+  }
+  Head head = 7;
   message Versioned {
     string run = 1;
     optional uint32 version = 2;
@@ -285,6 +295,8 @@ message RunState {
     RunStatus status = 2;
     // For RUN_STATUS_BLOCKED: the latest block, its error and when it is tried again.
     layout.v1.Blocked blocked = 3;
+    // The worker whose lease on the chain's head is live, running or lingering; absent without one.
+    optional string holder = 4;
   }
   oneof state {
     // The status of the chain's last run.

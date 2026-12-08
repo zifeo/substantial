@@ -92,6 +92,7 @@ class Workflow[**P, R]:
         step_timeout: timedelta | None = None,
         heartbeat_timeout: timedelta | None = None,
         retention: int | None = None,
+        linger: timedelta | None = None,
         budget: Mapping[str, int] | None = None,
     ):
         if not inspect.iscoroutinefunction(fn):
@@ -106,6 +107,8 @@ class Workflow[**P, R]:
             )
         if retention is not None and not _is_int(retention):
             raise InvalidArgument(f"a workflow retention is whole days, an int, not {retention!r}")
+        if linger is not None and not isinstance(linger, timedelta):
+            raise InvalidArgument(f"a workflow linger is a timedelta, not {linger!r}")
         if budget is not None:
             budget_proto(budget)
         self.fn: Callable[..., Awaitable[R]] = fn
@@ -117,6 +120,8 @@ class Workflow[**P, R]:
         self.heartbeat_timeout = heartbeat_timeout
         # How many whole days its runs are kept after they end, over the worker's `retention`.
         self.retention = retention
+        # How long its runs linger after each suspension, over the worker's `linger`.
+        self.linger = linger
         # The budget of its runs started without one of their own.
         self.budget = None if budget is None else dict(budget)
         self.__doc__ = fn.__doc__
@@ -161,6 +166,7 @@ def workflow(
     step_timeout: timedelta | None = None,
     heartbeat_timeout: timedelta | None = None,
     retention: int | None = None,
+    linger: timedelta | None = None,
     budget: Mapping[str, int] | None = None,
 ) -> _WorkflowDecorator: ...
 def workflow(
@@ -172,10 +178,11 @@ def workflow(
     step_timeout: timedelta | None = None,
     heartbeat_timeout: timedelta | None = None,
     retention: int | None = None,
+    linger: timedelta | None = None,
     budget: Mapping[str, int] | None = None,
 ) -> Workflow[..., Any] | _WorkflowDecorator:
     """`@workflow` or `@workflow(name=, version=, step_timeout=, heartbeat_timeout=, retention=,
-    budget=)`."""
+    linger=, budget=)`."""
     if fn is not None:
         return Workflow(fn)
     return lambda f: Workflow(
@@ -185,6 +192,7 @@ def workflow(
         step_timeout=step_timeout,
         heartbeat_timeout=heartbeat_timeout,
         retention=retention,
+        linger=linger,
         budget=budget,
     )
 
@@ -214,6 +222,15 @@ class Workflows:
             # § one pnctq6tx8.a@dekpz
             if self.retentions.setdefault(name, w.retention) != w.retention:
                 raise ConfigError(f"the versions of workflow {name!r} give different retentions")
+        # The core keeps one linger per name.
+        self.lingers: dict[str, timedelta | None] = {}
+        for (name, _), w in self.by_key.items():
+            # § one q6qn4p3r6@yne9z
+            if w.linger is not None and w.linger < timedelta(0):
+                raise ConfigError(f"the linger of workflow {name!r} is negative: {w.linger!r}")
+            # § one q6qn4p3r6.a@f7y06
+            if self.lingers.setdefault(name, w.linger) != w.linger:
+                raise ConfigError(f"the versions of workflow {name!r} give different lingers")
 
     # § one pjrbw31h4@zsvz4
     def get(self, name: str, version: int | None) -> Workflow[..., Any] | None:

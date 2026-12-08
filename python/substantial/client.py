@@ -312,14 +312,27 @@ class Substantial:
         )
         if message is not None:
             data.message.CopyFrom(_start_message(message, self._ulid(at.ms)))
-        which, started = await self._plan(plan.PlanInput(start=data))
+        reserved = self._reserve(chain, workflow.name, workflow.version)
+        if reserved is not None:
+            data.lease.CopyFrom(reserved[1])
+        try:
+            which, started = await self._plan(plan.PlanInput(start=data))
+        except BaseException:
+            if reserved is not None:
+                reserved[0]._unreserve(chain)
+            raise
+        if reserved is not None:
+            if which == "started" and started.HasField("head"):
+                reserved[0]._started(chain, started.head.head, started.head.etag)
+            else:
+                reserved[0]._unreserve(chain)
         case, value = outcome_of("start", which, started, "started")
         if case == "run_exists":
             raise RunExists(chain)
         if case == "failed":
             raise StoreError(value.message)
         if case == "versioned":
-            # § sfzkmddwj@qjpe7
+            # § sfzkmddwj@449ka
             was = value.version if value.HasField("version") else None
             log.info(
                 "schedule %s runs version %s: it moves to version %s at its next boundary that "
@@ -329,7 +342,10 @@ class Substantial:
                 workflow.version,
             )
             # § end sfzkmddwj
-        self._wake_workers(workflow.name)
+        # The worker that took the run replays it from its head, with no scan; a message's due
+        # entry is another's, which a scan finds.
+        if reserved is None or message is not None:
+            self._wake_workers(workflow.name)
         handle = self._handle(workflow, chain)
         if started.HasField("sent"):
             sent = started.sent
@@ -392,7 +408,7 @@ class Substantial:
                     f"{applied}, not {wanted}"
                 )
         # § end ey8zhz0kq.b
-        # § ey8zhz0kq.a@39h9m
+        # § ey8zhz0kq.a@2fz8g
         run = await self._start(workflow, None, id, None, None, upgrade=True)
         await run.send("schedule", wanted, id=message_id(wanted))
         # § end ey8zhz0kq.a
@@ -409,6 +425,17 @@ class Substantial:
         self, data: plan.PlanInput, read: tuple[str, Object] | None = None
     ) -> tuple[str, object]:
         return await run_plan(self._core, self._store, data, read)
+
+    def _reserve(
+        self, chain: str, workflow: str, version: int | None
+    ) -> tuple[Worker, layout.Lease] | None:
+        """The first worker of this process that takes the run at once, with the lease its head
+        is created with."""
+        for worker in list(self._workers):
+            lease = worker._reserve(chain, workflow, version)
+            if lease is not None:
+                return worker, lease
+        return None
 
     def _wake_workers(self, workflow: str) -> None:
         """Wakes the workers of this process serving `workflow`, which then list its due
@@ -563,7 +590,8 @@ class Run[R]:
         else:
             raise StoreError(value.message)
 
-    async def status(self) -> RunStatus:
+    async def _state(self) -> plan.RunState.Of:
+        """The chain's state as `status` reads it, one get of its head."""
         check_key("run id", self.chain)
         data = plan.StatusPlan(prefix="", chain=self.chain, now=self._sub._clock.now())
         case, value = outcome_of(
@@ -573,6 +601,17 @@ class Run[R]:
             raise self._not_found()
         if case == "failed":
             raise StoreError(value.message)
+        return value
+
+    async def holder(self) -> str | None:
+        """The id of the worker whose lease on the chain's head is live, running or lingering,
+        else `None`: where a deployment that routes each chain's wakeups to one process forwards
+        one."""
+        value = await self._state()
+        return value.holder if value.HasField("holder") else None
+
+    async def status(self) -> RunStatus:
+        value = await self._state()
         name = plan.RunStatus.Name(value.status).removeprefix("RUN_STATUS_").lower()
         if name == "unspecified":
             raise ProtocolError("unspecified run status")

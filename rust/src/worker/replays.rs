@@ -45,7 +45,7 @@ impl Replays {
             .as_ref()
             .map(|s| (s.workflow.as_str(), s.version))
             .unwrap_or_default();
-        // § pjrbw31h4@7qn7v
+        // § pjrbw31h4@dvd9e
         let Some(workflow) = self.workflows.get(name, version).cloned() else {
             tracing::error!(
                 run,
@@ -53,13 +53,16 @@ impl Replays {
                 ?version,
                 "replay of a workflow this worker does not serve"
             );
-            self.events
-                .push(Event::Ended(chain, replay_end::End::Dropped(b::Empty {})));
+            self.events.push(Event::Ended(
+                chain,
+                replay_end::End::Dropped(b::Empty {}),
+                false,
+            ));
             return;
         };
         // § end pjrbw31h4
         let inbox = Arc::new(Inbox::default());
-        // § aym52h8ch@bq1nt
+        // § aym52h8ch@603d4
         let step_timeout = workflow.step_timeout().unwrap_or(self.step_timeout);
         // § end aym52h8ch
         let clock = &self.host.clock;
@@ -101,6 +104,12 @@ impl Replays {
     }
 
     pub(crate) fn ended(&mut self, chain: &str) {
+        self.running.remove(chain);
+    }
+
+    /// Lets a paused replay go: it ends with nothing to report.
+    pub(crate) fn release(&mut self, chain: &str) {
+        self.tell(chain, ToReplay::Release);
         self.running.remove(chain);
     }
 }

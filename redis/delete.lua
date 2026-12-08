@@ -4,7 +4,7 @@
 --
 -- A missing key may be another delete not yet fsynced: the fence written here puts a write behind
 -- it, so the WAITAOF that follows on this connection covers it too.
--- § dfd6vt90h.d@1drmf
+-- § dfd6vt90h.d@8pxhq
 if redis.call('DEL', KEYS[1]) == 1 then
   redis.call('ZREM', KEYS[2], ARGV[1])
   redis.call('ZREM', KEYS[4], ARGV[1])

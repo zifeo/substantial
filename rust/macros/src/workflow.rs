@@ -12,6 +12,7 @@ pub fn expand(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
     let mut step_timeout: Option<Expr> = None;
     let mut heartbeat_timeout: Option<Expr> = None;
     let mut retention: Option<Expr> = None;
+    let mut linger: Option<Expr> = None;
     let mut budget: Option<Expr> = None;
     let parser = syn::meta::parser(|meta| {
         if meta.path.is_ident("name") {
@@ -24,12 +25,14 @@ pub fn expand(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
             heartbeat_timeout = Some(meta.value()?.parse()?);
         } else if meta.path.is_ident("retention") {
             retention = Some(meta.value()?.parse()?);
+        } else if meta.path.is_ident("linger") {
+            linger = Some(meta.value()?.parse()?);
         } else if meta.path.is_ident("budget") {
             budget = Some(meta.value()?.parse()?);
         } else {
             return Err(meta.error(
                 "expected `name = \"..\"`, `version = ..`, `step_timeout = ..`, \
-                 `heartbeat_timeout = ..`, `retention = ..` or `budget = ..`",
+                 `heartbeat_timeout = ..`, `retention = ..`, `linger = ..` or `budget = ..`",
             ));
         }
         Ok(())
@@ -85,6 +88,7 @@ pub fn expand(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
     let step_timeout = step_timeout.map(|t| quote!(.with_step_timeout(#t)));
     let heartbeat_timeout = heartbeat_timeout.map(|t| quote!(.with_heartbeat_timeout(#t)));
     let retention = retention.map(|r| quote!(.with_retention(#r)));
+    let linger = linger.map(|l| quote!(.with_linger(#l)));
     let budget = budget.map(|b| quote!(.with_budget(#b)));
 
     let (docs, attrs): (Vec<_>, Vec<_>) = f.attrs.drain(..).partition(|a| a.path().is_ident("doc"));
@@ -110,7 +114,7 @@ pub fn expand(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
 
             fn workflow(&self) -> ::substantial::Workflow<Self::Output> {
                 #f
-                ::substantial::Workflow::#constructor(#name, #body)#version #step_timeout #heartbeat_timeout #retention #budget
+                ::substantial::Workflow::#constructor(#name, #body)#version #step_timeout #heartbeat_timeout #retention #linger #budget
             }
         }
     })

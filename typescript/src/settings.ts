@@ -67,6 +67,9 @@ export interface Settings {
   readonly maxReplayInbox: number;
   readonly maxSeen: number;
   readonly historyWarnPercent: number;
+  /** For the workflows that set none. */
+  readonly linger: Duration;
+  readonly lingering: number;
 }
 
 /** A preset and the settings it overrides; `continueAsNewAfter: 0` compresses at every
@@ -83,9 +86,14 @@ export interface WorkerOptions {
   readonly continueAsNewAfter?: { readonly segments: number; readonly bytes: number } | 0;
   /** How many whole days an ended run is kept, unless its workflow gives one: from 1 to 36,500. */
   readonly retention?: number;
+  /** How long a run lingers after each suspension, its code paused in the worker, unless its
+   * workflow gives one; zero for none. */
+  readonly linger?: Duration;
+  /** The runs lingering at once at most, the one lingering longest let go first. */
+  readonly lingering?: number;
 }
 
-// § one yxy5pzfkp@wmy3q
+// § one yqsf3z1qs@vvwj7
 const PUBLIC = [
   "concurrency",
   "maxIdle",
@@ -94,6 +102,8 @@ const PUBLIC = [
   "continueAsNewAfter",
   "stepTimeout",
   "retention",
+  "linger",
+  "lingering",
 ];
 
 /** Every setting, overrides of the hidden ones included: for tests only. */
@@ -150,11 +160,13 @@ export function presetSettings(preset: Preset, waitingStore: boolean): Settings 
     maxSeen: 100_000,
     // § one ry26kkc7v.j@zc1jv
     historyWarnPercent: 80,
+    linger: milliseconds(0),
+    lingering: 1000,
   };
 }
 
 const LIMITS = ["maxHistoryBytes", "maxHistoryEvents", "maxReplayInbox", "maxSeen"];
-const INTS = ["concurrency", "duePage", "duePages", "historyWarnPercent", ...LIMITS];
+const INTS = ["concurrency", "duePage", "duePages", "historyWarnPercent", "lingering", ...LIMITS];
 const POSITIVE = [
   "concurrency",
   "duePage",
@@ -176,6 +188,7 @@ const DURATIONS = [
   "wait",
   "dedupWindow",
   "stepTimeout",
+  "linger",
 ];
 
 function isCount(value: unknown): value is number {
@@ -194,6 +207,7 @@ function exactly(value: unknown, keys: string[], what: string): Record<string, u
 }
 
 function validate(s: Record<string, unknown>): Settings {
+  // § q6qn4p3r6@4vy7v
   for (const name of INTS) {
     if (!isCount(s[name])) {
       throw new ConfigError(`${name} must be a non-negative integer, not ${String(s[name])}`);
@@ -204,13 +218,14 @@ function validate(s: Record<string, unknown>): Settings {
       throw new ConfigError(`${name} must be a Duration, not ${String(s[name])}`);
     }
   }
+  // § end q6qn4p3r6
   for (const name of POSITIVE) {
     const value = s[name];
     if ((value instanceof Duration ? value.ms : value) === 0) {
       throw new ConfigError(`${name} must be positive`);
     }
   }
-  for (const name of ["concurrency", "duePage", "duePages"]) {
+  for (const name of ["concurrency", "duePage", "duePages", "lingering"]) {
     if ((s[name] as number) > U32) throw new ConfigError(`${name} is too large`);
   }
   if ((s.blockedMax as Duration).ms < (s.blockedInitial as Duration).ms) {
@@ -246,20 +261,20 @@ export function resolveSettings(
   waitingStore: boolean,
   internal: boolean,
 ): Settings {
-  // § yxy5pzfkp.a@8qnpm
+  // § yqsf3z1qs.a@byka7
   if (typeof options !== "object" || options === null || !("preset" in options)) {
     throw new ConfigError("a worker needs a preset, script or service");
   }
   const { preset, ...overrides } = options;
   const base = presetSettings(preset, waitingStore) as unknown as Record<string, unknown>;
-  // § yxy5pzfkp.b@dxde3
+  // § yqsf3z1qs.b@dz9zh
   const unknown = Object.keys(overrides).filter(
     (name) => !(name in base) || !(internal || PUBLIC.includes(name)),
   );
   if (unknown.length > 0) {
     throw new ConfigError(`unknown settings ${JSON.stringify(unknown)}`);
   }
-  // § end yxy5pzfkp.b
+  // § end yqsf3z1qs.b
   const merged: Record<string, unknown> = { ...base, ...overrides };
   if (merged.continueAsNewAfter === 0) {
     merged.continueAsNewAfter = { segments: 0, bytes: 0 };

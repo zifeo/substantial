@@ -2,7 +2,7 @@
 // marker, substantial.json, and its empty markers is one of these messages in protobuf binary
 // encoding: runs/<id> a Run, a message's due entry a Message. The core alone encodes them, for every
 // host, so the bytes are the same everywhere: no map fields, whose order would vary.
-// § sqbjc1adw@d0bpm
+// § sqbjc1adw@k9a7f
 syntax = "proto3";
 
 package substantial.layout.v1;
@@ -362,6 +362,10 @@ message Lease {
   string worker = 1;
   Time at = 2;
   uint64 ttl_ms = 3;
+  // The run lingers: its worker holds its paused code between wakeups, and status reads it as
+  // suspended. Written by a suspension that lingers and by its renewals; a commit of a resumed replay
+  // writes it false.
+  bool lingering = 4;
 }
 
 enum Status {

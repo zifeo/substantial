@@ -242,13 +242,13 @@ export class RunContext implements Context {
     if (decode !== undefined && typeof decode !== "function") {
       throw new InvalidArgument("decode is a function");
     }
-    // § one c5kkpjdz5.a@48bkw
+    // § one c5kkpjdz5.a@9efmy
     const deadline = (await this.now()).getTime() + timeout.ms;
     for (;;) {
       // Not ready is the recorded `null`, which `decode` never sees.
       // § one c5kkpjdz5.b@6jyhg
       const value = await this.step(name, fn, retry === undefined ? {} : { retry });
-      // § c5kkpjdz5@cahcm
+      // § c5kkpjdz5@88qa7
       if (value !== null && value !== undefined) {
         return decode === undefined ? (value as T) : decode(value);
       }
@@ -315,7 +315,7 @@ export class RunContext implements Context {
     }
     // § one p6tzbmjaq.a@9krm7
     if (counts.timed > 0) throw bothPending(name);
-    // § p6tzbmjaq@8tb1w
+    // § p6tzbmjaq@2jr6t
     const received = this.#shared.future<T>(makeCall({ case: "receive", value: name }), decoded);
     counts.taken += 1;
     // § end p6tzbmjaq
@@ -354,7 +354,7 @@ export class RunContext implements Context {
       });
       counts.bound = true;
     }
-    // § p6tzbmjaq@86x8h
+    // § p6tzbmjaq@b08mv
     let claimed = false;
     // Claiming in the predicate keeps two receives woken by one message from both taking it.
     const claim = () => {

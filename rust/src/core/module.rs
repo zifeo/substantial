@@ -326,6 +326,7 @@ mod tests {
                 versions: vec![],
                 unversioned: Some(true),
                 retention: None,
+                linger_ms: Some(0),
             }],
             concurrency: 1,
             claim_ttl_ms: 30_000,
@@ -339,6 +340,7 @@ mod tests {
             blocked_initial_ms: 1_000,
             blocked_max_ms: 60_000,
             blocked_multiplier: 2.0,
+            lingering: Some(0),
             settings: Some(b::RunSettings {
                 continue_as_new_after_segments: 1000,
                 retention: Some(b::Retention { days: 1 }),

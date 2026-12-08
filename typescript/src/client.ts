@@ -33,7 +33,15 @@ import type {
 } from "./stores/credentials.ts";
 import { openStore } from "./stores/open.ts";
 import { type Store, StoreFailure } from "./stores/store.ts";
-import { realIncarnation, Worker, type WorkerHooks, wakeOn } from "./worker.ts";
+import {
+  realIncarnation,
+  reserve,
+  started as startedOn,
+  unreserve,
+  Worker,
+  type WorkerHooks,
+  wakeOn,
+} from "./worker.ts";
 import { type AnyWorkflow, Workflow, Workflows } from "./workflow.ts";
 
 export interface OpenOptions {
@@ -321,7 +329,7 @@ export class Substantial {
     options: StartOptions,
     upgrade: boolean,
   ): Promise<{ run: Run<O>; versioned?: plan.Started_Versioned }> {
-    // § bxb0ygj7m@wrhz2
+    // § bxb0ygj7m@z2rbm
     if (!(workflow instanceof Workflow)) {
       throw new InvalidArgument(`start takes a workflow, not ${workflow}`);
     }
@@ -335,6 +343,7 @@ export class Substantial {
     const chain =
       options.id === undefined ? this.#host.ulid(Number(at.ms)) : checkKey("run id", options.id);
     const message = options.message === undefined ? undefined : this.#message(options.message, at);
+    const reserved = this.#reserve(chain, workflow.name, workflow.version);
     const value = {
       prefix: "",
       workflow: workflow.name,
@@ -345,15 +354,29 @@ export class Substantial {
       ...(budget === undefined ? {} : { budget }),
       upgrade,
       ...(message === undefined ? {} : { message }),
+      ...(reserved === undefined ? {} : { lease: reserved.lease }),
     };
     const plan_ = create(plan.PlanInputSchema, { plan: { case: "start", value } });
-    const outcome = outcomeOf("start", await this.#plan(plan_), "started");
+    let outcome: plan.Started;
+    try {
+      outcome = outcomeOf("start", await this.#plan(plan_), "started");
+    } catch (e) {
+      if (reserved !== undefined) unreserve(reserved.worker, chain);
+      throw e;
+    }
+    if (reserved !== undefined) {
+      const head = outcome.head;
+      if (head === undefined) unreserve(reserved.worker, chain);
+      else startedOn(reserved.worker, chain, head.head, head.etag);
+    }
     const started = outcome.started;
     if (started.case === "runExists") {
       throw new RunExists(chain);
     }
     if (started.case === "failed") throw new StoreError(started.value.message);
-    this.#wake(workflow.name);
+    // The worker that took the run replays it from its head, with no scan; a message's due entry
+    // is another's, which a scan finds.
+    if (reserved === undefined || message !== undefined) this.#wake(workflow.name);
     if (message !== undefined) {
       if (outcome.sent === undefined) throw new ProtocolError(`start of ${chain} sent nothing`);
       sentOutcome(outcome.sent, chain, (w) => this.#wake(w));
@@ -408,7 +431,7 @@ export class Substantial {
     checkConfig(revision, cron, backfill);
     const wanted = config(revision, cron, backfill);
     const published = await this.run(workflow, id).read<Record<string, unknown>>("schedule");
-    // § ey8zhz0kq.b@38p0v
+    // § ey8zhz0kq.b@pm654
     if (published !== undefined) {
       const applied = {
         revision: published.revision ?? null,
@@ -466,10 +489,24 @@ export class Substantial {
     return runPlan(this.#core, this.#store, input, read, signal);
   }
 
+  /** The first worker of this process that takes the run at once, with the lease its head is
+   * created with. */
+  #reserve(
+    chain: string,
+    workflow: string,
+    version: number | undefined,
+  ): { worker: Worker; lease: layout.Lease } | undefined {
+    for (const worker of this.#workers) {
+      const lease = reserve(worker, chain, workflow, version);
+      if (lease !== undefined) return { worker, lease };
+    }
+    return undefined;
+  }
+
   /** Wakes the workers of this process serving `workflow`, which then list its due entries at
    * once instead of after `maxIdle`. */
   #wake(workflow: string): void {
-    // § c46hgkfse@mwvmw
+    // § c46hgkfse@q6r3f
     for (const worker of this.#workers) wakeOn(worker, workflow);
   }
 }

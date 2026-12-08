@@ -28,7 +28,7 @@ A call that failed is the case the ids are for: "A `start` or `send` that raised
 
 ## Waiting holds no process
 
-[d9818h4m4](workflows.md#d9818h4m4) states it: the host drops the code of a suspended run where it waits, so no process holds it, and the run sends no request until its wakeup ([gnhavbn5m](core/cost.md#gnhavbn5m)). A sleep's end is fixed when it first runs ([eqpe8dchq](core/steps.md#eqpe8dchq)).
+[qj5m7n52w](workflows.md#qj5m7n52w) states it: the host drops the code of a suspended run where it waits, at the end of its linger for a run that lingers, so no process holds it past its linger, and the run sends no request but its lease's renewals until its wakeup ([gnhavbn5m](core/cost.md#gnhavbn5m)). A sleep's end is fixed when it first runs ([eqpe8dchq](core/steps.md#eqpe8dchq)).
 
 ## No broker, no server
 

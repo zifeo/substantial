@@ -6,7 +6,7 @@ use crate::proto::boundary::v1::{
     self as b, agent_request, agent_response, plan_request, plan_response, run_request,
     run_response,
 };
-use crate::proto::layout::v1::{Amount, Cost, Time};
+use crate::proto::layout::v1::{Amount, Cost, Lease, Time};
 
 /// A machine of the core, dropped with `sub_drop` when this handle goes.
 struct Handle {
@@ -130,6 +130,11 @@ impl RunMachine {
         self.done(run_request::Request::Stored(result))
     }
 
+    /// A lingering run's wakeup, once the machine answered `idle` after a suspension that lingers.
+    pub fn resume(&self, resume: b::RunResume) -> Result<()> {
+        self.done(run_request::Request::Resume(resume))
+    }
+
     pub fn next(&self, now: Time) -> Result<b::Next> {
         match self.request(run_request::Request::Next(now))? {
             run_response::Response::Next(next) => Ok(next),
@@ -210,6 +215,39 @@ impl AgentMachine {
 
     pub fn drain(&self, until: Time) -> Result<()> {
         self.done(agent_request::Request::Drain(until))
+    }
+
+    /// The lease a start of this process creates the run's head with, when the agent takes the
+    /// run at once.
+    pub fn reserve(
+        &self,
+        run: String,
+        workflow: String,
+        version: Option<u32>,
+        now: Time,
+    ) -> Result<Option<Lease>> {
+        let reserve = agent_request::Reserve {
+            run,
+            workflow,
+            version,
+            now: Some(now),
+        };
+        match self.request(agent_request::Request::Reserve(reserve))? {
+            agent_response::Response::Reserved(r) => Ok(r.lease),
+            other => Err(unexpected("reserved", other)),
+        }
+    }
+
+    pub fn started(&self, run: String, head: Vec<u8>, etag: String) -> Result<()> {
+        self.done(agent_request::Request::Started(agent_request::Started {
+            run,
+            head,
+            etag,
+        }))
+    }
+
+    pub fn unreserve(&self, run: String) -> Result<()> {
+        self.done(agent_request::Request::Unreserve(run))
     }
 }
 

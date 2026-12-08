@@ -31,9 +31,14 @@ pub(crate) enum ToReplay {
         won: bool,
         inbox: Vec<b::InboxMessage>,
         cost: Option<Box<layout::Cost>>,
+        linger: bool,
     },
     Claimed,
     Stop,
+    /// A paused run's wakeup, and the earliest due entry it serves.
+    Resume(Box<b::RunResume>, Option<layout::Time>),
+    /// A paused run let go.
+    Release,
 }
 
 /// What every replay of a worker shares.
@@ -71,8 +76,7 @@ pub(crate) async fn replay(
     inbox: Arc<Inbox<ToReplay>>,
 ) {
     let run = input.run.clone();
-    let (started, now) = (host.clock.seconds(), host.clock.now());
-    let mut committed = None;
+    let mut report = Report::new(&host, chain.clone(), due_at, events.clone());
     let driven = drive(
         &host,
         &chain,
@@ -81,31 +85,75 @@ pub(crate) async fn replay(
         input,
         &events,
         &inbox,
-        &mut committed,
+        &mut report,
     );
     let end = match driven.await {
-        Ok(end) => end,
+        Ok(Some(end)) => end,
+        Ok(None) => return,
         Err(e) => {
             tracing::error!(run, error = %e, "replay dropped");
             replay_end::End::Dropped(b::Empty {})
         }
     };
-    let ended = match (&end, committed) {
-        (replay_end::End::Dropped(_), _) => "dropped",
-        (replay_end::End::Blocked(_), _) => "blocked",
-        (_, Some(CommitKind::Suspend)) => "suspended",
-        (_, Some(CommitKind::End)) => "ended",
-        _ => "idle",
-    };
-    host.tell(&events, || {
-        Observed::Replay(observe::Replay {
-            workflow: workflow.name().to_owned(),
-            delay: due_at.map(|due| (now.ms - due.ms) as f64 / 1000.0),
-            seconds: host.clock.seconds() - started,
-            end: ended,
-        })
-    });
-    events.push(Event::Ended(chain, end));
+    report.ended(&workflow, end, false);
+}
+
+/// What the agent and the observer are told of a replay's end, or of a resumed one's.
+struct Report {
+    host: Host,
+    chain: String,
+    events: Arc<Inbox<Event>>,
+    started: f64,
+    now: layout::Time,
+    due_at: Option<layout::Time>,
+    committed: Option<CommitKind>,
+}
+
+impl Report {
+    fn new(
+        host: &Host,
+        chain: String,
+        due_at: Option<layout::Time>,
+        events: Arc<Inbox<Event>>,
+    ) -> Self {
+        Self {
+            host: host.clone(),
+            chain,
+            events,
+            started: host.clock.seconds(),
+            now: host.clock.now(),
+            due_at,
+            committed: None,
+        }
+    }
+
+    /// Reports `end`; `paused` when the code stays paused for a `resume` or a `release`.
+    fn ended(&self, workflow: &Untyped, end: replay_end::End, paused: bool) {
+        let ended = match (&end, self.committed) {
+            (replay_end::End::Dropped(_), _) => "dropped",
+            (replay_end::End::Blocked(_), _) => "blocked",
+            (_, Some(CommitKind::Suspend)) => "suspended",
+            (_, Some(CommitKind::End)) => "ended",
+            _ => "idle",
+        };
+        let (host, now, due_at) = (&self.host, self.now, self.due_at);
+        host.tell(&self.events, || {
+            Observed::Replay(observe::Replay {
+                workflow: workflow.name().to_owned(),
+                delay: due_at.map(|due| (now.ms - due.ms) as f64 / 1000.0),
+                seconds: host.clock.seconds() - self.started,
+                end: ended,
+            })
+        });
+        self.events
+            .push(Event::Ended(self.chain.clone(), end, paused));
+    }
+
+    /// A resumed replay, timed and reported as a replay of its own.
+    fn resumed(&mut self, due_at: Option<layout::Time>) {
+        (self.started, self.now) = (self.host.clock.seconds(), self.host.clock.now());
+        (self.due_at, self.committed) = (due_at, None);
+    }
 }
 
 /// An attempt's call, attempt, outcome and charges, or the panic of its step.
@@ -163,9 +211,11 @@ async fn drive(
     input: b::RunInput,
     events: &Arc<Inbox<Event>>,
     inbox: &Arc<Inbox<ToReplay>>,
-    committed: &mut Option<CommitKind>,
-) -> Result<replay_end::End> {
-    let dropped = Ok(replay_end::End::Dropped(b::Empty {}));
+    report: &mut Report,
+) -> Result<Option<replay_end::End>> {
+    let dropped = Ok(Some(replay_end::End::Dropped(b::Empty {})));
+    // The last commit won lingers: at `idle` the code stays paused.
+    let mut lingers = false;
     let run = input.run.clone();
     let start = input
         .start
@@ -182,20 +232,20 @@ async fn drive(
         step_timeout,
         workflow.heartbeat_timeout(),
     );
-    // § g4kv2kj51@f85j6
+    // § g4kv2kj51@qf5x8
     let mut code: Option<WorkflowFuture> =
         Some(workflow.start(Context::new(shared.clone()), input_json));
     // § end g4kv2kj51
     let executor = Executor::new();
     // Aborted when dropped, which drops the outcomes of the attempts in flight.
-    // § one v4n6ja42e.a@232xq
+    // § one v4n6ja42e.a@4j3mg
     let mut attempts = Tasks::default();
     let attempted: Arc<Inbox<Attempt>> = Arc::default();
     let told: Arc<dyn Ready> = inbox.clone();
     loop {
-        // § k3zma9hjs@j8ys1
+        // § k3zma9hjs@1nbgr
         if let Some(error) = code_failure(&shared, &mut code) {
-            return Ok(block(host, events, workflow, &shared, error).await);
+            return Ok(Some(block(host, events, workflow, &shared, error).await));
         }
         if let Some(future) = code.as_mut()
             && let Poll::Ready(result) = executor.run(future.as_mut())
@@ -206,7 +256,7 @@ async fn drive(
                 && !shared.core_ended()
                 && let Err(error) = end_run(&shared, result)?
             {
-                return Ok(block(host, events, workflow, &shared, error).await);
+                return Ok(Some(block(host, events, workflow, &shared, error).await));
             }
         }
         if shared.diverged() || shared.core_ended() {
@@ -214,13 +264,13 @@ async fn drive(
             // commits the end it made itself. Dropping the future and the attempts in flight
             // stops the code where it is.
             code = None;
-            // § v4n6ja42e.a@tk34k
+            // § v4n6ja42e.a@c2n37
             attempts = Tasks::default();
             while attempted.pop().is_some() {}
             // § end v4n6ja42e.a
         }
         if let Some(error) = code_failure(&shared, &mut code) {
-            return Ok(block(host, events, workflow, &shared, error).await);
+            return Ok(Some(block(host, events, workflow, &shared, error).await));
         }
         if let Some(e) = shared.fatal() {
             return Err(Error::Protocol(format!("a call of the code failed: {e}")));
@@ -237,7 +287,7 @@ async fn drive(
             shared.step_ended(call, attempt, outcome, charges)?;
         }
         let next = shared.next();
-        // § awhhtbr5n.b@t2zqr
+        // § awhhtbr5n.b@zbmsy
         if host.clock.checks_only() {
             let diverged = shared.divergence().or_else(|| match &next {
                 Err(Error::NonDeterminism(m)) => Some(m.clone()),
@@ -266,7 +316,7 @@ async fn drive(
                 })?;
                 let timeout = e.timeout_ms.map(Duration::from_millis);
                 let (clock, done) = (host.clock.clone(), attempted.clone());
-                // § yp7fv5sa7.a@k17x9
+                // § yp7fv5sa7.a@829fr
                 let observed = Attempted {
                     host: host.clone(),
                     events: events.clone(),
@@ -292,13 +342,13 @@ async fn drive(
                             clock.attempt(&step.name, &step.key, body, timeout, heartbeat);
                         let ended = match AssertUnwindSafe(attempt).catch_unwind().await {
                             Ok(Ok(outcome)) => outcome,
-                            // § one v4n6ja42e@4bawk
+                            // § one v4n6ja42e@nbs68
                             Ok(Err(Late::Timeout)) => timed_out(timeout),
                             Ok(Err(Late::Silent)) => silent(step.heartbeat),
                             Err(panic) => return done.push(Err(panicked(&*panic))),
                         };
                         observed.end(attempt_outcome(&ended, e.attempt, step.max_attempts));
-                        // § cvnf47vy8@rcfqg
+                        // § cvnf47vy8@vhzxt
                         done.push(Ok((e.call, e.attempt, ended, running.charges())));
                     });
                 attempts.push(task);
@@ -316,13 +366,15 @@ async fn drive(
                         won: true,
                         inbox,
                         cost,
+                        linger,
                     }) => {
                         if n.is_some_and(|n| n != acked) {
                             return Err(Error::Protocol(format!(
                                 "commit of segment {n:?} acknowledged as {acked}"
                             )));
                         }
-                        *committed = Some(kind);
+                        report.committed = Some(kind);
+                        lingers = linger;
                         match cost {
                             Some(cost) => shared.arrived(inbox, *cost)?,
                             None if inbox.is_empty() => {}
@@ -342,8 +394,10 @@ async fn drive(
                     Some(ToReplay::Committed { won: false, .. } | ToReplay::Stop) | None => {
                         return dropped;
                     }
-                    Some(ToReplay::Claimed) => {
-                        return Err(Error::Protocol("claimed during a commit".into()));
+                    Some(
+                        other @ (ToReplay::Claimed | ToReplay::Resume(..) | ToReplay::Release),
+                    ) => {
+                        return Err(Error::Protocol(format!("{other:?} during a commit")));
                     }
                 }
             }
@@ -365,11 +419,28 @@ async fn drive(
                 let signals = [attempted.clone() as Arc<dyn Ready>, told.clone()];
                 host.clock.wait(&signals, wait.until).await;
             }
-            // § one d9818h4m4@j78tf
-            Next::Idle(idle) => return Ok(replay_end::End::Idle(idle)),
+            // § one qj5m7n52w@01esa
+            Next::Idle(idle) if !lingers => return Ok(Some(replay_end::End::Idle(idle))),
+            Next::Idle(idle) => {
+                // § nq3jsk76s@x2wrf
+                report.ended(workflow, replay_end::End::Idle(idle), true);
+                host.clock.wait(std::slice::from_ref(&told), None).await;
+                match inbox.pop() {
+                    Some(ToReplay::Resume(resume, due_at)) => {
+                        report.resumed(due_at);
+                        shared.resume(*resume)?;
+                        lingers = false;
+                    }
+                    Some(ToReplay::Release | ToReplay::Stop) | None => return Ok(None),
+                    Some(other) => {
+                        return Err(Error::Protocol(format!("{other:?} while paused")));
+                    }
+                }
+                // § end nq3jsk76s
+            }
             Next::Blocked(error) => {
                 let error = error.try_into()?;
-                return Ok(block(host, events, workflow, &shared, error).await);
+                return Ok(Some(block(host, events, workflow, &shared, error).await));
             }
             Next::Store(op) => {
                 let (store, events) = (host.store.clone(), events.clone());

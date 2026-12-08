@@ -6,18 +6,21 @@ on:
       - main
   pull_request:
 
+env:
+  MISE_VERSION: 2026.12.4
+
 jobs:
   # Apart from the tests so that both run at once: each builds the workspace its own way.
   rust-lint:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          components: clippy, rustfmt
-          targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
+          version: ${{ env.MISE_VERSION }}
+          install_args: rust
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
@@ -32,16 +35,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: zifeo/silcrow@v0.4.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          version: 0.4.0
-          # Outside the checkout the check reads.
-          out-dir: ${{ runner.temp }}/silcrow-bin
-      # `check` passes with warnings and drafts, so they are gated here. Until Silcrow pins Lua,
-      # protobuf and WIT, the warning that these files fall back to a coarse pin is the one exception.
+          version: ${{ env.MISE_VERSION }}
+          install_args: github:zifeo/silcrow
+      # `check` passes with warnings and drafts, so they are gated here.
       - shell: bash
         run: |
           status=0
@@ -49,24 +50,18 @@ jobs:
           jq -r '.findings[].text' "$RUNNER_TEMP/silcrow.json"
           jq -r '.counts | "\(.errors) error(s), \(.warnings) warning(s), \(.drafts) draft(s)"' "$RUNNER_TEMP/silcrow.json"
           [ "$status" -eq 0 ]
-          jq -e '
-            ["proto/substantial/layout/v1/layout.proto", "redis/cas.lua", "redis/create.lua", "redis/delete.lua", "wit/workflow.wit"] as $fallback
-            | [.findings[]
-                | select(.kind == "draft" or .kind == "warning")
-                | select((.kind == "warning" and .project == "." and (.path | IN($fallback[])) and (.text | contains("has no tested grammar"))) | not)]
-            | if length == 0 then true else (map(.text) | join("\n") | "not allowed:\n" + . | halt_error) end
-          ' "$RUNNER_TEMP/silcrow.json" > /dev/null
+          jq -e '.counts.warnings == 0 and .counts.drafts == 0' "$RUNNER_TEMP/silcrow.json" > /dev/null
 
   rust:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          # The Wasm workflows of rust/tests/wasm.rs.
-          targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
+          version: ${{ env.MISE_VERSION }}
+          install_args: rust
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: docker compose -f dev/compose.yaml up -d --wait
       - run: cargo test --workspace --all-features
       - name: Show the logs of the stores
@@ -75,14 +70,12 @@ jobs:
 
   python:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        python: ["3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          python-version: ${{ matrix.python }}
+          version: ${{ env.MISE_VERSION }}
+          install_args: python uv
       - run: docker compose -f dev/compose.yaml up -d --wait
       - run: uv sync --locked
       - run: uv run ruff format --check
@@ -98,20 +91,21 @@ jobs:
         if: failure()
         run: docker compose -f dev/compose.yaml logs --timestamps
 
-  # Every direct dependency at the floor pyproject.toml declares, so a floor cannot silently
-  # become wrong.
+  # Python and every direct dependency at the floor pyproject.toml declares, so a floor cannot
+  # silently become wrong. The floor's Python is a build of uv's own, never the runner's.
   python-floors:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        python: ["3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          python-version: ${{ matrix.python }}
+          version: ${{ env.MISE_VERSION }}
+          install_args: python uv
       - run: docker compose -f dev/compose.yaml up -d --wait
-      - run: uv run --resolution lowest-direct pytest
+      - name: Run the tests at every floor
+        run: |
+          floor="$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["requires-python"].removeprefix(">="))')"
+          uv run --managed-python --python "$floor" --resolution lowest-direct pytest
       - name: Show the logs of the stores
         if: failure()
         run: docker compose -f dev/compose.yaml logs --timestamps
@@ -119,11 +113,11 @@ jobs:
   typescript:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          node-version: "24"
-          cache: npm
+          version: ${{ env.MISE_VERSION }}
+          install_args: node
       - run: docker compose -f dev/compose.yaml up -d --wait
       - run: npm ci
       - run: npx tsc --noEmit
@@ -149,11 +143,11 @@ jobs:
   typescript-floors:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          node-version: "24"
-          cache: npm
+          version: ${{ env.MISE_VERSION }}
+          install_args: node
       - run: docker compose -f dev/compose.yaml up -d --wait
       - run: npm ci
       - name: Install every dependency at its floor

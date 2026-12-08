@@ -18,7 +18,7 @@ Rust's `substantial::Error` also has variants for the host's own failures, such 
 
 - (b) In TypeScript they are subclasses of `Control`, which extends `Error`, so a `catch` catches them, and code that catches rethrows them when `isControl(e)`.
 
-A suspension is not an error, and only Python's code sees it, so that "`finally` blocks and `async with` exits run at every suspension" (I-20).
+A suspension is not an error, and only Python's code sees it, so that "`finally` blocks and `async with` exits run at every suspension, at the end of its linger for a run that lingers" (I-20).
 
 ## Failures
 

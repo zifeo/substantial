@@ -123,7 +123,8 @@ async def test_the_id_starts_a_new_run_once_its_retention_passed(env: s.testing.
         with pytest.raises(s.RunNotFound):
             await run.status()
         run = await env.start(quick, id="q")
-        assert await run.status() == "pending", "a new run"
+        # A new run, its head created with the lease of the worker that takes it at once.
+        assert await run.status() == "running"
         assert await run.result() == 1
 
 

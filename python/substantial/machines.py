@@ -118,6 +118,11 @@ class RunMachine(_Machine):
     def claimed(self) -> None:
         self._expect(run.RunRequest(claimed=boundary.Empty()), run.RunResponse, "done")
 
+    def resume(self, resume: run.RunResume) -> None:
+        """A lingering run's wakeup, once the machine answered `idle` after a suspension that
+        lingers."""
+        self._expect(run.RunRequest(resume=resume), run.RunResponse, "done")
+
 
 class AgentMachine(_Machine):
     """The agent machine of one worker."""
@@ -158,6 +163,26 @@ class AgentMachine(_Machine):
 
     def drain(self, until: layout.Time) -> None:
         self._done(agent.AgentRequest(drain=until))
+
+    def reserve(
+        self, run_id: str, workflow: str, version: int | None, now: layout.Time
+    ) -> layout.Lease | None:
+        """The lease a start of this process creates the run's head with, when the agent takes
+        the run at once."""
+        reserve = agent.AgentRequest.Reserve(run=run_id, workflow=workflow, now=now)
+        if version is not None:
+            reserve.version = version
+        reserved = self._expect(
+            agent.AgentRequest(reserve=reserve), agent.AgentResponse, "reserved"
+        )
+        return reserved.lease if reserved.HasField("lease") else None
+
+    def started(self, run_id: str, head: bytes, etag: str) -> None:
+        started = agent.AgentRequest.Started(run=run_id, head=head, etag=etag)
+        self._done(agent.AgentRequest(started=started))
+
+    def unreserve(self, run_id: str) -> None:
+        self._done(agent.AgentRequest(unreserve=run_id))
 
 
 class PlanMachine(_Machine):

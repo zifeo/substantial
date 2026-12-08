@@ -72,6 +72,7 @@ pub struct Workflow<O> {
     step_timeout: Option<Duration>,
     heartbeat_timeout: Option<Duration>,
     retention: Option<u32>,
+    linger: Option<Duration>,
     budget: Option<Budget>,
     run: Arc<Run>,
     output: PhantomData<fn() -> O>,
@@ -85,6 +86,7 @@ impl<O> Clone for Workflow<O> {
             step_timeout: self.step_timeout,
             heartbeat_timeout: self.heartbeat_timeout,
             retention: self.retention,
+            linger: self.linger,
             budget: self.budget.clone(),
             run: self.run.clone(),
             output: PhantomData,
@@ -105,7 +107,7 @@ impl<O: Serialize + Send + 'static> Workflow<O> {
         F: Fn(Context, I) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<O>> + Send + 'static,
     {
-        // § px8dv58y7.a@wjd8x
+        // § px8dv58y7.a@g6955
         if let Err(e) = crate::names::check_key("workflow name", name) {
             panic!("{e}");
         }
@@ -124,6 +126,7 @@ impl<O: Serialize + Send + 'static> Workflow<O> {
             step_timeout: None,
             heartbeat_timeout: None,
             retention: None,
+            linger: None,
             budget: None,
             run: Arc::new(run),
             output: PhantomData,
@@ -194,6 +197,13 @@ impl<O> Workflow<O> {
         self
     }
 
+    /// How long its runs linger after each suspension, their code paused in the worker, instead of
+    /// the worker's `linger`; zero for none.
+    pub fn with_linger(mut self, linger: Duration) -> Self {
+        self.linger = Some(linger);
+        self
+    }
+
     /// The budget of its runs started without one of their own: `InvalidArgument` at the start
     /// for a malformed meter or limit.
     pub fn with_budget(mut self, budget: impl Into<Budget>) -> Self {
@@ -221,6 +231,10 @@ impl<O> Workflow<O> {
         self.retention
     }
 
+    pub fn linger(&self) -> Option<Duration> {
+        self.linger
+    }
+
     pub fn budget(&self) -> Option<&Budget> {
         self.budget.as_ref()
     }
@@ -233,6 +247,7 @@ impl<O> Workflow<O> {
             step_timeout: self.step_timeout,
             heartbeat_timeout: self.heartbeat_timeout,
             retention: self.retention,
+            linger: self.linger,
             budget: self.budget.clone(),
             run: self.run.clone(),
             output: PhantomData,
@@ -279,6 +294,16 @@ impl Workflows {
                 )));
             }
         }
+        // The core keeps one linger per name.
+        let mut lingers: HashMap<&str, Option<Duration>> = HashMap::new();
+        for ((name, _), w) in &map {
+            // § one q6qn4p3r6.a@svge5
+            if *lingers.entry(name).or_insert(w.linger) != w.linger {
+                return Err(Error::ConfigError(format!(
+                    "the versions of workflow {name:?} give different lingers"
+                )));
+            }
+        }
         Ok(Self(Arc::new(map)))
     }
 
@@ -288,6 +313,14 @@ impl Workflows {
             .iter()
             .find(|((n, _), _)| n == name)
             .and_then(|(_, w)| w.retention)
+    }
+
+    /// The linger the workflows of `name` give, the same for all its versions.
+    pub(crate) fn linger(&self, name: &str) -> Option<Duration> {
+        self.0
+            .iter()
+            .find(|((n, _), _)| n == name)
+            .and_then(|(_, w)| w.linger)
     }
 
     /// The retentions the workflows give, those that give one.

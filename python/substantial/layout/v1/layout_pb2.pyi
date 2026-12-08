@@ -238,14 +238,16 @@ class Inboxed(_message.Message):
     def __init__(self, key: _Optional[str] = ..., body: _Optional[_Union[Message, _Mapping]] = ...) -> None: ...
 
 class Lease(_message.Message):
-    __slots__ = ["at", "ttl_ms", "worker"]
+    __slots__ = ["at", "lingering", "ttl_ms", "worker"]
     AT_FIELD_NUMBER: _ClassVar[int]
+    LINGERING_FIELD_NUMBER: _ClassVar[int]
     TTL_MS_FIELD_NUMBER: _ClassVar[int]
     WORKER_FIELD_NUMBER: _ClassVar[int]
     at: Time
+    lingering: bool
     ttl_ms: int
     worker: str
-    def __init__(self, worker: _Optional[str] = ..., at: _Optional[_Union[Time, _Mapping]] = ..., ttl_ms: _Optional[int] = ...) -> None: ...
+    def __init__(self, worker: _Optional[str] = ..., at: _Optional[_Union[Time, _Mapping]] = ..., ttl_ms: _Optional[int] = ..., lingering: bool = ...) -> None: ...
 
 class Limit(_message.Message):
     __slots__ = ["limit", "meter"]

@@ -6,20 +6,19 @@ on:
       - main
   pull_request:
 
+env:
+  MISE_VERSION: 2026.12.4
+
 jobs:
   cross:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          python-version: "3.13"
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "24"
-          cache: npm
+          version: ${{ env.MISE_VERSION }}
+          install_args: rust python uv node
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: docker compose -f dev/compose.yaml up -d --wait
       - run: uv sync --locked
       - run: npm ci

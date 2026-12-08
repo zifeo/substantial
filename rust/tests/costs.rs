@@ -228,6 +228,7 @@ fn chain_of(key: &str) -> String {
     let parts: Vec<&str> = key.split('/').collect();
     let chain = match parts.as_slice() {
         ["runs" | "archives" | "watch", chain, ..] => Some(*chain),
+        ["queues", _, "rest", chain] => Some(*chain),
         ["queues", _, _, entry] => entry.split('~').nth(1),
         _ => None,
     };
@@ -665,13 +666,13 @@ async fn three_steps_a_sleep_and_the_end() {
     run.result().timeout(LONG).await.unwrap();
     let w = b.since(mark).await;
     // § czph3f9yv.d@v7en1
-    // § gnhavbn5m@1qxhw
+    // § vvp6xkqj4@3baty
     // The third step lands in the suspension, after its timer's due entry; the worker holds the
     // head for the second wakeup, which needs no GET.
     let expected = [ops(1, 4, 1, 2, 1, 9), ops(0, 1, 0, 1, 1, 3)];
     check_wakeups("3 steps, sleep, end", &w, &expected);
     assert_eq!(w.scans, 2, "each wakeup found by a scan");
-    // § end gnhavbn5m
+    // § end vvp6xkqj4
     let label = "3 steps, sleep, end";
     b.check_recorded(label, &w, run.chain(), &[run.chain()])
         .await;
@@ -740,10 +741,10 @@ async fn an_order_waits_for_its_payment() {
     let run = b.sub.start(&wf, ()).await.unwrap();
     internal::wake(&worker);
     quiet(&b.workers).await;
-    // § f91jrjyjy.b@raxpy
+    // § b72fmqrm4.b@tdae1
     let (status, _) = b.client(run.status()).await;
     assert_eq!(status.unwrap(), RunStatus::Suspended, "an empty replay");
-    // § end f91jrjyjy.b
+    // § end b72fmqrm4.b
     run.send("payment", 3).await.unwrap();
     internal::wake(&worker);
     run.result().timeout(LONG).await.unwrap();
@@ -817,12 +818,13 @@ async fn a_child_and_its_result() {
     run.result().timeout(LONG).await.unwrap();
     let w = b.since(mark).await;
     // The parent's first wait on a message creates its rest marker; its cas, pending, then the
-    // child's head and due entry, and the cas that clears the pending. The child's end tells the
-    // parent by a message entry. The parent's end reads the message and reads no child's head: it
-    // expires after its own retention.
+    // child's head and due entry, and the cas that clears the pending. The child's replay reads no
+    // head: its worker kept the one it created. The child's end tells the parent by a message
+    // entry. The parent's end reads the message and reads no child's head: it expires after its
+    // own retention.
     let expected = [
         ops(3, 2, 1, 0, 1, 7),
-        ops(1, 2, 1, 1, 1, 6),
+        ops(1, 2, 0, 1, 1, 5),
         ops(0, 1, 1, 1, 2, 5),
     ];
     let label = "parent starts a child, child ends, parent ends";
@@ -940,7 +942,7 @@ async fn continue_as_new_by_hand() {
             (Kind::Put, format!("runs/{next}")),
         ],
     );
-    // § czph3f9yv.f@tx75d
+    // § czph3f9yv.f@4v0cm
     // The next run starts from the first's total.
     let first = run.chain();
     let archived = through(&b.workers.since(mark), first, &format!("runs/{next}"));
@@ -1157,7 +1159,7 @@ async fn an_end_with_children(end: &str, children: u32) -> (Worked, String, Vec<
     let all = worked(&b.workers.since(0));
     // The parent's end is its last segment: the wakeups its children's ends bring come after it.
     let before = worked(&b.workers.since(0)[..mark]);
-    // § m0vtdttae.e@znew8
+    // § m0vtdttae.e@75gwx
     // Its end's fan-out to its children included.
     let mut through_end = recordable(&before, &[run.chain()]);
     assert_eq!(w.wakeups[0].0, run.chain(), "{w:?}");
@@ -1194,7 +1196,7 @@ fn minus(a: Tally, b: Tally) -> Tally {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_end_cancels_its_children() {
     for end in ["cancelled", "completed", "failed"] {
-        // § one fca4h4ker@x6xss
+        // § one fca4h4ker@8qrv5
         // silcrow:follow
         let (one, parent, _) = an_end_with_children(end, 1).await;
         let (three, three_parent, _) = an_end_with_children(end, 3).await;
@@ -1320,7 +1322,7 @@ async fn a_parent_cancels_its_child() {
     // a child started alone, and after it the message entry, PUT 1.
     let expected = [
         ops(4, 2, 2, 0, 1, 8),
-        ops(1, 2, 2, 1, 2, 7),
+        ops(1, 2, 1, 1, 2, 6),
         ops(0, 1, 1, 1, 2, 5),
     ];
     let label = "parent starts a child and sends it a message, child ends, parent ends";
@@ -1335,7 +1337,7 @@ async fn a_parent_cancels_its_child() {
     let w = b.since(mark).await;
     let expected = [
         ops(4, 2, 2, 0, 1, 8),
-        ops(1, 2, 2, 1, 2, 7),
+        ops(1, 2, 1, 1, 2, 6),
         ops(0, 1, 1, 1, 2, 5),
     ];
     let label = "parent starts a child and cancels it, child ends cancelled, parent ends";
@@ -1376,19 +1378,19 @@ async fn a_parent_before_its_abandoned_child() {
         .await
         .unwrap();
     let w = b.since(mark).await;
-    // § a1ys7at7p@gpb2h
+    // § a1ys7at7p@e1hvx
     assert_eq!(
         b.workers.expiry("runs/p2"),
         Some(30),
         "the parent's own expiry"
     );
     // The parent: its head read, its end pending, the child's head and due entry, the cas that
-    // clears the pending with its expiry, its watchers listed. The child: its step and sleep, then
-    // its end telling the parent. The ended parent: its head read, its watchers listed again, the
-    // notice's entry deleted.
+    // clears the pending with its expiry, its watchers listed. The child: its step and sleep from
+    // the head its worker created, then its end telling the parent. The ended parent: its head
+    // read, its watchers listed again, the notice's entry deleted.
     let expected = [
         ops(2, 2, 1, 1, 1, 7),
-        ops(1, 2, 1, 0, 1, 5),
+        ops(1, 2, 0, 0, 1, 4),
         ops(1, 2, 0, 1, 1, 5),
         ops(0, 0, 1, 1, 1, 3),
     ];
@@ -1663,7 +1665,7 @@ async fn three_workers_at_a_timer() {
     });
     let script = |sub: &Substantial| sub.worker(&wf).preset(Preset::Script).set("max_idle", "1h");
     let fleet = fleet(&b, 3, script).await;
-    // § qsw5w98x3.a@9a7w6
+    // § qsw5w98x3.a@zwezd
     let run = b.sub.start(&wf, ()).await.unwrap();
     internal::wake(&fleet[0].1);
     quiet(&fleet[0].0).await;
@@ -1925,10 +1927,10 @@ fn drained(b: &Bench, label: &str, mark: usize, expected: Tally, scans: usize) -
 async fn a_drain() {
     let b = bench().await;
     let wf = steps();
-    // § m2284agp0@b1pef
+    // § m2284agp0@yeg1w
     let mark = b.workers.mark();
     b.worker(&wf).drain(SLEEP).await.unwrap();
-    // § one m2284agp0.b@pejm6
+    // § one m2284agp0.b@8xrpz
     // silcrow:follow
     drained(&b, "drain, nothing due", mark, ops(0, 0, 0, 1, 0, 1), 1);
 

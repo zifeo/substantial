@@ -367,7 +367,7 @@ class RunInput(_message.Message):
     def __init__(self, run: _Optional[str] = ..., start: _Optional[_Union[_layout_pb2.Start, _Mapping]] = ..., history: _Optional[_Iterable[_Union[_layout_pb2.Event, _Mapping]]] = ..., history_bytes: _Optional[int] = ..., next_n: _Optional[int] = ..., inbox: _Optional[_Iterable[_Union[InboxMessage, _Mapping]]] = ..., now: _Optional[_Union[_layout_pb2.Time, _Mapping]] = ..., seed: _Optional[bytes] = ..., worker: _Optional[str] = ..., settings: _Optional[_Union[RunSettings, _Mapping]] = ..., prefix: _Optional[str] = ..., cost: _Optional[_Union[_layout_pb2.Cost, _Mapping]] = ..., highest_version: _Optional[int] = ..., claim: bool = ...) -> None: ...
 
 class RunRequest(_message.Message):
-    __slots__ = ["arrived", "call", "claimed", "next", "satisfied", "step_ended", "stored"]
+    __slots__ = ["arrived", "call", "claimed", "next", "resume", "satisfied", "step_ended", "stored"]
     class Arrived(_message.Message):
         __slots__ = ["cost", "messages"]
         COST_FIELD_NUMBER: _ClassVar[int]
@@ -399,6 +399,7 @@ class RunRequest(_message.Message):
     CALL_FIELD_NUMBER: _ClassVar[int]
     CLAIMED_FIELD_NUMBER: _ClassVar[int]
     NEXT_FIELD_NUMBER: _ClassVar[int]
+    RESUME_FIELD_NUMBER: _ClassVar[int]
     SATISFIED_FIELD_NUMBER: _ClassVar[int]
     STEP_ENDED_FIELD_NUMBER: _ClassVar[int]
     STORED_FIELD_NUMBER: _ClassVar[int]
@@ -406,10 +407,11 @@ class RunRequest(_message.Message):
     call: RunRequest.MakeCall
     claimed: _boundary_pb2.Empty
     next: _layout_pb2.Time
+    resume: RunResume
     satisfied: int
     step_ended: RunRequest.StepEnded
     stored: _boundary_pb2.OpResult
-    def __init__(self, call: _Optional[_Union[RunRequest.MakeCall, _Mapping]] = ..., step_ended: _Optional[_Union[RunRequest.StepEnded, _Mapping]] = ..., satisfied: _Optional[int] = ..., next: _Optional[_Union[_layout_pb2.Time, _Mapping]] = ..., arrived: _Optional[_Union[RunRequest.Arrived, _Mapping]] = ..., stored: _Optional[_Union[_boundary_pb2.OpResult, _Mapping]] = ..., claimed: _Optional[_Union[_boundary_pb2.Empty, _Mapping]] = ...) -> None: ...
+    def __init__(self, call: _Optional[_Union[RunRequest.MakeCall, _Mapping]] = ..., step_ended: _Optional[_Union[RunRequest.StepEnded, _Mapping]] = ..., satisfied: _Optional[int] = ..., next: _Optional[_Union[_layout_pb2.Time, _Mapping]] = ..., arrived: _Optional[_Union[RunRequest.Arrived, _Mapping]] = ..., stored: _Optional[_Union[_boundary_pb2.OpResult, _Mapping]] = ..., claimed: _Optional[_Union[_boundary_pb2.Empty, _Mapping]] = ..., resume: _Optional[_Union[RunResume, _Mapping]] = ...) -> None: ...
 
 class RunResponse(_message.Message):
     __slots__ = ["called", "done", "error", "next"]
@@ -422,6 +424,18 @@ class RunResponse(_message.Message):
     error: _boundary_pb2.CoreError
     next: Next
     def __init__(self, error: _Optional[_Union[_boundary_pb2.CoreError, _Mapping]] = ..., called: _Optional[_Union[Called, _Mapping]] = ..., next: _Optional[_Union[Next, _Mapping]] = ..., done: _Optional[_Union[_boundary_pb2.Empty, _Mapping]] = ...) -> None: ...
+
+class RunResume(_message.Message):
+    __slots__ = ["cost", "inbox", "now", "seed"]
+    COST_FIELD_NUMBER: _ClassVar[int]
+    INBOX_FIELD_NUMBER: _ClassVar[int]
+    NOW_FIELD_NUMBER: _ClassVar[int]
+    SEED_FIELD_NUMBER: _ClassVar[int]
+    cost: _layout_pb2.Cost
+    inbox: _containers.RepeatedCompositeFieldContainer[InboxMessage]
+    now: _layout_pb2.Time
+    seed: bytes
+    def __init__(self, now: _Optional[_Union[_layout_pb2.Time, _Mapping]] = ..., inbox: _Optional[_Iterable[_Union[InboxMessage, _Mapping]]] = ..., cost: _Optional[_Union[_layout_pb2.Cost, _Mapping]] = ..., seed: _Optional[bytes] = ...) -> None: ...
 
 class RunSettings(_message.Message):
     __slots__ = ["commit_every_ms", "continue_as_new_after_bytes", "continue_as_new_after_segments", "dedup_window_ms", "history_warn_percent", "max_history_bytes", "max_history_events", "max_replay_inbox", "max_seen", "prices", "retention"]

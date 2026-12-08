@@ -236,7 +236,7 @@ async fn continue_as_new_by_hand() {
         // § ng8x15zmr@ga0se
         let value: String = run.result().timeout(LONG).await.unwrap();
         assert_eq!(value, "liftoff", "{}", ns.name);
-        // § one f91jrjyjy.a@7v25y
+        // § one b72fmqrm4.a@y108w
         assert_eq!(run.status().await.unwrap(), RunStatus::Completed);
         worker.shutdown().await.unwrap();
     }
