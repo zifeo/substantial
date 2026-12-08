@@ -6,7 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 Release notes are also published on [GitHub Releases](https://github.com/zifeo/substantial/releases).
 
-## [Unreleased]
+## [0.5.1] - 2026-12-09
+
+Substantial 0.5.1 lets a run that waits on its children linger in its worker, resumed at its next wakeup with no read of its head and no replay, and creates a run started beside its worker with that worker's lease.
 
 ### Added
 
@@ -15,6 +17,12 @@ Release notes are also published on [GitHub Releases](https://github.com/zifeo/s
 ### Fixed
 
 - A Redis store that finds its Sentinel or Cluster primary with no replica online, or short of a `WAITAOF`, asks again which node is the primary and counts its replicas at its next attempt. It kept that primary and its count for up to 10 s, so its retries failed on the old count even once the replicas were back, or after a failover had promoted another node.
+
+### Changed
+
+- A Rust client's refused Redis password raises a `StoreError` that carries the server's `WRONGPASS` answer, from the Redis client 1.8.4 on, instead of `Password authentication failed`.
+
+[0.5.1]: https://github.com/zifeo/substantial/compare/v0.5.0...v0.5.1
 
 ## [0.5.0] - 2026-12-03
 
