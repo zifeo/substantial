@@ -34,6 +34,7 @@ pub(crate) trait Wakes: Send + Sync {
         run: &str,
         workflow: &str,
         version: Option<u32>,
+        now: crate::proto::layout::v1::Time,
     ) -> crate::error::Result<Option<crate::proto::layout::v1::Lease>>;
     /// The head a reserved start created, and the etag its create answered.
     fn started(&self, run: &str, head: Vec<u8>, etag: String);

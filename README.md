@@ -877,7 +877,7 @@ const pipeline = s.workflow("pipeline", async (c, order: string) => { ... }, { l
 
 </details>
 
-A run started through the `Substantial` of a worker that serves it, and a child its worker serves, are created with that worker's lease, so their first replay reads nothing. While a run lingers its worker renews its lease every `claim_ttl / 2`, 240 writes an hour, and another worker leaves its wakeups alone: linger pays where a deployment routes each chain's wakeups to one process, which `run.holder()` names by `worker.id`. A worker lingers on `lingering` runs at most, 1,000 by default, and lets them go when it stops or drains. More in [I-18].
+A run started through the `Substantial` of a worker that serves it, and a child its worker serves, are created with that worker's lease when it has room under `concurrency`, so their first replay reads nothing. While a run lingers its worker renews its lease every `claim_ttl / 2`, 240 writes an hour, and another worker leaves its wakeups alone: linger pays where a deployment routes each chain's wakeups to one process, which `run.holder()` names by `worker.id`. A worker lingers on `lingering` runs at most, 1,000 by default, and lets them go when it stops or drains. More in [I-18].
 
 ### Wasm workflows
 

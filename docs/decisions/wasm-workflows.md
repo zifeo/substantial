@@ -72,7 +72,7 @@ A worker serves the workflow names it is given when it starts, and a Wasm workfl
 
 ## Replaying a Wasm workflow
 
-A replay calls its workflow function anew ([g4kv2kj51](promises.md#g4kv2kj51)) and drops its code where it waits ([qj5m7n52w](workflows.md#qj5m7n52w)). For a Wasm workflow, that is an instance per replay, dropped when the run suspends, and an instance per attempt: its memory never carries a value from one wakeup to the next that its history does not hold, so it replays the same on any worker.
+A replay calls its workflow function anew ([g4kv2kj51](promises.md#g4kv2kj51)) and drops its code where it waits ([qj5m7n52w](workflows.md#qj5m7n52w)). For a Wasm workflow, that is an instance per replay, dropped when the run suspends or, for a run that lingers, kept paused until its worker lets it go, and an instance per attempt. A lingering instance resumes at the wakeups of its linger with the memory it suspended with, the state a replay of its history rebuilds, so it runs the same on any worker.
 
 **§ <a id="s3vk5gvsj">s3vk5gvsj</a> The runner instantiates a Wasm workflow anew for every replay and every step attempt, so nothing of its memory outlives them but what its history records.**
 

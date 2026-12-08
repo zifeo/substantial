@@ -59,7 +59,6 @@ pub(crate) struct Agent {
     /// The loop's machine, which a start of this process asks for a lease at once: in a
     /// `testing::Env`, the loop runs only while the environment settles.
     machine: Arc<AgentMachine>,
-    clock: Clock,
     /// Until the loop returns, after which no reservation is answered.
     looping: AtomicBool,
 }
@@ -92,13 +91,13 @@ impl Agent {
         run: &str,
         workflow: &str,
         version: Option<u32>,
+        now: layout::Time,
     ) -> Result<Option<layout::Lease>> {
         if !self.looping.load(Ordering::SeqCst) {
             return Ok(None);
         }
         let (run, workflow) = (run.to_owned(), workflow.to_owned());
-        self.machine
-            .reserve(run, workflow, version, self.clock.now())
+        self.machine.reserve(run, workflow, version, now)
     }
 
     pub(crate) fn started(&self, run: &str, head: Vec<u8>, etag: String) {
@@ -133,8 +132,9 @@ impl Wakes for Agent {
         run: &str,
         workflow: &str,
         version: Option<u32>,
+        now: layout::Time,
     ) -> Result<Option<layout::Lease>> {
-        Agent::reserve(self, run, workflow, version)
+        Agent::reserve(self, run, workflow, version, now)
     }
 
     fn started(&self, run: &str, head: Vec<u8>, etag: String) {
@@ -222,7 +222,19 @@ impl Launch<'_> {
     /// Starts the agent loop on a task of the clock, on the current tokio runtime; the store is
     /// scoped to the namespace, so the key prefix is empty.
     pub(crate) fn start(self) -> Result<Running> {
-        // § q6qn4p3r6.b@gak82
+        // A linger the config cannot carry, past u64 milliseconds or with a fraction of one, is
+        // refused here rather than truncated.
+        // § one q6qn4p3r6@ac4m5
+        for (name, _) in self.workflows.keys() {
+            if let Some(d) = self.workflows.linger(name)
+                && (u64::try_from(d.as_millis()).is_err() || d.subsec_nanos() % 1_000_000 != 0)
+            {
+                return Err(Error::ConfigError(format!(
+                    "workflow {name:?} lingers {d:?}, not whole milliseconds within u64"
+                )));
+            }
+        }
+        // § q6qn4p3r6.b@grbzd
         let lingers = self.workflows.keys().find(|(name, _)| {
             !self
                 .workflows
@@ -259,7 +271,6 @@ impl Launch<'_> {
             events: Arc::default(),
             wake_pending: AtomicBool::new(false),
             machine: machine.clone(),
-            clock: self.clock.clone(),
             looping: AtomicBool::new(false),
         });
         let host = Host {
@@ -274,7 +285,7 @@ impl Launch<'_> {
             self.settings.step_timeout,
             agent.events.clone(),
         );
-        // § cfdckf61n.c@06b8m
+        // § cfdckf61n.c@e70km
         let mut retentions: Vec<u32> = self.workflows.retentions().collect();
         retentions.push(self.settings.retention);
         // A `create` or `open` a crash stops halfway leaves its probe keys, `probe/<id>/`, which
@@ -302,7 +313,7 @@ impl Launch<'_> {
         };
         // Told once the task has its value, so that the waits it fails see a worker not alive.
         let ended = move |ended: &Result<()>| {
-            // § pgv9r1j12@b00ny
+            // § pgv9r1j12@f2wbj
             if let Err(e) = ended {
                 tracing::error!(worker = id, "worker died: {e}");
                 died(e);

@@ -44,19 +44,19 @@ hex = "0.4"
 prost = "0.14"
 rand = "0.10"
 redis = { version = "1.8", optional = true, default-features = false, features = ["script", "tokio-comp", "tokio-rustls-comp"] }
-serde_jcs = "0.2"
+serde_jcs = "0.4"
 sha1 = { version = "0.11", optional = true }
 sha2 = "0.11"
 thiserror = "2"
 tokio = { version = "1.49", features = ["fs", "macros", "rt", "rt-multi-thread", "signal", "sync", "time"] }
 tracing = "0.1"
 url = "2.5"
-wasmtime = { version = "50", default-features = false, features = ["cranelift", "runtime", "std"] }
+wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std"] }
 
 [build-dependencies]
 prost-build = "0.14"
 protox = "0.10"
-wasmtime = { version = "50", default-features = false, features = ["cranelift", "std"] }
+wasmtime = { version = "51", default-features = false, features = ["cranelift", "std"] }
 
 [target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
 http-body-util = "0.1"
@@ -64,13 +64,13 @@ hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 tempfile = "3"
 wat = "1"
-wit-component = "0.244"
+wit-component = "0.264"
 tokio = { version = "1.49", features = ["full", "test-util"] }
 
 # The Wasm workflows of the runner's tests, in examples/, built for wasm32-unknown-unknown.
 [target.'cfg(target_family = "wasm")'.dev-dependencies]
 futures = { version = "0.3", default-features = false, features = ["alloc"] }
-wit-bindgen = { version = "0.51", default-features = false, features = ["macros", "realloc", "std"] }
+wit-bindgen = { version = "0.64", default-features = false, features = ["macros", "realloc", "std"] }
 
 [[example]]
 name = "sleep_then_step"

@@ -243,8 +243,8 @@ async fn a_password_reaches_the_server() {
         .credentials(provider.clone())
         .await;
     match refused {
-        // The client names a refused password without the server's WRONGPASS.
-        Err(Error::StoreError(m)) => assert!(m.contains("Password authentication failed"), "{m}"),
+        // The client passes the server's refusal through, from redis 1.8.4 on.
+        Err(Error::StoreError(m)) => assert!(m.contains("WRONGPASS"), "{m}"),
         Err(other) => panic!("{other:?}"),
         Ok(_) => panic!("created with a wrong password"),
     }

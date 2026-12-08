@@ -10,7 +10,7 @@ Release notes are also published on [GitHub Releases](https://github.com/zifeo/s
 
 ### Added
 
-- Linger: a workflow's `linger`, or a worker's, keeps a suspended run's code paused and its lease in its worker for that long, so its next wakeup within it, such as a child's end, resumes the code with no read of its head and no replay; `lingering` bounds the runs a worker keeps so, 1,000 by default. A run started through the `Substantial` of a worker that serves it, and a child its worker serves, are created with that worker's lease, so a job start takes 6 sequential writes and no read. `run.holder()` names the worker holding a run, by `worker.id`.
+- Linger: a workflow's `linger`, or a worker's, keeps a suspended run's code paused and its lease in its worker for that long, so its next wakeup within it, such as a child's end, resumes the code with no read of its head and no replay; `lingering` bounds the runs a worker keeps so, 1,000 by default. A run started through the `Substantial` of a worker that serves it, and a child its worker serves, are created with that worker's lease when it has room under `concurrency`, so a job start takes 6 sequential writes and no read. `run.holder()` names the worker holding a run, by `worker.id`.
 
 ### Fixed
 

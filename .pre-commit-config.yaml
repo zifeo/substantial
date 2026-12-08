@@ -3,7 +3,7 @@ default_install_hook_types:
   - pre-merge-commit
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v5.0.0
+    rev: v6.0.0
     hooks:
       - id: check-added-large-files
         args:
@@ -17,7 +17,7 @@ repos:
       - id: check-merge-conflict
       - id: end-of-file-fixer
   - repo: https://github.com/charliermarsh/ruff-pre-commit
-    rev: "v0.17.3"
+    rev: "v0.17.6"
     hooks:
       - id: ruff
         args:
@@ -26,13 +26,13 @@ repos:
       - id: ruff-format
         types_or: [python, pyi]
   - repo: https://github.com/commitizen-tools/commitizen
-    rev: v4.1.0
+    rev: v4.20.1
     hooks:
       - id: commitizen
         stages:
           - commit-msg
   - repo: https://github.com/yoheimuta/protolint
-    rev: v0.51.0
+    rev: v0.59.1
     hooks:
       - id: protolint
         args:

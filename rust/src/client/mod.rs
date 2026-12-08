@@ -178,13 +178,14 @@ impl Substantial {
         run: &str,
         workflow: &str,
         version: Option<u32>,
+        now: layout::Time,
     ) -> Result<Option<(Arc<dyn Wakes>, layout::Lease)>> {
         let workers: Vec<_> = {
             let workers = self.0.workers.lock().expect("never poisoned");
             workers.iter().filter_map(Weak::upgrade).collect()
         };
         for worker in workers {
-            if let Some(lease) = worker.reserve(run, workflow, version)? {
+            if let Some(lease) = worker.reserve(run, workflow, version, now.clone())? {
                 return Ok(Some((worker, lease)));
             }
         }
@@ -276,7 +277,7 @@ impl<O: 'static> IntoFuture for StartRun<O> {
                 check_key("run id", id)?;
             }
             let budget = self.budget.as_ref().map(Budget::to_proto).transpose()?;
-            // § cq034wpjp@hh3ke
+            // § cq034wpjp@sra31
             let now = self.sub.now();
             let id = self.id.unwrap_or_else(|| self.sub.ulid(now.ms));
             // § end cq034wpjp
@@ -296,14 +297,16 @@ impl<O: 'static> IntoFuture for StartRun<O> {
                 }
                 None => None,
             };
+            // Encoded before the reservation: an input it refuses takes no room under `concurrency`.
+            let input = json(input)?;
             let (name, version) = (self.workflow.name(), self.workflow.version());
-            let reserved = self.sub.reserve(&id, name, version)?;
-            // § h8wg39cct.a@a0se2
+            let reserved = self.sub.reserve(&id, name, version, now.clone())?;
+            // § h8wg39cct.a@tx9j4
             let start = b::StartPlan {
                 prefix: String::new(),
                 workflow: self.workflow.name().to_owned(),
                 version: self.workflow.version(),
-                input: Some(json(input)?),
+                input: Some(input),
                 id: id.clone(),
                 now: Some(now),
                 budget,
@@ -330,7 +333,7 @@ impl<O: 'static> IntoFuture for StartRun<O> {
                     head: _,
                 }) => match outcome {
                     started::Started::Created(_) | started::Started::Existing(_) => sent,
-                    // § sfzkmddwj@vk5qv
+                    // § sfzkmddwj@jcc9c
                     started::Started::Versioned(v) => {
                         let running = v.version.map_or("none".into(), |v| v.to_string());
                         let new = self

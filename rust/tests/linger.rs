@@ -174,21 +174,29 @@ async fn a_lingering_run_renews_its_lease_every_half_claim_ttl_then_clears_it() 
         .set("claim_ttl", "400ms")
         .start()
         .unwrap();
+    let mark = store.mark();
     let run = sub
         .start(&waiter(starts.clone(), linger), ())
         .id("w1")
         .await
         .unwrap();
     eventually("the run lingers", async || lingers(&run).await).await;
-    let mark = store.mark();
     eventually("the linger ends", async || {
         run.holder().await.unwrap().is_none()
     })
     .await;
     let ops = store.since(mark);
+    let clear = ops
+        .iter()
+        .rfind(|op| op.kind == Kind::Cas && op.key == "runs/w1")
+        .expect("the cas that clears the lease");
+    // The linger's window from the store's own times, so a test that sees it linger late misses
+    // no renewal; the suspension's commit, just before the window, is left out.
+    let from = clear.started - linger + Duration::from_millis(50);
     let writes: Vec<_> = ops
         .iter()
         .filter(|op| matches!(op.kind, Kind::Put | Kind::Cas | Kind::Delete))
+        .filter(|op| op.started >= from && op.started < clear.started)
         .collect();
     assert!(
         writes
@@ -196,10 +204,10 @@ async fn a_lingering_run_renews_its_lease_every_half_claim_ttl_then_clears_it() 
             .all(|op| op.kind == Kind::Cas && op.key == "runs/w1"),
         "{writes:?}"
     );
-    // A renewal every claim_ttl / 2 of the 1.2 s linger, less the time to see it linger, then the
-    // cas that clears the lease: at claim_ttl 30 s, 240 renewals an hour.
-    let renewals = writes.len() - 1;
-    // § one vvp6xkqj4@ddq4h
+    // A renewal every claim_ttl / 2 of the 1.2 s linger, then the cas that clears the lease: at
+    // claim_ttl 30 s, 240 renewals an hour.
+    let renewals = writes.len();
+    // § one vvp6xkqj4@efqc7
     assert!((4..=6).contains(&renewals), "{writes:?}");
     println!("renewals in a 1.2 s linger at claim_ttl 400ms: {renewals}");
     worker.shutdown().await.unwrap();
@@ -372,7 +380,7 @@ async fn a_lingering_run_whose_head_another_writer_changed_is_read_again() {
 
 #[tokio::test]
 async fn linger_settings_are_checked_where_the_worker_starts() {
-    // § q6qn4p3r6@a6t9s
+    // § q6qn4p3r6@897eg
     let sub = internal::create(counted()).await.unwrap();
     let starts = starts();
     let lingers = waiter(starts.clone(), Duration::from_secs(1));
@@ -404,4 +412,11 @@ async fn linger_settings_are_checked_where_the_worker_starts() {
         matches!(refused, Some(Error::ConfigError(_))),
         "{refused:?}"
     );
+    for linger in [Duration::MAX, Duration::from_micros(1500)] {
+        let refused = script(&sub, waiter(starts.clone(), linger)).start().err();
+        assert!(
+            matches!(&refused, Some(Error::ConfigError(m)) if m.contains("whole milliseconds")),
+            "{linger:?}: {refused:?}"
+        );
+    }
 }

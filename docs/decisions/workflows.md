@@ -4,7 +4,7 @@ The core decides what a replay does next; each host runs the workflow code, hand
 
 ## Suspension
 
-When every branch of the function waits, the run is suspended, and nothing runs until the next wakeup (I-1). In Python the code sees it: the host cancels the code's task, so "`finally` blocks and `async with` exits run at every suspension, at the end of its linger for a run that lingers", while "TypeScript leaves the code's promises pending, and Rust drops its future: nothing reaches the code" (I-20).
+When every branch of the function waits, the run is suspended, and nothing runs until the next wakeup (I-1). In Python the code sees it: the host cancels the code's task, so "`finally` blocks and `async with` exits run at every suspension, or for a run that lingers once its worker lets it go, the wakeups it resumes in between running none", while "TypeScript leaves the code's promises pending, and Rust drops its future: nothing reaches the code" (I-20).
 
 **§ <a id="d9818h4m4">d9818h4m4</a> ~~When the core ends a replay idle, the host drops the code where it waits, so no process holds a suspended run.~~**
 

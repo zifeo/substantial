@@ -456,8 +456,12 @@ impl Wakes for EnvWorker {
         run: &str,
         workflow: &str,
         version: Option<u32>,
+        now: crate::proto::layout::v1::Time,
     ) -> Result<Option<crate::proto::layout::v1::Lease>> {
-        self.current().running.agent.reserve(run, workflow, version)
+        self.current()
+            .running
+            .agent
+            .reserve(run, workflow, version, now)
     }
 
     fn started(&self, run: &str, head: Vec<u8>, etag: String) {
