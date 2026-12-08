@@ -8,6 +8,10 @@ Release notes are also published on [GitHub Releases](https://github.com/zifeo/s
 
 ## [Unreleased]
 
+### Added
+
+- Linger: a workflow's `linger`, or a worker's, keeps a suspended run's code paused and its lease in its worker for that long, so its next wakeup within it, such as a child's end, resumes the code with no read of its head and no replay; `lingering` bounds the runs a worker keeps so, 1,000 by default. A run started through the `Substantial` of a worker that serves it, and a child its worker serves, are created with that worker's lease when it has room under `concurrency`, so a job start takes 6 sequential writes and no read. `run.holder()` names the worker holding a run, by `worker.id`.
+
 ### Fixed
 
 - A Redis store that finds its Sentinel or Cluster primary with no replica online, or short of a `WAITAOF`, asks again which node is the primary and counts its replicas at its next attempt. It kept that primary and its count for up to 10 s, so its retries failed on the old count even once the replicas were back, or after a failover had promoted another node.

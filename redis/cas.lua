@@ -6,14 +6,14 @@
 --
 -- A mismatch may be another writer's write not yet fsynced: the fence written here puts a write
 -- behind it, so the WAITAOF that follows on this connection covers it too.
--- § rz3se15bd@ex96b
+-- § rz3se15bd@5k4v1
 local cur = redis.call('GET', KEYS[1])
 if not cur or redis.sha1hex(cur) ~= ARGV[3] then
   redis.call('INCR', KEYS[3])
   return 0
 end
 -- § end rz3se15bd
--- § hxvcx7f2a@k9nhv
+-- § hxvcx7f2a@hhhkk
 local ms = tonumber(ARGV[4])
 local t = redis.call('TIME')
 local now = t[1] * 1000 + math.floor(t[2] / 1000)

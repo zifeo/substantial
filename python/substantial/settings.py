@@ -16,7 +16,7 @@ from substantial.stores.base import EXPIRY_MAX_DAYS
 KIB = 1024
 MIB = 1024 * KIB
 PRESETS = ("script", "service")
-# § yxy5pzfkp@ad4hp
+# § yqsf3z1qs@nkpnn
 PUBLIC = (
     "concurrency",
     "max_idle",
@@ -25,8 +25,10 @@ PUBLIC = (
     "continue_as_new_after",
     "step_timeout",
     "retention",
+    "linger",
+    "lingering",
 )
-# § end yxy5pzfkp
+# § end yqsf3z1qs
 # The longest retention, 100 years of days, the longest expiry a store write carries.
 # § one pnctq6tx8@hb22a
 RETENTION_MAX_DAYS = EXPIRY_MAX_DAYS
@@ -81,6 +83,9 @@ class Settings:
     max_replay_inbox: int
     max_seen: int
     history_warn_percent: int
+    # For the workflows that set none.
+    linger: timedelta
+    lingering: int
 
     @staticmethod
     def preset(preset: str, *, waiting_store: bool) -> Settings:
@@ -125,6 +130,8 @@ class Settings:
             max_seen=100_000,
             # § one ry26kkc7v.j@4n1py
             history_warn_percent=80,
+            linger=timedelta(0),
+            lingering=1000,
         )
 
     def override(self, **settings: Any) -> Settings:
@@ -135,7 +142,7 @@ class Settings:
         boundary; `retention` whole days, an `int`.
         """
         unknown = sorted(set(settings) - set(PUBLIC))
-        # § one yxy5pzfkp.a@0ny6z, yxy5pzfkp.b@dgsv0
+        # § one yqsf3z1qs.a@72bzj, yqsf3z1qs.b@1a0se
         if unknown:
             raise ConfigError(f"unknown settings {unknown}")
         if settings.get("continue_as_new_after") == 0 and _is_int(
@@ -148,6 +155,7 @@ class Settings:
 
     def validate(self) -> None:
         check_retention(self.retention, "retention")
+        # § q6qn4p3r6@2v68g
         for f in dataclasses.fields(self):
             value = getattr(self, f.name)
             expected = {"int": int, "timedelta": timedelta}.get(str(f.type))
@@ -159,6 +167,7 @@ class Settings:
                 raise ConfigError(f"{f.name} must not be negative: {value!r}")
             if expected is timedelta:
                 millis(value)
+        # § end q6qn4p3r6
         for name in (
             "concurrency",
             "due_page",

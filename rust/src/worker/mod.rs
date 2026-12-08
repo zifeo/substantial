@@ -27,6 +27,19 @@ pub(crate) trait Wakes: Send + Sync {
     fn wake(&self);
     /// A scan of the due entries of `workflow` alone, which a start or send created one under.
     fn wake_workflow(&self, workflow: &str);
+    /// The lease a start of this process creates the run's head with, none when the worker does
+    /// not take the run at once.
+    fn reserve(
+        &self,
+        run: &str,
+        workflow: &str,
+        version: Option<u32>,
+        now: crate::proto::layout::v1::Time,
+    ) -> crate::error::Result<Option<crate::proto::layout::v1::Lease>>;
+    /// The head a reserved start created, and the etag its create answered.
+    fn started(&self, run: &str, head: Vec<u8>, etag: String);
+    /// A reserved start that created no head.
+    fn unreserve(&self, run: &str);
 }
 
 /// A running worker. Its agent machine and every run machine of its replays share one instance
@@ -142,6 +155,16 @@ impl Worker {
             Kind::Real(r) => r.is_alive(),
             #[cfg(feature = "testing")]
             Kind::Env(w) => w.is_alive(),
+        }
+    }
+
+    /// The id it writes in its leases, random per worker, which `Run::holder` names.
+    pub fn id(&self) -> String {
+        match &self.0 {
+            // § e7ebw8rxp@4qps4
+            Kind::Real(r) => r.id.clone(),
+            #[cfg(feature = "testing")]
+            Kind::Env(w) => w.id(),
         }
     }
 

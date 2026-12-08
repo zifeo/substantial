@@ -5,6 +5,9 @@ on:
     tags:
       - "v*"
 
+env:
+  MISE_VERSION: 2026.12.5
+
 # The tag is checked first, every package is built and verified next, and only then is anything
 # published. Each publish skips a version its registry already has: a release may be published
 # by hand before its tag is pushed, and a failed run may be rerun.
@@ -13,15 +16,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: python
       - name: Check the tag matches every manifest
         run: python3 dev/set-version.py --check "${GITHUB_REF_NAME#v}"
 
   rust:
-    needs: [check]
+    needs:
+      - check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: jdx/mise-action@v5
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: rust
       # Its own key: `rust` of test.yaml shares the job id the cache is keyed by.
       - uses: Swatinem/rust-cache@v2
         with:
@@ -29,13 +40,15 @@ jobs:
       - run: cargo publish --workspace --locked --dry-run
 
   python:
-    needs: [check]
+    needs:
+      - check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: jdx/mise-action@v5
         with:
-          python-version: "3.13"
+          version: ${{ env.MISE_VERSION }}
+          install_args: python uv
       - run: uv lock --check
       - run: uv build
       - name: Run the example from the built wheel
@@ -50,14 +63,15 @@ jobs:
           if-no-files-found: error
 
   typescript:
-    needs: [check]
+    needs:
+      - check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: jdx/mise-action@v5
         with:
-          node-version: "24"
-          cache: npm
+          version: ${{ env.MISE_VERSION }}
+          install_args: node
       - run: npm ci
       - run: npm pack
       - run: npx jsr publish --dry-run
@@ -68,15 +82,19 @@ jobs:
           if-no-files-found: error
 
   github:
-    needs: [rust, python, typescript]
+    needs:
+      - rust
+      - python
+      - typescript
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
-      - uses: taiki-e/install-action@v2
+      - uses: jdx/mise-action@v5
         with:
-          tool: parse-changelog@0.6.16
+          version: ${{ env.MISE_VERSION }}
+          install_args: github:taiki-e/parse-changelog
       - name: Create the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -111,16 +129,26 @@ jobs:
           done
 
   crates-io:
-    needs: [github]
+    needs:
+      - github
     runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: jdx/mise-action@v5
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: rust
       - uses: Swatinem/rust-cache@v2
+      - uses: rust-lang/crates-io-auth-action@v1.0.6
+        id: auth
       # Each before the crates that depend on it: cargo waits for each to reach the index before the next.
       - name: Publish the crates missing from crates.io
         env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
         run: |
           version="${GITHUB_REF_NAME#v}"
           for crate in substantial-macros substantial-wasm-sdk substantial; do
@@ -133,7 +161,8 @@ jobs:
           done
 
   pypi:
-    needs: [github]
+    needs:
+      - github
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
@@ -148,17 +177,18 @@ jobs:
           skip-existing: true
 
   jsr:
-    needs: [github]
+    needs:
+      - github
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: jdx/mise-action@v5
         with:
-          node-version: "24"
-          cache: npm
+          version: ${{ env.MISE_VERSION }}
+          install_args: node
       - run: npm ci
       - name: Publish to JSR unless it has this version
         run: |
@@ -171,13 +201,20 @@ jobs:
           esac
 
   bump:
-    needs: [crates-io, pypi, jsr]
+    needs:
+      - crates-io
+      - pypi
+      - jsr
     runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write
     steps:
       - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: python
       - name: Bump version
         id: bump
         run: echo "version=$(python3 dev/set-version.py --bump)" >> "$GITHUB_OUTPUT"

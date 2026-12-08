@@ -164,6 +164,14 @@ export class RunMachine extends Machine<run.RunRequest, run.RunResponse> {
   claimed(): void {
     this.expect(create(run.RunRequestSchema, { request: { case: "claimed", value: {} } }), "done");
   }
+
+  /** A lingering run's wakeup, once the machine answered `idle` after a suspension that lingers. */
+  resume(resume: run.RunResume): void {
+    this.expect(
+      create(run.RunRequestSchema, { request: { case: "resume", value: resume } }),
+      "done",
+    );
+  }
 }
 
 /** The agent machine of one worker. */
@@ -215,6 +223,33 @@ export class AgentMachine extends Machine<agent.AgentRequest, agent.AgentRespons
 
   drain(until: layout.Time): void {
     this.#done({ case: "drain", value: until });
+  }
+
+  /** The lease a start of this process creates the run's head with, when the agent takes the run
+   * at once. */
+  reserve(
+    runId: string,
+    workflow: string,
+    version: number | undefined,
+    now: layout.Time,
+  ): layout.Lease | undefined {
+    const value = create(agent.AgentRequest_ReserveSchema, {
+      run: runId,
+      workflow,
+      now,
+      ...(version === undefined ? {} : { version }),
+    });
+    const request = create(agent.AgentRequestSchema, { request: { case: "reserve", value } });
+    return this.expect(request, "reserved").lease;
+  }
+
+  started(runId: string, head: Uint8Array, etag: string): void {
+    const value = create(agent.AgentRequest_StartedSchema, { run: runId, head, etag });
+    this.#done({ case: "started", value });
+  }
+
+  unreserve(runId: string): void {
+    this.#done({ case: "unreserve", value: runId });
   }
 }
 

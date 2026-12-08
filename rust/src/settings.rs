@@ -82,6 +82,9 @@ pub(crate) struct Settings {
     pub(crate) blocked_max: Duration,
     pub(crate) blocked_multiplier: f64,
     pub(crate) limits: Limits,
+    /// For the workflows that set none.
+    pub(crate) linger: Duration,
+    pub(crate) lingering: u32,
 }
 
 /// A run's history limits: passing one ends it failed with `HistoryTooLarge`.
@@ -95,8 +98,8 @@ pub(crate) struct Limits {
 }
 
 /// The settings a worker takes; the others keep their preset value, set only by the tests.
-// § yxy5pzfkp@p48j2
-pub(crate) const PUBLIC: [&str; 7] = [
+// § yqsf3z1qs@j259v
+pub(crate) const PUBLIC: [&str; 9] = [
     "concurrency",
     "max_idle",
     "shutdown_grace",
@@ -104,8 +107,10 @@ pub(crate) const PUBLIC: [&str; 7] = [
     "continue_as_new_after",
     "step_timeout",
     "retention",
+    "linger",
+    "lingering",
 ];
-// § end yxy5pzfkp
+// § end yqsf3z1qs
 
 /// The longest retention, 100 years of days, the longest expiry a store write carries.
 // § one pnctq6tx8@hvf0k
@@ -169,6 +174,8 @@ impl Settings {
                 // § one ry26kkc7v.j@2km80
                 warn_percent: 80,
             },
+            linger: Duration::ZERO,
+            lingering: 1000,
         }
     }
 
@@ -219,6 +226,9 @@ impl Settings {
             "dedup_window" => self.dedup_window = duration(value).map_err(invalid)?,
             "step_timeout" => self.step_timeout = duration(value).map_err(invalid)?,
             "retention" => self.retention = whole_days(value).map_err(invalid)?,
+            // § one q6qn4p3r6@ad0gc
+            "linger" => self.linger = duration(value).map_err(invalid)?,
+            "lingering" => self.lingering = count(value).map_err(invalid)?,
             "blocked_initial" => self.blocked_initial = duration(value).map_err(invalid)?,
             "blocked_max" => self.blocked_max = duration(value).map_err(invalid)?,
             "blocked_multiplier" => {
@@ -289,7 +299,7 @@ impl Settings {
 }
 
 pub(crate) fn unknown(names: &[&str]) -> Error {
-    // § yxy5pzfkp.a@s9kdx
+    // § yqsf3z1qs.a@g2sjp
     Error::ConfigError(format!("unknown settings {names:?}"))
 }
 
@@ -381,6 +391,11 @@ mod tests {
             (minutes(1), minutes(10))
         );
         assert_eq!(script.limits, service.limits);
+        assert_eq!(
+            (script.linger, service.linger),
+            (Duration::ZERO, Duration::ZERO)
+        );
+        assert_eq!((script.lingering, service.lingering), (1000, 1000));
     }
 
     #[test]
@@ -425,6 +440,15 @@ mod tests {
             s.set("retention", "0d").unwrap_err().to_string(),
             "config error: retention must be whole days from 1 to 36500, not 0"
         );
+        s.set("linger", "5min").unwrap();
+        s.set("lingering", "0").unwrap();
+        assert_eq!((s.linger, s.lingering), (minutes(5), 0));
+        for (name, value) in [("linger", "-1s"), ("linger", "5"), ("lingering", "-1")] {
+            assert!(
+                matches!(s.set(name, value), Err(Error::ConfigError(_))),
+                "{name} {value}"
+            );
+        }
         assert!(matches!(
             "daemon".parse::<Preset>(),
             Err(Error::ConfigError(_))

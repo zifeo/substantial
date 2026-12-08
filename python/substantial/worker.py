@@ -44,12 +44,18 @@ def agent_config(
     prices: Prices | None,
     seed: bytes | None = None,
 ) -> agent.AgentConfig:
-    served = [
-        agent.Served(name=n, versions=v, unversioned=u)
-        if (r := workflows.retentions[n]) is None
-        else agent.Served(name=n, versions=v, unversioned=u, retention=retention(r))
-        for n, v, u in workflows.served()
-    ]
+    served = []
+    for n, v, u in workflows.served():
+        r, linger = workflows.retentions[n], workflows.lingers[n]
+        # § one q6qn4p3r6.a@6sahm
+        linger_ms = millis(s.linger if linger is None else linger)
+        served.append(
+            agent.Served(name=n, versions=v, unversioned=u, linger_ms=linger_ms)
+            if r is None
+            else agent.Served(
+                name=n, versions=v, unversioned=u, retention=retention(r), linger_ms=linger_ms
+            )
+        )
     return agent.AgentConfig(
         prefix="",
         worker=worker,
@@ -61,7 +67,7 @@ def agent_config(
         due_page=s.due_page,
         due_pages=s.due_pages,
         op_retries=OP_RETRIES,
-        # § one gpzydmca3.c@zvfh4
+        # § one gpzydmca3.c@vkc1t
         seed=secrets.token_bytes(32) if seed is None else seed,
         settings=run.RunSettings(
             commit_every_ms=millis(s.commit_every),
@@ -81,6 +87,7 @@ def agent_config(
         blocked_initial_ms=millis(s.blocked_initial),
         blocked_max_ms=millis(s.blocked_max),
         blocked_multiplier=float(s.blocked_multiplier),
+        lingering=s.lingering,
     )
 
 
@@ -117,7 +124,7 @@ class _Replays:
                 start.workflow,
                 version,
             )
-            self.events.put_nowait(("ended", chain, dropped()))
+            self.events.put_nowait(("ended", chain, dropped(), False))
             return
         if chain in self.running:
             log.error("a second replay of %s, in replay", data.run)
@@ -144,6 +151,18 @@ class _Replays:
             log.warning("stop for chain %s, which has no replay", chain)
             return
         self.running[chain][0].stop_replay()
+
+    def resume(self, r: agent.AgentCommand.Resume) -> None:
+        if r.run not in self.running:
+            log.warning("resume of chain %s, which has no paused replay", r.run)
+            return
+        due_at = r.due_at if r.HasField("due_at") else None
+        self.running[r.run][0].resumed.put_nowait((r.resume, due_at))
+
+    def release(self, chain: str) -> None:
+        """Lets a paused replay go: it ends with nothing to report."""
+        if (running := self.running.pop(chain, None)) is not None:
+            running[0].stop_replay()
 
     def stop_all(self) -> None:
         for channel, _ in self.running.values():
@@ -181,7 +200,15 @@ class Worker:
         self._settings = settings
         self._events: Inbox[tuple[Any, ...]] = Inbox()
         self._task: asyncio.Task | None = None
+        # The machine of the running loop.
+        self._machine: AgentMachine | None = None
         self._wake_pending = False
+
+    @property
+    def id(self) -> str:
+        """The id it writes in its leases, random per worker, which `run.holder()` names."""
+        # § one e7ebw8rxp@y3wg0
+        return self._id
 
     @property
     def alive(self) -> bool:
@@ -208,6 +235,12 @@ class Worker:
     def _start(self) -> asyncio.Task:
         if self._task is not None:
             raise RuntimeError(f"worker {self._id} was started already")
+        # § q6qn4p3r6.b@f02wm
+        for name, linger in self._workflows.lingers.items():
+            lingers = (self._settings.linger if linger is None else linger) > timedelta(0)
+            if lingers and self._settings.lingering == 0:
+                raise ConfigError(f"workflow {name!r} lingers, and lingering is 0")
+        # § end q6qn4p3r6.b
         core = Core.new()
         waits = self._store.capabilities.wait
         prices = self._metering.prices
@@ -245,6 +278,22 @@ class Worker:
         # § c46hgkfse@ntf8e
         self._events.put_nowait(("wake_workflow", workflow))
 
+    def _reserve(self, run_id: str, workflow: str, version: int | None) -> layout.Lease | None:
+        """The lease a start of this process creates the run's head with, none when the worker
+        does not take the run at once or its loop does not run. It asks the loop's machine at
+        once: in a `testing.Env`, the loop runs only while the environment settles."""
+        if self._machine is None:
+            return None
+        return self._machine.reserve(run_id, workflow, version, self._clock.now())
+
+    def _started(self, run_id: str, head: bytes, etag: str) -> None:
+        """The head a reserved start created, and the etag its create answered."""
+        self._events.put_nowait(("started", run_id, head, etag))
+
+    def _unreserve(self, run_id: str) -> None:
+        """A reserved start that created no head."""
+        self._events.put_nowait(("unreserve", run_id))
+
     async def shutdown(self) -> None:
         """Starts no new replay and lets the steps in flight end within `shutdown_grace`."""
         if self._task is None:
@@ -257,7 +306,7 @@ class Worker:
         of a crashed worker whose claim expires by then, then stops as `shutdown` does once
         nothing is due by then and nothing is in flight; raises the worker's error if it died.
         Starts the worker if it was not."""
-        # § cjtegwkna@17wk8
+        # § cjtegwkna@yqxc4
         if not isinstance(within, timedelta) or within < timedelta(0):
             raise InvalidArgument(f"within is a timedelta, not negative, not {within!r}")
         task = self._task if self._task is not None else self._start()
@@ -273,7 +322,7 @@ class Worker:
 
     async def serve(self) -> None:
         """Runs until a SIGTERM or a Ctrl-C (SIGINT), or until cancelled, then shuts down."""
-        # § dh7y75pvn.a@akbgz
+        # § dh7y75pvn.a@3p04x
         task = self._start()
         loop = asyncio.get_running_loop()
         # § one k6m3smdpk@j61x2
@@ -327,7 +376,9 @@ class Worker:
                 events.put_nowait(("died", e.error))
 
         try:
-            # § cfdckf61n.c@4wk1g
+            # A start reserves only while the loop runs: in a `testing.Env`, while it settles.
+            self._machine = machine
+            # § cfdckf61n.c@e6bw1
             retentions = [r for r in self._workflows.retentions.values() if r is not None]
             # Before it serves anything: a run written with a retention no rule expires would
             # never be removed. A `create` or `open` a crash stops halfway leaves its probe keys,
@@ -346,6 +397,10 @@ class Worker:
                     replays.spawn(r.run, r.input, r.due_at if r.HasField("due_at") else None)
                 elif which == "committed":
                     replays.committed(command.committed)
+                elif which == "resume":
+                    replays.resume(command.resume)
+                elif which == "release":
+                    replays.release(command.release)
                 elif which == "claimed":
                     replays.claimed(command.claimed)
                 elif which == "scanned":
@@ -365,7 +420,7 @@ class Worker:
                         await clock.wait({events.signal()}, at)
                     if events.empty():
                         if past_grace and clock.elapsed() >= grace_ends:  # type: ignore[operator]
-                            # § dh7y75pvn.b@xrgft
+                            # § dh7y75pvn.b@ya53h
                             replays.stop_all()
                             grace_ends = clock.elapsed() + grace
                         continue
@@ -378,8 +433,13 @@ class Worker:
                     elif kind == "claim":
                         machine.claim(event[1])
                     elif kind == "ended":
-                        replays.running.pop(event[1], None)
+                        if not event[3]:
+                            replays.running.pop(event[1], None)
                         machine.replay_ended(event[1], event[2])
+                    elif kind == "started":
+                        machine.started(event[1], event[2], event[3])
+                    elif kind == "unreserve":
+                        machine.unreserve(event[1])
                     elif kind == "wake":
                         self._wake_pending = False
                         machine.wake()
@@ -390,7 +450,7 @@ class Worker:
                     elif kind == "drain":
                         machine.drain(layout.Time(ms=event[1]))
                     elif kind == "shutdown" and grace_ends is None:
-                        # § dh7y75pvn@sqfkt
+                        # § dh7y75pvn@x69xy
                         grace = millis(self._settings.shutdown_grace)
                         grace_ends = clock.elapsed() + grace
                         machine.shutdown()
@@ -402,4 +462,7 @@ class Worker:
             for task in ops:
                 task.cancel()
             replays.cancel_all()
+            # A crashed worker's next incarnation may hold its own machine already.
+            if self._machine is machine:
+                self._machine = None
             machine.close()

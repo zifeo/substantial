@@ -174,26 +174,37 @@ impl<O> Run<O> {
         not_found(&self.chain)
     }
 
-    pub async fn status(&self) -> Result<RunStatus> {
+    /// The chain's state as `status` reads it, one get of its head.
+    async fn state(&self) -> Result<run_state::Of> {
         self.check_chain()?;
         let status = b::StatusPlan {
             prefix: String::new(),
             chain: self.chain.clone(),
             now: Some(self.sub.now()),
         };
-        let status = match self.sub.plan(Plan::Status(status)).await? {
+        match self.sub.plan(Plan::Status(status)).await? {
             Step::Status(b::RunState { state: Some(state) }) => match state {
-                run_state::State::Status(of) => of.status().try_into(),
+                run_state::State::Status(of) => Ok(of),
                 run_state::State::NoChain(_) => Err(self.not_found()),
                 run_state::State::Failed(f) => Err(Error::StoreError(f.message)),
             },
             other => Err(plan::unexpected("status", other)),
-        }?;
+        }
+    }
+
+    pub async fn status(&self) -> Result<RunStatus> {
+        let status = self.state().await?.status().try_into()?;
         #[cfg(feature = "testing")]
         if let Some(env) = self.sub.env() {
             env.read(&self.chain, status);
         }
         Ok(status)
+    }
+
+    /// The id of the worker whose lease on the chain's head is live, running or lingering, else
+    /// `None`: where a deployment that routes each chain's wakeups to one process forwards one.
+    pub async fn holder(&self) -> Result<Option<String>> {
+        Ok(self.state().await?.holder)
     }
 
     /// The events of the chain's last run as its replay reads them, a retry's including those of

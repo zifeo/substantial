@@ -239,7 +239,7 @@ export class Run<O = unknown> {
       prefix: "",
       chain,
       name: checkSentName(name),
-      // § one h8wg39cct.a@0dftc
+      // § one h8wg39cct.a@qcwd8
       value: jsonValue(encodeJson(value, "the message")),
       // § one wtwx1e769.a@9hq2m
       id: id ?? ord,
@@ -274,7 +274,8 @@ export class Run<O = unknown> {
     sentOutcome(sent, this.chain, (workflow) => this.#ns.wake(workflow));
   }
 
-  async status(): Promise<RunStatus> {
+  /** The chain's state as `status` reads it, one get of its head. */
+  async #state(): Promise<plan.RunState_Of> {
     const value = {
       prefix: "",
       chain: checkKey("run id", this.chain),
@@ -284,9 +285,21 @@ export class Run<O = unknown> {
     const state = outcomeOf("status", await this.#ns.plan(input), "status").state;
     if (state.case === "noChain") throw this.#notFound();
     if (state.case === "failed") throw new StoreError(state.value.message);
-    const status = state.case === "status" ? STATUSES[state.value.status] : undefined;
+    if (state.case !== "status") throw new ProtocolError("an empty run state");
+    return state.value;
+  }
+
+  async status(): Promise<RunStatus> {
+    const status = STATUSES[(await this.#state()).status];
     if (status === undefined) throw new ProtocolError("unspecified run status");
     return status;
+  }
+
+  /** The id of the worker whose lease on the chain's head is live, running or lingering, else
+   * `undefined`: where a deployment that routes each chain's wakeups to one process forwards
+   * one. */
+  async holder(): Promise<string | undefined> {
+    return (await this.#state()).holder;
   }
 
   /** The last value published under `key` by any run of the chain, `undefined` if none. */
@@ -365,7 +378,7 @@ export class Run<O = unknown> {
     const timedOut = () => new WaitTimeout(`run ${this.chain} did not end within ${timeout}`);
     // Cuts the whole wait at the deadline: the read or listing in flight is abandoned, and no
     // other starts.
-    // § hnjtggsx7@64kar
+    // § hnjtggsx7@nphp1
     const cut = new AbortController();
     const expired = new Promise<never>((_, reject) => {
       cut.signal.addEventListener("abort", () => reject(cut.signal.reason), { once: true });
@@ -402,9 +415,9 @@ export class Run<O = unknown> {
     /** A wait that ends on the same etag saw no write of the head: no read. */
     let same = false;
     for (;;) {
-      // § y025f8qen@2zkmp
+      // § y025f8qen@szk06
       if (!same || ended === undefined) {
-        // § y025f8qen.b@bhhw9
+        // § y025f8qen.b@wfyfc
         const read = await this.#ended(last, head, signal);
         head = undefined;
         if (read.done) return read.value as O;
@@ -461,7 +474,7 @@ export class Run<O = unknown> {
     switch (result.case) {
       case "notEnded":
         return { done: false, run: result.value.run, resultKey: result.value.resultKey };
-      // § one hnjtggsx7.a@wsyt3
+      // § one hnjtggsx7.a@ekzkz
       case "noChain":
         throw this.#notFound();
       case "failed":

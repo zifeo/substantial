@@ -342,6 +342,15 @@ message Next {
   bool live = 8;
 }
 
+// A lingering run's wakeup (AgentCommand.resume): the time, the messages that reached the run since
+// its suspension, the chain's cost and the seed of the segment it writes next, 32 bytes.
+message RunResume {
+  layout.v1.Time now = 1;
+  repeated InboxMessage inbox = 2;
+  layout.v1.Cost cost = 3;
+  bytes seed = 4;
+}
+
 message RunRequest {
   message MakeCall {
     Call call = 1;
@@ -372,6 +381,8 @@ message RunRequest {
     OpResult stored = 6;
     // The answer to Next.claim once the agent sent AgentCommand.claimed.
     Empty claimed = 7;
+    // AgentCommand.resume, once the run machine answered idle after a suspension that lingers.
+    RunResume resume = 8;
   }
 }
 

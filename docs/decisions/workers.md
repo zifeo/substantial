@@ -6,7 +6,15 @@ A worker serves the workflows it is given: it scans their queues, leases runs, r
 
 Implicit defaults were rejected: a preset names every value, `script` for a process that runs and exits, `service` for a long-lived one (I-18: "a preset is a named set of every setting, the only defaults there are"). The value each preset gives each setting, and what each costs or buys, are in the reference (I-18) and in [Architecture](../architecture.md#settings-that-drive-cost): `max_idle` trades listings for the latency of work from another process, `claim_ttl` renewals for takeover time, `continue_as_new_after` continuations for history reads.
 
-**§ <a id="yxy5pzfkp">yxy5pzfkp</a> A worker takes every setting from a named preset, `script` or `service`, and only its seven public settings may override it: `concurrency`, `max_idle`, `shutdown_grace`, `claim_ttl`, `continue_as_new_after`, `step_timeout` and `retention`.**
+**§ <a id="yxy5pzfkp">yxy5pzfkp</a> ~~A worker takes every setting from a named preset, `script` or `service`, and only its seven public settings may override it: `concurrency`, `max_idle`, `shutdown_grace`, `claim_ttl`, `continue_as_new_after`, `step_timeout` and `retention`.~~**
+
+- (a) ~~A worker without a preset, an unknown setting, or a value of the wrong type raises `ConfigError` naming it.~~
+
+- (b) ~~Every other value is the same in both presets, and no worker can change it.~~
+
+Struck for [yqsf3z1qs](#yqsf3z1qs): `linger` and `lingering` join the public settings.
+
+**§ <a id="yqsf3z1qs">yqsf3z1qs</a> A worker takes every setting from a named preset, `script` or `service`, and only its nine public settings may override it: `concurrency`, `max_idle`, `shutdown_grace`, `claim_ttl`, `continue_as_new_after`, `step_timeout`, `retention`, `linger` and `lingering`.**
 
 - (a) A worker without a preset, an unknown setting, or a value of the wrong type raises `ConfigError` naming it.
 
@@ -38,6 +46,14 @@ The store removes an ended run by the expiry its end writes, in whole days, as S
 **§ <a id="pnctq6tx8">pnctq6tx8</a> A `retention`, a worker's or a workflow's, is a whole number of days from 1 to 36,500, and any other raises `ConfigError`.**
 
 - (a) A workflow's `retention` overrides the worker's, and versions of one name that give one worker different retentions raise `ConfigError`.
+
+A run that lingers keeps its worker's lease between its wakeups ([nq3jsk76s](core/lifecycle/leases.md#nq3jsk76s)): a wakeup that reaches another worker waits for that lease, so linger pays only where a deployment routes each chain's wakeups to one process. Both presets give `linger` 0 s, today's behaviour, and a `lingering` of 1,000 runs (I-18).
+
+**§ <a id="q6qn4p3r6">q6qn4p3r6</a> A `linger`, a worker's or a workflow's, is a duration of 0 or more, and `lingering` a whole number of runs of 0 or more; anything else raises `ConfigError`.**
+
+- (a) A workflow's `linger` overrides the worker's, and versions of one name that give one worker different lingers raise `ConfigError`.
+
+- (b) A worker given a workflow whose `linger` is positive and a `lingering` of 0 raises `ConfigError`.
 
 ## Leaving and dying
 

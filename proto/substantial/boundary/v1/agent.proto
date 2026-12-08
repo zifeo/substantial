@@ -16,6 +16,9 @@ message Served {
   // The workflow's own retention; absent, the worker's (settings.retention). A worker on an S3
   // store checks that the bucket has an expiration rule for every retention it may write (I-26).
   Retention retention = 4;
+  // How long a run of the workflow lingers after each suspension, its code paused in the host; 0 for
+  // none. Required.
+  optional uint64 linger_ms = 5;
 }
 
 // Creates an agent machine, one per worker.
@@ -53,6 +56,9 @@ message AgentConfig {
   uint64 blocked_initial_ms = 20;
   uint64 blocked_max_ms = 21;
   double blocked_multiplier = 22;
+  // The lingering runs held at once at most, the one lingering longest let go first; 0 for none.
+  // Required, and positive when a workflow served has a positive linger_ms.
+  optional uint32 lingering = 23;
 }
 
 message ReplayEnd {
@@ -80,6 +86,22 @@ message AgentRequest {
     string run = 1;
     ReplayEnd end = 2;
   }
+  // A start of this process, before it creates the run's head: answered with reserved, holding the
+  // agent's lease when it takes the run at once.
+  message Reserve {
+    string run = 1;
+    string workflow = 2;
+    optional uint32 version = 3;
+    // The host's clock: the lease's at.
+    layout.v1.Time now = 4;
+  }
+  // The head a start of this process created with the reserved lease, and the etag the create
+  // answered: the agent replays the run from it.
+  message Started {
+    string run = 1;
+    bytes head = 2;
+    string etag = 3;
+  }
   oneof request {
     layout.v1.Time next = 1;
     Feed feed = 2;
@@ -97,6 +119,10 @@ message AgentRequest {
     // Next.claim of the replay: the agent writes its lease into the chain's head, then answers
     // AgentCommand.claimed, or stop_replay if the head changed since it read it.
     string claim = 9;
+    Reserve reserve = 10;
+    Started started = 11;
+    // A reserved start that created no head: the reservation goes.
+    string unreserve = 12;
   }
 }
 
@@ -129,6 +155,18 @@ message AgentCommand {
     // After a progress commit won, the chain's cost as the agent now knows it, for
     // RunRequest.arrived.
     layout.v1.Cost cost = 5;
+    // After a suspension won: the run lingers. The host reports the replay's end once the run
+    // machine answers idle, and keeps the code, the run machine and its executor paused for a resume
+    // or a release.
+    bool linger = 6;
+  }
+  // A lingering run's wakeup: the host passes resume to the paused run machine (RunRequest.resume)
+  // and drives the code on, then reports the end with replay_ended, as a replay's.
+  message Resume {
+    string run = 1;
+    RunResume resume = 2;
+    // As Replay.due_at.
+    layout.v1.Time due_at = 3;
   }
   // The worker's clock is behind the time of the run's last segment by more than claim_skew: the
   // chain is left alone, its wakeups kept, for a worker whose clock is right.
@@ -156,13 +194,23 @@ message AgentCommand {
     Skewed skewed = 8;
     // The lease AgentRequest.claim asked for is held: the replay goes on (RunRequest.claimed).
     string claimed = 9;
+    Resume resume = 10;
+    // A lingering run let go: the host drops its paused code, run machine and executor, and reports
+    // nothing.
+    string release = 11;
   }
 }
 
 message AgentResponse {
+  // The answer to AgentRequest.reserve: the lease for the run's head, absent when the agent does
+  // not take the run at once.
+  message Reserved {
+    layout.v1.Lease lease = 1;
+  }
   oneof response {
     CoreError error = 1;
     AgentCommand command = 2;
     Empty done = 3;
+    Reserved reserved = 4;
   }
 }

@@ -298,14 +298,16 @@ class RunResult(_message.Message):
 class RunState(_message.Message):
     __slots__ = ["failed", "no_chain", "status"]
     class Of(_message.Message):
-        __slots__ = ["blocked", "run", "status"]
+        __slots__ = ["blocked", "holder", "run", "status"]
         BLOCKED_FIELD_NUMBER: _ClassVar[int]
+        HOLDER_FIELD_NUMBER: _ClassVar[int]
         RUN_FIELD_NUMBER: _ClassVar[int]
         STATUS_FIELD_NUMBER: _ClassVar[int]
         blocked: _layout_pb2.Blocked
+        holder: str
         run: str
         status: RunStatus
-        def __init__(self, run: _Optional[str] = ..., status: _Optional[_Union[RunStatus, str]] = ..., blocked: _Optional[_Union[_layout_pb2.Blocked, _Mapping]] = ...) -> None: ...
+        def __init__(self, run: _Optional[str] = ..., status: _Optional[_Union[RunStatus, str]] = ..., blocked: _Optional[_Union[_layout_pb2.Blocked, _Mapping]] = ..., holder: _Optional[str] = ...) -> None: ...
     FAILED_FIELD_NUMBER: _ClassVar[int]
     NO_CHAIN_FIELD_NUMBER: _ClassVar[int]
     STATUS_FIELD_NUMBER: _ClassVar[int]
@@ -394,10 +396,11 @@ class StartMessage(_message.Message):
     def __init__(self, name: _Optional[str] = ..., value: _Optional[_Union[_layout_pb2.Value, _Mapping]] = ..., id: _Optional[str] = ..., ord: _Optional[str] = ...) -> None: ...
 
 class StartPlan(_message.Message):
-    __slots__ = ["budget", "id", "input", "message", "now", "prefix", "upgrade", "version", "workflow"]
+    __slots__ = ["budget", "id", "input", "lease", "message", "now", "prefix", "upgrade", "version", "workflow"]
     BUDGET_FIELD_NUMBER: _ClassVar[int]
     ID_FIELD_NUMBER: _ClassVar[int]
     INPUT_FIELD_NUMBER: _ClassVar[int]
+    LEASE_FIELD_NUMBER: _ClassVar[int]
     MESSAGE_FIELD_NUMBER: _ClassVar[int]
     NOW_FIELD_NUMBER: _ClassVar[int]
     PREFIX_FIELD_NUMBER: _ClassVar[int]
@@ -407,16 +410,24 @@ class StartPlan(_message.Message):
     budget: _layout_pb2.Budget
     id: str
     input: _layout_pb2.Value
+    lease: _layout_pb2.Lease
     message: StartMessage
     now: _layout_pb2.Time
     prefix: str
     upgrade: bool
     version: int
     workflow: str
-    def __init__(self, prefix: _Optional[str] = ..., workflow: _Optional[str] = ..., version: _Optional[int] = ..., input: _Optional[_Union[_layout_pb2.Value, _Mapping]] = ..., id: _Optional[str] = ..., now: _Optional[_Union[_layout_pb2.Time, _Mapping]] = ..., budget: _Optional[_Union[_layout_pb2.Budget, _Mapping]] = ..., upgrade: bool = ..., message: _Optional[_Union[StartMessage, _Mapping]] = ...) -> None: ...
+    def __init__(self, prefix: _Optional[str] = ..., workflow: _Optional[str] = ..., version: _Optional[int] = ..., input: _Optional[_Union[_layout_pb2.Value, _Mapping]] = ..., id: _Optional[str] = ..., now: _Optional[_Union[_layout_pb2.Time, _Mapping]] = ..., budget: _Optional[_Union[_layout_pb2.Budget, _Mapping]] = ..., upgrade: bool = ..., message: _Optional[_Union[StartMessage, _Mapping]] = ..., lease: _Optional[_Union[_layout_pb2.Lease, _Mapping]] = ...) -> None: ...
 
 class Started(_message.Message):
-    __slots__ = ["created", "existing", "failed", "run_exists", "sent", "versioned"]
+    __slots__ = ["created", "existing", "failed", "head", "run_exists", "sent", "versioned"]
+    class Head(_message.Message):
+        __slots__ = ["etag", "head"]
+        ETAG_FIELD_NUMBER: _ClassVar[int]
+        HEAD_FIELD_NUMBER: _ClassVar[int]
+        etag: str
+        head: bytes
+        def __init__(self, head: _Optional[bytes] = ..., etag: _Optional[str] = ...) -> None: ...
     class Versioned(_message.Message):
         __slots__ = ["run", "version"]
         RUN_FIELD_NUMBER: _ClassVar[int]
@@ -427,16 +438,18 @@ class Started(_message.Message):
     CREATED_FIELD_NUMBER: _ClassVar[int]
     EXISTING_FIELD_NUMBER: _ClassVar[int]
     FAILED_FIELD_NUMBER: _ClassVar[int]
+    HEAD_FIELD_NUMBER: _ClassVar[int]
     RUN_EXISTS_FIELD_NUMBER: _ClassVar[int]
     SENT_FIELD_NUMBER: _ClassVar[int]
     VERSIONED_FIELD_NUMBER: _ClassVar[int]
     created: _boundary_pb2.Empty
     existing: _boundary_pb2.Empty
     failed: _boundary_pb2.StoreFailure
+    head: Started.Head
     run_exists: RunExists
     sent: Sent
     versioned: Started.Versioned
-    def __init__(self, created: _Optional[_Union[_boundary_pb2.Empty, _Mapping]] = ..., existing: _Optional[_Union[_boundary_pb2.Empty, _Mapping]] = ..., run_exists: _Optional[_Union[RunExists, _Mapping]] = ..., failed: _Optional[_Union[_boundary_pb2.StoreFailure, _Mapping]] = ..., versioned: _Optional[_Union[Started.Versioned, _Mapping]] = ..., sent: _Optional[_Union[Sent, _Mapping]] = ...) -> None: ...
+    def __init__(self, created: _Optional[_Union[_boundary_pb2.Empty, _Mapping]] = ..., existing: _Optional[_Union[_boundary_pb2.Empty, _Mapping]] = ..., run_exists: _Optional[_Union[RunExists, _Mapping]] = ..., failed: _Optional[_Union[_boundary_pb2.StoreFailure, _Mapping]] = ..., versioned: _Optional[_Union[Started.Versioned, _Mapping]] = ..., head: _Optional[_Union[Started.Head, _Mapping]] = ..., sent: _Optional[_Union[Sent, _Mapping]] = ...) -> None: ...
 
 class StatusPlan(_message.Message):
     __slots__ = ["chain", "now", "prefix"]

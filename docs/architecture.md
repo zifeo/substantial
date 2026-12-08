@@ -152,7 +152,7 @@ Every wakeup is built from these blocks, one operation at a time:
 | end commit | 1 + E | 1 + E | 0 | 1 | 1 + C + S + R | the head's cas with the run's own retention as its expiry, whatever its children do; for a later run of its chain the end is two-phase, the head pending, the pointer's expiry, the head's (`E`, 0 or 2 cas); list `watch/<chain>/`; delete the rest marker of a chain that waited on messages alone (`R`, 0 or 1), the due entry and the messages it consumed |
 | watchers told | `V` | 0 | `V` | 0 | `V` | after the end's last write, for each of the `V` chains awaiting it: get its head, create its message, delete its key; a continuation carries each watcher instead |
 | effects | `F` | 1 | 0 | 0 | 0 | a commit with effects writes the head pending, then its `F` effects (a child's head and due entry, a message's due entry), then the cas that clears the pending |
-| renewal | 1 | 1 | 0 | 0 | 0 | the lease written again every `claim_ttl / 2` while the replay runs |
+| renewal | 1 | 1 | 0 | 0 | 0 | the lease written again every `claim_ttl / 2` while the replay runs or the run lingers, and once more, its lease cleared, when a lingering run is let go |
 
 - With `commit_every` 0, each step is committed before the next step starts or the run waits on steps: a progress commit, 2 operations. The step before a suspension or the end lands in that commit. Measured: a run of 0 steps costs 4 operations, of 1 step 5, each further step 2.
 - A run whose first replay records nothing (it waits on a message at once) commits an empty segment without a due entry: its first wakeup is 4 operations, the head's GET, its rest marker, the cas, and the delete of its due entry, and `status` reads it `suspended`. The segment counts toward `continue_as_new_after` like any other.
@@ -220,7 +220,7 @@ Each line is one wakeup, a worker serving 1 workflow. PUT counts creates and cas
 | `wait_until` with timeout | start: suspend | 2 | 1 | 1 | 0 | 1 | 4 | 4 |
 | | message: end, the timer's entry deleted | 1 | 1 | 1 | 1 | 2 | 5 | 4 |
 | parent with a child | parent: start the child, suspend | 5 | 2 | 1 | 0 | 1 | 7 | 7 |
-| | child: end, tell the parent | 3 | 2 | 1 | 1 | 1 | 6 | 6 |
+| | child: end, tell the parent | 3 | 2 | 0 | 1 | 1 | 5 | 5 |
 | | parent: read the child's end, end | 1 | 1 | 1 | 1 | 2 | 5 | 5 |
 | a run sends to a waiting one | sender: send, end | 3 | 2 | 2 | 1 | 1 | 7 | 7 |
 | | target: message, end | 1 | 1 | 1 | 1 | 2 | 5 | 5 |
@@ -234,11 +234,11 @@ Each line is one wakeup, a worker serving 1 workflow. PUT counts creates and cas
 | | child: cancelled, tell the parent | 3 | 2 | 1 | 1 | 2 | 7 | 7 |
 | | ended parent: the child's notice, dropped | 0 | 0 | 1 | 1 | 2 | 4 | 4 |
 | a parent before its abandoned child | parent: start the child, end with its expiry | 4 | 2 | 1 | 1 | 1 | 7 | 7 |
-| | child: a step, a sleep | 3 | 2 | 1 | 0 | 1 | 5 | 5 |
+| | child: a step, a sleep | 3 | 2 | 0 | 0 | 1 | 4 | 4 |
 | | child: end, tell the parent | 3 | 2 | 0 | 1 | 1 | 5 | 5 |
 | | ended parent: the child's notice, dropped | 0 | 0 | 1 | 1 | 1 | 3 | 3 |
 | a parent cancels the child it started | parent: start the child, cancel it, suspend | 6 | 2 | 2 | 0 | 1 | 9 | 8 |
-| | child: cancelled, tell the parent | 3 | 2 | 2 | 1 | 2 | 8 | 7 |
+| | child: cancelled, tell the parent | 3 | 2 | 1 | 1 | 2 | 7 | 6 |
 | | parent: read the child's end, end | 1 | 1 | 1 | 1 | 2 | 5 | 5 |
 | a run awaits a chain with `c.result` | waiter: register, suspend | 3 | 1 | 3 | 0 | 1 | 7 | 7 |
 | | watched run: end, tell 1 watcher | 2 | 1 | 2 | 1 | 3 | 8 | 8 |
@@ -250,7 +250,7 @@ Each line is one wakeup, a worker serving 1 workflow. PUT counts creates and cas
 | a step, then a bug of the code, fixed | start: blocked, nothing recorded, the head's block, the due entry of the backoff, the marker | 4 | 2 | 1 | 0 | 1 | 6 | 5 |
 | | after the fix: end, delete the marker | 2 | 2 | 0 | 1 | 2 | 5 | 4 |
 
-A wakeup on the worker that served the chain's last one gets nothing it holds: the head's GET appears only at a chain's first wakeup there. A polling loop, one step then a sleep per iteration, one segment per iteration: the wakeup of each iteration costs PUT 3 (2 cas: the lease and the suspension; the timer's due entry), DELETE 1, 4 round trips; on a worker that does not hold the head, also GET 1. When the history reaches `continue_as_new_after` segments, the next wakeup continues before its step and runs the next run's first iteration in place: PUT 7 (3 cas), DELETE 2, 8 round trips. The test runs it with a threshold of 8 segments, and checks every wakeup against this formula.
+A wakeup on the worker that served the chain's last one gets nothing it holds: the head's GET appears only at a chain's first wakeup there, and not even then for a child whose head that worker created. A polling loop, one step then a sleep per iteration, one segment per iteration: the wakeup of each iteration costs PUT 3 (2 cas: the lease and the suspension; the timer's due entry), DELETE 1, 4 round trips; on a worker that does not hold the head, also GET 1. When the history reaches `continue_as_new_after` segments, the next wakeup continues before its step and runs the next run's first iteration in place: PUT 7 (3 cas), DELETE 2, 8 round trips. The test runs it with a threshold of 8 segments, and checks every wakeup against this formula.
 
 ## When something goes wrong
 
@@ -284,6 +284,8 @@ Values from the presets (I-18):
 | `due_pages` | 10 | 10 | pages listed past entries the worker skips |
 | `claim_ttl` | 30 s | 30 s | a renewal of the lease, 1 cas, every 15 s of a replay; takeover after `claim_ttl + claim_skew` |
 | `claim_skew` | 5 s | 5 s | added to takeover time |
+| `linger` | 0 s | 0 s | while a run lingers, a renewal every `claim_ttl / 2`, 240 cas an hour at 30 s, and one cas to let it go; its wakeup within the window spends no GET of its head and no lease, and replays nothing |
+| `lingering` | 1,000 | 1,000 | runs lingering at once per worker, each with its renewals |
 | `commit_every` | 0 s | 0 s | 0: a progress commit (2 operations) as each further step starts; more: steps of the span share one, more rerun after a crash |
 | `continue_as_new_after` | 1,000 segments or 8 MiB | 1,000 segments or 8 MiB | how often a loop continues, 4 writes and a DELETE per continuation; bounds the head every commit uploads |
 | `wait` | 20 s | 20 s | on `h3://`: one waiting listing per workflow per `wait` |

@@ -29,7 +29,7 @@ use crate::names::{check_key, check_sent_name};
 use crate::observe::Metering;
 use crate::plan;
 use crate::proto::boundary::v1::{self as b, plan_input::Plan, plan_step::Step, started};
-use crate::proto::layout::v1::Time;
+use crate::proto::layout::v1::{self as layout, Time};
 use crate::settings::{self, Preset, Settings};
 use crate::store::{Object, Store};
 use crate::worker::{OnDeath, Wakes, Worker};
@@ -79,7 +79,7 @@ impl Substantial {
 
     /// Starts a run of `workflow`, idempotently under `.id(..)`, a ULID when none is given.
     pub fn start<W: AsWorkflow>(&self, workflow: W, input: impl Serialize) -> StartRun<W::Output> {
-        // § bxb0ygj7m@4dy1b
+        // § bxb0ygj7m@tgxqt
         let workflow = workflow.workflow();
         StartRun {
             sub: self.clone(),
@@ -171,6 +171,27 @@ impl Substantial {
             .map_err(plan::caller_invalid)
     }
 
+    /// The first worker of this process that takes the run at once, with the lease its head is
+    /// created with.
+    fn reserve(
+        &self,
+        run: &str,
+        workflow: &str,
+        version: Option<u32>,
+        now: layout::Time,
+    ) -> Result<Option<(Arc<dyn Wakes>, layout::Lease)>> {
+        let workers: Vec<_> = {
+            let workers = self.0.workers.lock().expect("never poisoned");
+            workers.iter().filter_map(Weak::upgrade).collect()
+        };
+        for worker in workers {
+            if let Some(lease) = worker.reserve(run, workflow, version, now)? {
+                return Ok(Some((worker, lease)));
+            }
+        }
+        Ok(None)
+    }
+
     /// Wakes the workers of this process serving `workflow`, which then list its due entries at
     /// once instead of after `max_idle`.
     fn wake_workers(&self, workflow: &str) {
@@ -256,7 +277,7 @@ impl<O: 'static> IntoFuture for StartRun<O> {
                 check_key("run id", id)?;
             }
             let budget = self.budget.as_ref().map(Budget::to_proto).transpose()?;
-            // § cq034wpjp@r40qd
+            // § cq034wpjp@s9w4b
             let now = self.sub.now();
             let id = self.id.unwrap_or_else(|| self.sub.ulid(now.ms));
             // § end cq034wpjp
@@ -276,26 +297,43 @@ impl<O: 'static> IntoFuture for StartRun<O> {
                 }
                 None => None,
             };
-            // § h8wg39cct.a@zcs2f
+            // Encoded before the reservation: an input it refuses takes no room under `concurrency`.
+            let input = json(input)?;
+            let (name, version) = (self.workflow.name(), self.workflow.version());
+            let reserved = self.sub.reserve(&id, name, version, now)?;
+            // § h8wg39cct.a@pjg5r
             let start = b::StartPlan {
                 prefix: String::new(),
                 workflow: self.workflow.name().to_owned(),
                 version: self.workflow.version(),
-                input: Some(json(input)?),
+                input: Some(input),
                 id: id.clone(),
                 now: Some(now),
                 budget,
                 upgrade: self.upgrade,
                 message,
+                lease: reserved.as_ref().map(|(_, lease)| lease.clone()),
             };
             // § end h8wg39cct.a
-            let sent = match self.sub.plan(Plan::Start(start)).await? {
+            let sends = start.message.is_some();
+            let planned = self.sub.plan(Plan::Start(start)).await;
+            let created = match &planned {
+                Ok(Step::Started(b::Started { head, .. })) => head.clone(),
+                _ => None,
+            };
+            match (&reserved, created) {
+                (Some((worker, _)), Some(head)) => worker.started(&id, head.head, head.etag),
+                (Some((worker, _)), None) => worker.unreserve(&id),
+                (None, _) => {}
+            }
+            let sent = match planned? {
                 Step::Started(b::Started {
                     started: Some(outcome),
                     sent,
+                    head: _,
                 }) => match outcome {
                     started::Started::Created(_) | started::Started::Existing(_) => sent,
-                    // § sfzkmddwj@2307v
+                    // § sfzkmddwj@bykq7
                     started::Started::Versioned(v) => {
                         let running = v.version.map_or("none".into(), |v| v.to_string());
                         let new = self
@@ -313,7 +351,11 @@ impl<O: 'static> IntoFuture for StartRun<O> {
                 },
                 other => return Err(plan::unexpected("start", other)),
             };
-            self.sub.wake_workers(self.workflow.name());
+            // The worker that took the run replays it from its head, with no scan; a message's
+            // due entry is another's, which a scan finds.
+            if reserved.is_none() || sends {
+                self.sub.wake_workers(self.workflow.name());
+            }
             if let Some(b::Sent {
                 sent: Some(outcome),
             }) = sent
@@ -437,11 +479,11 @@ impl WorkerBuilder {
     }
 
     fn settings(&self) -> Result<Settings> {
-        // § yxy5pzfkp.a@p69j4
+        // § yqsf3z1qs.a@618w2
         let preset = self.preset.ok_or_else(|| {
             Error::ConfigError("a worker needs a preset, Script or Service".into())
         })?;
-        // § yxy5pzfkp.b@pgy82
+        // § yqsf3z1qs.b@npgb3
         let unknown: Vec<&str> = self
             .overrides
             .iter()
@@ -451,7 +493,7 @@ impl WorkerBuilder {
         if !unknown.is_empty() {
             return Err(settings::unknown(&unknown));
         }
-        // § end yxy5pzfkp.b
+        // § end yqsf3z1qs.b
         let mut settings = Settings::preset(preset, self.sub.0.store.capabilities().wait);
         for o in &self.overrides {
             settings.apply(&o.name, &o.value)?;

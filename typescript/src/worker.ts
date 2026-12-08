@@ -8,7 +8,7 @@ import { Duration } from "./durations.ts";
 import { ConfigError, CoreError, InvalidArgument, onlyOptions, ProtocolError } from "./errors.ts";
 import { AgentMachine } from "./machines.ts";
 import { type Metering, ObserverRaised, Scan, Skewed } from "./observe.ts";
-import { agent, type boundary, run, time } from "./proto.ts";
+import { agent, type boundary, type layout, run, time } from "./proto.ts";
 import type { ReplayEvent } from "./replay.ts";
 import { Replays } from "./replays.ts";
 import type { Settings } from "./settings.ts";
@@ -22,7 +22,14 @@ type Event =
   | { readonly kind: "wake" }
   | { readonly kind: "wakeWorkflow"; readonly workflow: string }
   | { readonly kind: "shutdown"; readonly graceMs?: number }
-  | { readonly kind: "drain"; readonly until: number };
+  | { readonly kind: "drain"; readonly until: number }
+  | {
+      readonly kind: "started";
+      readonly run: string;
+      readonly head: Uint8Array;
+      readonly etag: string;
+    }
+  | { readonly kind: "unreserve"; readonly run: string };
 
 export interface DrainOptions {
   /** The horizon, from now: what is due by then is served. */
@@ -62,9 +69,11 @@ export function agentConfig(
   return create(agent.AgentConfigSchema, {
     prefix: "",
     worker,
-    workflows: workflows.served().map(({ retention, ...served }) => ({
+    workflows: workflows.served().map(({ retention, linger, ...served }) => ({
       ...served,
       ...(retention === undefined ? {} : { retention: retentionOf(retention) }),
+      // § one q6qn4p3r6.a@4cx61
+      lingerMs: BigInt((linger ?? s.linger).ms),
     })),
     concurrency: s.concurrency,
     claimTtlMs: BigInt(s.claimTtl.ms),
@@ -92,6 +101,7 @@ export function agentConfig(
     blockedMultiplier: s.blockedMultiplier,
     storeWaits,
     waitSeconds: s.wait.ms / 1000,
+    lingering: s.lingering,
   });
 }
 
@@ -134,6 +144,36 @@ let leaveWorker: (worker: Worker, graceMs: number) => void;
 let workerPending: (worker: Worker) => boolean;
 let drainWorker: (worker: Worker, within: Duration) => void;
 let endedWorker: (worker: Worker) => Promise<void>;
+let reserveOn: (
+  worker: Worker,
+  run: string,
+  workflow: string,
+  version: number | undefined,
+) => layout.Lease | undefined;
+let startedOn: (worker: Worker, run: string, head: Uint8Array, etag: string) => void;
+let unreserveOn: (worker: Worker, run: string) => void;
+
+/** The lease a start of this process creates the run's head with, `undefined` when `worker` does
+ * not take the run at once or its loop does not run. It asks the loop's machine at once: in a
+ * test environment, the loop runs only while the environment settles. */
+export function reserve(
+  worker: Worker,
+  run: string,
+  workflow: string,
+  version: number | undefined,
+): layout.Lease | undefined {
+  return reserveOn(worker, run, workflow, version);
+}
+
+/** The head a reserved start created, and the etag its create answered. */
+export function started(worker: Worker, run: string, head: Uint8Array, etag: string): void {
+  startedOn(worker, run, head, etag);
+}
+
+/** A reserved start that created no head. */
+export function unreserve(worker: Worker, run: string): void {
+  unreserveOn(worker, run);
+}
 
 /** Wakes `worker` at once for a full scan of every workflow it serves. */
 export function wake(worker: Worker): void {
@@ -184,6 +224,9 @@ export class Worker {
   #failure: { error: unknown } | undefined;
   #wakePending = false;
   #clock: Clock = REAL;
+  /** The machine of the running loop. */
+  #machine: AgentMachine | undefined;
+  #id = "";
   /** The horizon of a drain asked for, which a life Chaos starts in place of another drains to. */
   #drainUntil: number | undefined;
 
@@ -203,19 +246,33 @@ export class Worker {
 
   static {
     wakeWorker = (worker) => worker.#wake();
-    // § one c46hgkfse@5y4xz
+    // § one c46hgkfse@6jf49
     wakeWorkerOn = (worker, workflow) => worker.#events.push({ kind: "wakeWorkflow", workflow });
     restartWorker = (worker, incarnation) => worker.#start(incarnation);
     leaveWorker = (worker, graceMs) => worker.#events.push({ kind: "shutdown", graceMs });
     workerPending = (worker) => !worker.#events.empty;
     drainWorker = (worker, within) => worker.#drain(within);
     endedWorker = (worker) => worker.#ended();
+    reserveOn = (worker, run, workflow, version) => {
+      const machine = worker.#machine;
+      return machine?.reserve(run, workflow, version, time(worker.#clock.now()));
+    };
+    startedOn = (worker, run, head, etag) =>
+      worker.#events.push({ kind: "started", run, head, etag });
+    unreserveOn = (worker, run) => worker.#events.push({ kind: "unreserve", run });
   }
 
   #start(incarnation: Incarnation): void {
     const { core, store, clock, id } = incarnation;
     const waits = store.capabilities.wait;
     const s = this.#settings;
+    // § q6qn4p3r6.b@ebq90
+    for (const { name, linger } of this.#workflows.served()) {
+      if ((linger ?? s.linger).ms > 0 && s.lingering === 0) {
+        throw new ConfigError(`workflow ${JSON.stringify(name)} lingers, and lingering is 0`);
+      }
+    }
+    // § end q6qn4p3r6.b
     const prices = this.#metering.prices;
     const config = agentConfig(id, this.#workflows, s, waits, prices, incarnation.seed);
     let machine: AgentMachine;
@@ -238,6 +295,7 @@ export class Worker {
     if (this.#drainUntil !== undefined) events.push({ kind: "drain", until: this.#drainUntil });
     this.#events = events;
     this.#clock = clock;
+    this.#id = id;
     this.#wakePending = false;
     this.#failure = undefined;
     this.#running = true;
@@ -253,13 +311,19 @@ export class Worker {
       try {
         loop.result();
       } catch (error) {
-        // § pgv9r1j12@yh7n6
+        // § pgv9r1j12@qttet
         this.#failure = { error };
         console.error(`substantial: worker ${id} died:`, error);
         this.#hooks.died(error);
       }
       this.#hooks.stopped();
     });
+  }
+
+  /** The id it writes in its leases, random per worker, which `run.holder()` names. */
+  get id(): string {
+    // § one e7ebw8rxp@8atx6
+    return this.#id;
   }
 
   /** Whether its loop runs: neither shut down nor dead. */
@@ -337,8 +401,11 @@ export class Worker {
   ): Promise<void> {
     let grace = 0;
     let graceEnds: number | undefined;
+    // A start reserves only while the loop runs: in a `testing.Env`, while the environment
+    // settles.
+    this.#machine = machine;
     try {
-      // § cfdckf61n.c@eq0md
+      // § cfdckf61n.c@gnfqa
       // Before it serves anything: a run written with a retention no rule expires would never be
       // removed. A `create` or `open` a crash stops halfway leaves its probe keys, `probe/<id>/`,
       // which only their expiry of 1 day removes.
@@ -368,6 +435,12 @@ export class Worker {
           case "committed":
             replays.committed(c.value);
             break;
+          case "resume":
+            replays.resume(c.value);
+            break;
+          case "release":
+            replays.release(c.value);
+            break;
           case "claimed":
             replays.claimed(c.value);
             break;
@@ -386,7 +459,7 @@ export class Worker {
                 "by more than claim_skew",
             );
             // The agent released the run already: telling is all there is to do.
-            // § yp7fv5sa7.c@wcvw4
+            // § yp7fv5sa7.c@yjbdj
             this.#metering.tell(new Skewed(left, current, at, clockNow));
             break;
           }
@@ -403,7 +476,7 @@ export class Worker {
             const event = events.take();
             if (event === undefined) {
               if (graceEnds !== undefined && pastGrace && clock.elapsed() >= graceEnds) {
-                // § dh7y75pvn.b@fdm66
+                // § dh7y75pvn.b@613gy
                 replays.stopAll();
                 graceEnds = clock.elapsed() + grace;
               }
@@ -420,8 +493,14 @@ export class Worker {
                 machine.claim(event.chain);
                 break;
               case "ended":
-                replays.running.delete(event.chain);
+                if (!event.paused) replays.running.delete(event.chain);
                 machine.replayEnded(event.chain, event.end);
+                break;
+              case "started":
+                machine.started(event.run, event.head, event.etag);
+                break;
+              case "unreserve":
+                machine.unreserve(event.run);
                 break;
               case "wake":
                 this.#wakePending = false;
@@ -437,7 +516,7 @@ export class Worker {
                 break;
               case "shutdown":
                 if (graceEnds === undefined) {
-                  // § dh7y75pvn@hjm68
+                  // § dh7y75pvn@v8z73
                   grace = event.graceMs ?? this.#settings.shutdownGrace.ms;
                   graceEnds = clock.elapsed() + grace;
                   machine.shutdown();
@@ -454,6 +533,8 @@ export class Worker {
       }
     } finally {
       replays.stopAll();
+      // A restarted worker's next life may hold its own machine already.
+      if (this.#machine === machine) this.#machine = undefined;
       machine.close();
     }
   }

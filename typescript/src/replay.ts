@@ -49,7 +49,13 @@ import type { AnyWorkflow } from "./workflow.ts";
 export type ReplayEvent =
   | { readonly kind: "commit"; readonly chain: string; readonly commit: run.Commit }
   | { readonly kind: "claim"; readonly chain: string }
-  | { readonly kind: "ended"; readonly chain: string; readonly end: agent.ReplayEnd }
+  /** `paused` when the code stays paused for a resume or a release. */
+  | {
+      readonly kind: "ended";
+      readonly chain: string;
+      readonly end: agent.ReplayEnd;
+      readonly paused: boolean;
+    }
   /** The observer raised: the worker stops with its error. */
   | { readonly kind: "died"; readonly error: unknown };
 
@@ -79,6 +85,8 @@ export class Channel {
   readonly stopping: Future = new Future();
   readonly #committed = new Inbox<agent.AgentCommand_Committed>();
   readonly claim: Future = new Future();
+  /** A paused run's wakeup. */
+  readonly #resumed = new Inbox<agent.AgentCommand_Resume>();
 
   get stopped(): boolean {
     return this.stopping.done;
@@ -108,18 +116,79 @@ export class Channel {
   arrival(): Future {
     return this.#committed.signal();
   }
+
+  resume(r: agent.AgentCommand_Resume): void {
+    this.#resumed.push(r);
+  }
+
+  takeResumed(): agent.AgentCommand_Resume | undefined {
+    return this.#resumed.take();
+  }
+
+  /** Done once a `resume` arrives. */
+  resumption(): Future {
+    return this.#resumed.signal();
+  }
 }
 
 export function dropped(): agent.ReplayEnd {
   return create(agent.ReplayEndSchema, { end: { case: "dropped", value: {} } });
 }
 
-/** The kind of the last commit of a replay that won. */
-type Committed = { kind?: run.CommitKind };
+/** What the agent and the observer are told of a replay's end, or of a resumed one's. */
+class Report {
+  /** The last commit of the replay that won: its kind, and whether the run lingers. */
+  kind: run.CommitKind | undefined;
+  lingers = false;
+  #started = 0;
+  #now = 0;
+  #dueAt: layout.Time | undefined;
+  readonly workflow: AnyWorkflow;
+  readonly chain: string;
+  readonly clock: Clock;
+  readonly emit: Emit;
+  readonly host: ReplayHost;
+
+  constructor(
+    workflow: AnyWorkflow,
+    chain: string,
+    clock: Clock,
+    emit: Emit,
+    host: ReplayHost,
+    dueAt: layout.Time | undefined,
+  ) {
+    this.workflow = workflow;
+    this.chain = chain;
+    this.clock = clock;
+    this.emit = emit;
+    this.host = host;
+    this.resumed(dueAt);
+  }
+
+  /** A resumed replay, timed and reported as a replay of its own. */
+  resumed(dueAt: layout.Time | undefined): void {
+    [this.#started, this.#now, this.#dueAt] = [this.clock.elapsed(), this.clock.now(), dueAt];
+    this.kind = undefined;
+  }
+
+  /** Reports `end`; `paused` when the code stays paused for a resume or a release. */
+  ended(end: agent.ReplayEnd, paused: boolean): void {
+    let ended: Replay["end"] = "idle";
+    if (end.end.case === "dropped") ended = "dropped";
+    else if (end.end.case === "blocked") ended = "blocked";
+    else if (this.kind === run.CommitKind.SUSPEND) ended = "suspended";
+    else if (this.kind === run.CommitKind.END) ended = "ended";
+    const dueAt = this.#dueAt;
+    const delay = dueAt === undefined ? undefined : (this.#now - Number(dueAt.ms)) / 1000;
+    const seconds = (this.clock.elapsed() - this.#started) / 1000;
+    tell(this.host, this.emit, new Replay(this.workflow.name, delay, seconds, ended));
+    this.emit({ kind: "ended", chain: this.chain, end, paused });
+  }
+}
 
 /** Runs one replay of `chain` to its end, which it always reports, dropped when it could not go
- * on; `dueAt` is the earliest due entry it serves. Its requests to the agent name the chain, its
- * logs and observer events the run, `data.run`. */
+ * on, but a paused one let go; `dueAt` is the earliest due entry it serves. Its requests to the
+ * agent name the chain, its logs and observer events the run, `data.run`. */
 export async function replay(
   core: Core,
   workflow: AnyWorkflow,
@@ -131,23 +200,15 @@ export async function replay(
   channel: Channel,
   host: ReplayHost,
 ): Promise<void> {
-  const [started, now] = [clock.elapsed(), clock.now()];
-  const committed: Committed = {};
-  let end: agent.ReplayEnd;
+  const report = new Report(workflow, chain, clock, emit, host, dueAt);
+  let end: agent.ReplayEnd | undefined;
   try {
-    end = await drive(core, workflow, chain, data, clock, emit, channel, host, committed);
+    end = await drive(core, workflow, chain, data, clock, emit, channel, host, report);
   } catch (e) {
     console.error(`substantial: replay of ${data.run} dropped:`, e);
     end = dropped();
   }
-  let ended: Replay["end"] = "idle";
-  if (end.end.case === "dropped") ended = "dropped";
-  else if (end.end.case === "blocked") ended = "blocked";
-  else if (committed.kind === run.CommitKind.SUSPEND) ended = "suspended";
-  else if (committed.kind === run.CommitKind.END) ended = "ended";
-  const delay = dueAt === undefined ? undefined : (now - Number(dueAt.ms)) / 1000;
-  tell(host, emit, new Replay(workflow.name, delay, (clock.elapsed() - started) / 1000, ended));
-  emit({ kind: "ended", chain, end });
+  if (end !== undefined) report.ended(end, false);
 }
 
 // Every microtask runs before a macrotask: once it fires, the code waits only on the host.
@@ -191,7 +252,7 @@ function ending(end: MessageInitShape<typeof run.EndSchema>["end"]): Outcome {
 }
 
 function endOf(workflow: AnyWorkflow, settled: Settled): Outcome {
-  // § dxgjekysz@ajrtv
+  // § dxgjekysz@vchm2
   if (!settled.ok) {
     const e = settled.error;
     if (e instanceof Cancelled) return ending({ case: "cancelled", value: { reason: e.reason } });
@@ -228,7 +289,7 @@ function endOf(workflow: AnyWorkflow, settled: Settled): Outcome {
 
 /** The failure an error of the code ends its run with. */
 function endFailure(e: unknown) {
-  // § r3sd261h4.b@a01jh
+  // § r3sd261h4.b@y1pp7
   const failure = endedWith(failureOf(e));
   if (!(e instanceof StepFailed)) return failure;
   const core = stepFailures.get(e);
@@ -291,15 +352,15 @@ async function commit(
   c: run.Commit,
   emit: Emit,
   channel: Channel,
-): Promise<boolean> {
+): Promise<agent.AgentCommand_Committed | undefined> {
   const clock = shared.clock;
   const n = c.segment?.n;
   emit({ kind: "commit", chain, commit: c });
   for (;;) {
-    if (channel.stopped) return false;
+    if (channel.stopped) return undefined;
     const answer = channel.takeCommitted();
     if (answer !== undefined) {
-      if (!answer.won) return false;
+      if (!answer.won) return undefined;
       if (n !== undefined && n !== answer.n) {
         throw new ProtocolError(`commit of segment ${n} acknowledged as ${answer.n}`);
       }
@@ -308,7 +369,7 @@ async function commit(
       else if (answer.inbox.length > 0) {
         throw new ProtocolError("messages arrived without the chain's cost");
       }
-      return true;
+      return answer;
     }
     await clock.wait([channel.arrival(), channel.stopping], undefined);
   }
@@ -385,8 +446,8 @@ async function drive(
   emit: Emit,
   channel: Channel,
   host: ReplayHost,
-  committed: Committed,
-): Promise<agent.ReplayEnd> {
+  report: Report,
+): Promise<agent.ReplayEnd | undefined> {
   if (data.start === undefined) throw new ProtocolError(`replay of ${data.run} without start`);
   const machine = new RunMachine(core, data);
   // § one aym52h8ch@ddr7q
@@ -404,7 +465,7 @@ async function drive(
   const abandoned = new AbortController();
   /** Stops the code and its attempts as for a dropped replay, and reports the run blocked. */
   const block = async (raised: Failure): Promise<agent.ReplayEnd> => {
-    // § dxgjekysz.e@r9v5t
+    // § dxgjekysz.e@t9rbg
     const hinted = raised.type === "NonDeterminism" && !raised.message.endsWith(NEW_VERSION);
     const failure = hinted ? { ...raised, message: `${raised.message}; ${NEW_VERSION}` } : raised;
     abandoned.abort(abandonedReplay());
@@ -425,7 +486,7 @@ async function drive(
   try {
     let code: Code = spawn(shared, workflow);
     for (;;) {
-      // § k3zma9hjs@rqk85
+      // § k3zma9hjs@pjkxp
       let blocked: Failure | undefined;
       [code, blocked] = failCode(shared, code);
       if (code !== undefined) {
@@ -441,7 +502,7 @@ async function drive(
       // commits: the code is abandoned and its attempts in flight stopped, never reported.
       if (shared.diverged !== undefined || shared.tooLarge) {
         code = undefined;
-        // § v4n6ja42e.a@7y08z
+        // § v4n6ja42e.a@dgj1s
         abandoned.abort(abandonedReplay());
         attempts.clear();
         // § end v4n6ja42e.a
@@ -465,7 +526,7 @@ async function drive(
       } catch (e) {
         failed = e;
       }
-      // § awhhtbr5n.b@mf36b
+      // § awhhtbr5n.b@va7ds
       if (clock.checksOnly()) {
         const next = answer?.next;
         const diverged =
@@ -505,13 +566,14 @@ async function drive(
           attempts.add(spawnAttempt(clock, host, emit, workflow, step, e, abandoned.signal));
           break;
         }
-        case "commit":
-          if (!(await commit(shared, chain, next.value, emit, channel))) return dropped();
-          committed.kind = next.value.kind;
+        case "commit": {
+          const answer = await commit(shared, chain, next.value, emit, channel);
+          if (answer === undefined) return dropped();
+          [report.kind, report.lingers] = [next.value.kind, answer.linger];
           for (const near of next.value.nearLimits) {
             const { limit, used, max } = near;
             console.warn(`run ${data.run} near its ${limit} limit: ${used} of ${max}`);
-            // § yp7fv5sa7.c@a2qq3
+            // § yp7fv5sa7.c@z91zk
             tell(
               host,
               emit,
@@ -519,6 +581,7 @@ async function drive(
             );
           }
           break;
+        }
         case "claim":
           emit({ kind: "claim", chain });
           await clock.wait([channel.claim, channel.stopping], undefined);
@@ -544,15 +607,27 @@ async function drive(
           machine.stored(result);
           break;
         }
-        case "idle":
-          // § one d9818h4m4@vqyzf
-          return create(agent.ReplayEndSchema, { end: { case: "idle", value: next.value } });
+        case "idle": {
+          const idle = create(agent.ReplayEndSchema, { end: { case: "idle", value: next.value } });
+          // § one qj5m7n52w@c6t9k
+          if (!report.lingers) return idle;
+          // § nq3jsk76s@xhw2x
+          report.ended(idle, true);
+          await clock.wait([channel.resumption(), channel.stopping], undefined);
+          const resumed = channel.takeResumed();
+          if (channel.stopped || resumed?.resume === undefined) return undefined;
+          report.resumed(resumed.dueAt);
+          machine.resume(resumed.resume);
+          report.lingers = false;
+          // § end nq3jsk76s
+          break;
+        }
         default:
           throw new ProtocolError("empty next");
       }
     }
   } finally {
-    // § one v4n6ja42e.a@7c1e1
+    // § one v4n6ja42e.a@rg9c4
     abandoned.abort(abandonedReplay());
     shared.closed = true;
     machine.close();

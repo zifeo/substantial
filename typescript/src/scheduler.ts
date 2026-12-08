@@ -363,7 +363,7 @@ export class Shared {
   /** Binds `handler` to `names`: the messages consumed so far first, then each new one. */
   bind(names: string[], handler: Handler): void {
     const past = this.expect(makeCall({ case: "bind", value: { names } }), "messages");
-    // § aeby9bgqd@wdxqd
+    // § aeby9bgqd@y56mk
     try {
       for (const m of past.messages) handler(m);
     } catch (e) {

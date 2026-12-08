@@ -559,7 +559,7 @@ impl Context {
                     move || !lock(&c).is_empty()
                 };
                 let Some(cron) = st.cron.clone() else {
-                    // § vnykycs34.c@9xq6r
+                    // § vnykycs34.c@19fq8
                     self.wait_until(any(&configs)).await?;
                     continue;
                 };
@@ -570,7 +570,7 @@ impl Context {
                         "a schedule state with a cron and without its tz, after or backfill".into(),
                     ));
                 };
-                // § vnykycs34.a@kcw32
+                // § vnykycs34.a@1jyfs
                 let now = self.now().await?.timestamp_millis();
                 let fires: Plan = self
                     .step(RESERVED_STEP, move || {
@@ -596,7 +596,7 @@ impl Context {
                 let changed = st.next.as_ref() != Some(&fires.next);
                 st.next = Some(fires.next);
                 if st.pending.is_empty() {
-                    // § ey8zhz0kq.d@25kzg
+                    // § ey8zhz0kq.d@amwmx
                     if changed {
                         self.publish(MESSAGE, published(&st))?;
                     }
@@ -607,7 +607,7 @@ impl Context {
                     self.wait_until(any(&configs)).timeout(wait).await?;
                 }
             }
-            // § vnykycs34@ke9me
+            // § vnykycs34@aw2hp
             let at = st.pending.remove(0);
             st.last = Some(at.clone());
             // § ey8zhz0kq.d@1b6j2

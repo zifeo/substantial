@@ -66,7 +66,11 @@ A chain's current run lives whole in its head, so a wakeup reads one object, and
 
 **§ <a id="hdzwp5tnf">hdzwp5tnf</a> A wakeup reads one object of its chain, its head, or none when its worker holds the head it wrote last.**
 
-**§ <a id="gnhavbn5m">gnhavbn5m</a> An idle worker costs one listing per workflow it serves per `max_idle`, whatever runs, and a suspended run sends no request until its wakeup.**
+**§ <a id="gnhavbn5m">gnhavbn5m</a> ~~An idle worker costs one listing per workflow it serves per `max_idle`, whatever runs, and a suspended run sends no request until its wakeup.~~**
+
+Struck for [vvp6xkqj4](#vvp6xkqj4): a lingering run renews its lease while it waits ([nq3jsk76s](lifecycle/leases.md#nq3jsk76s)).
+
+**§ <a id="vvp6xkqj4">vvp6xkqj4</a> An idle worker costs one listing per workflow it serves per `max_idle`, whatever runs, and a suspended run sends no request until its wakeup but, while it lingers, a renewal of its lease every `claim_ttl / 2` and one write that clears it ([nq3jsk76s](lifecycle/leases.md#nq3jsk76s)).**
 
 What a run costs is the sum of what its verbs and wakeups cost, and users price a workflow from the per-verb tables before they run it: the count of a run that starts, calls 3 steps, sleeps a day and completes ([Architecture](../../architecture.md#monthly-cost-on-s3)) is arithmetic on them. "The core decides every store operation, so the Python and TypeScript hosts perform the same ones", and "A change of the core or of a host that changes a count fails" the test that measures every row ([Architecture](../../architecture.md#keeping-this-document-true)).
 

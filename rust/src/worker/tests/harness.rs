@@ -152,6 +152,7 @@ impl Harness {
                         won,
                         inbox: Vec::new(),
                         cost: progress.then(|| Box::new(segment.cost.clone().unwrap_or_default())),
+                        linger: false,
                     });
                     if won {
                         self.history.extend(segment.events);
@@ -160,7 +161,7 @@ impl Harness {
                         commits.push(*commit);
                     }
                 }
-                Event::Ended(_, end) => return Replayed { commits, end },
+                Event::Ended(_, end, _) => return Replayed { commits, end },
                 _ => unreachable!("a replay sends commits and its end"),
             }
         }

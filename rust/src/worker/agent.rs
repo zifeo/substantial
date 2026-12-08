@@ -29,7 +29,8 @@ pub(crate) enum Event {
     Feed(u64, b::OpResult),
     Commit(String, Box<b::Commit>),
     Claim(String),
-    Ended(String, replay_end::End),
+    /// A replay's end; `true` when its code stays paused for a resume or a release.
+    Ended(String, replay_end::End, bool),
     /// A full scan.
     Wake,
     /// A scan of this workflow's due entries alone.
@@ -40,16 +41,26 @@ pub(crate) enum Event {
     Drain(i64),
     /// A store operation or an observer panicked, a bug that kills the worker.
     Panicked(String),
+    Started {
+        run: String,
+        head: Vec<u8>,
+        etag: String,
+    },
+    Unreserve(String),
 }
 
 /// What a worker's death is told to: the waits in progress of its `Substantial`.
 pub(crate) type OnDeath = Arc<dyn Fn(&Error) + Send + Sync>;
 
 /// The side of a running agent loop that the process talks to.
-#[derive(Default)]
 pub(crate) struct Agent {
     events: Arc<Inbox<Event>>,
     wake_pending: AtomicBool,
+    /// The loop's machine, which a start of this process asks for a lease at once: in a
+    /// `testing::Env`, the loop runs only while the environment settles.
+    machine: Arc<AgentMachine>,
+    /// Until the loop returns, after which no reservation is answered.
+    looping: AtomicBool,
 }
 
 impl Agent {
@@ -73,6 +84,34 @@ impl Agent {
         self.events.push(Event::Drain(until));
     }
 
+    /// The lease a start of this process creates the run's head with, none when the agent does
+    /// not take the run at once or its loop returned.
+    pub(crate) fn reserve(
+        &self,
+        run: &str,
+        workflow: &str,
+        version: Option<u32>,
+        now: layout::Time,
+    ) -> Result<Option<layout::Lease>> {
+        if !self.looping.load(Ordering::SeqCst) {
+            return Ok(None);
+        }
+        let (run, workflow) = (run.to_owned(), workflow.to_owned());
+        self.machine.reserve(run, workflow, version, now)
+    }
+
+    pub(crate) fn started(&self, run: &str, head: Vec<u8>, etag: String) {
+        self.events.push(Event::Started {
+            run: run.to_owned(),
+            head,
+            etag,
+        });
+    }
+
+    pub(crate) fn unreserve(&self, run: &str) {
+        self.events.push(Event::Unreserve(run.to_owned()));
+    }
+
     #[cfg(feature = "testing")]
     pub(crate) fn idle(&self) -> bool {
         self.events.is_empty()
@@ -87,11 +126,31 @@ impl Wakes for Agent {
     fn wake_workflow(&self, workflow: &str) {
         Agent::wake_workflow(self, workflow);
     }
+
+    fn reserve(
+        &self,
+        run: &str,
+        workflow: &str,
+        version: Option<u32>,
+        now: layout::Time,
+    ) -> Result<Option<layout::Lease>> {
+        Agent::reserve(self, run, workflow, version, now)
+    }
+
+    fn started(&self, run: &str, head: Vec<u8>, etag: String) {
+        Agent::started(self, run, head, etag);
+    }
+
+    fn unreserve(&self, run: &str) {
+        Agent::unreserve(self, run);
+    }
 }
 
 /// An agent loop on its task.
 pub(crate) struct Running {
     pub(crate) agent: Arc<Agent>,
+    /// The id it writes in its leases.
+    pub(crate) id: String,
     pub(crate) task: Task<Result<()>>,
     /// The worker's `shutdown_grace`.
     pub(super) grace: Duration,
@@ -163,6 +222,32 @@ impl Launch<'_> {
     /// Starts the agent loop on a task of the clock, on the current tokio runtime; the store is
     /// scoped to the namespace, so the key prefix is empty.
     pub(crate) fn start(self) -> Result<Running> {
+        // A linger the config cannot carry, past u64 milliseconds or with a fraction of one, is
+        // refused here rather than truncated.
+        // § one q6qn4p3r6@ac4m5
+        for (name, _) in self.workflows.keys() {
+            if let Some(d) = self.workflows.linger(name)
+                && (u64::try_from(d.as_millis()).is_err() || d.subsec_nanos() % 1_000_000 != 0)
+            {
+                return Err(Error::ConfigError(format!(
+                    "workflow {name:?} lingers {d:?}, not whole milliseconds within u64"
+                )));
+            }
+        }
+        // § q6qn4p3r6.b@grbzd
+        let lingers = self.workflows.keys().find(|(name, _)| {
+            !self
+                .workflows
+                .linger(name)
+                .unwrap_or(self.settings.linger)
+                .is_zero()
+        });
+        if let Some((name, _)) = lingers.filter(|_| self.settings.lingering == 0) {
+            return Err(Error::ConfigError(format!(
+                "workflow {name:?} lingers, and lingering is 0"
+            )));
+        }
+        // § end q6qn4p3r6.b
         let config = agent_config(
             &self.id,
             self.workflows,
@@ -181,7 +266,13 @@ impl Launch<'_> {
             } => Error::ConfigError(message),
             other => other,
         })?;
-        let agent = Arc::new(Agent::default());
+        let machine = Arc::new(machine);
+        let agent = Arc::new(Agent {
+            events: Arc::default(),
+            wake_pending: AtomicBool::new(false),
+            machine: machine.clone(),
+            looping: AtomicBool::new(false),
+        });
         let host = Host {
             core,
             store: self.store.clone(),
@@ -194,7 +285,7 @@ impl Launch<'_> {
             self.settings.step_timeout,
             agent.events.clone(),
         );
-        // § cfdckf61n.c@27gaf
+        // § cfdckf61n.c@e70km
         let mut retentions: Vec<u32> = self.workflows.retentions().collect();
         retentions.push(self.settings.retention);
         // A `create` or `open` a crash stops halfway leaves its probe keys, `probe/<id>/`, which
@@ -222,7 +313,7 @@ impl Launch<'_> {
         };
         // Told once the task has its value, so that the waits it fails see a worker not alive.
         let ended = move |ended: &Result<()>| {
-            // § pgv9r1j12@5bmhv
+            // § pgv9r1j12@f2wbj
             if let Err(e) = ended {
                 tracing::error!(worker = id, "worker died: {e}");
                 died(e);
@@ -231,8 +322,10 @@ impl Launch<'_> {
         let task = self
             .clock
             .spawn_then(format_args!("worker {}", self.id), looped, ended);
+        let id = self.id;
         Ok(Running {
             agent,
+            id,
             task,
             grace: self.settings.shutdown_grace,
             clock: self.clock,
@@ -279,6 +372,8 @@ fn agent_config(
             versions: Vec::new(),
             unversioned: Some(false),
             retention: workflows.retention(name).map(retention_proto),
+            // § one q6qn4p3r6.a@jegw6
+            linger_ms: Some(millis(workflows.linger(name).unwrap_or(s.linger))),
         });
         match version {
             Some(v) => s.versions.push(v),
@@ -309,6 +404,7 @@ fn agent_config(
         blocked_initial_ms: millis(s.blocked_initial),
         blocked_max_ms: millis(s.blocked_max),
         blocked_multiplier: s.blocked_multiplier,
+        lingering: Some(s.lingering),
         settings: Some(b::RunSettings {
             commit_every_ms: millis(s.commit_every),
             continue_as_new_after_segments: s.continue_as_new_after.segments,
@@ -334,8 +430,17 @@ fn rfc3339(t: &chrono::DateTime<chrono::Utc>) -> String {
     t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 
+/// Marks the loop returned when dropped, however it returns.
+struct Looping(Arc<Agent>);
+
+impl Drop for Looping {
+    fn drop(&mut self) {
+        self.0.looping.store(false, Ordering::SeqCst);
+    }
+}
+
 struct AgentLoop {
-    machine: AgentMachine,
+    machine: Arc<AgentMachine>,
     store: Arc<dyn Store>,
     replays: Replays,
     clock: Clock,
@@ -345,6 +450,9 @@ struct AgentLoop {
 
 impl AgentLoop {
     async fn run(mut self) -> Result<()> {
+        // A start reserves only while the loop runs: in a `testing::Env`, while it settles.
+        self.agent.looping.store(true, Ordering::SeqCst);
+        let _looping = Looping(self.agent.clone());
         // Aborted when the loop ends, as their answers have no one to go to.
         let mut ops = Tasks::default();
         let events = self.agent.events.clone();
@@ -353,7 +461,7 @@ impl AgentLoop {
         loop {
             match self.machine.next(self.clock.now())? {
                 Command::Store(b::agent_command::Store { id, op }) => {
-                    // § pgv9r1j12.b@3zqfy
+                    // § pgv9r1j12.b@qkpwj
                     let (store, events) = (self.store.clone(), events.clone());
                     let op =
                         op.ok_or_else(|| Error::Protocol("store command without op".into()))?;
@@ -377,8 +485,17 @@ impl AgentLoop {
                         won: c.won,
                         inbox: c.inbox,
                         cost: c.cost.map(Box::new),
+                        linger: c.linger,
                     },
                 ),
+                Command::Resume(r) => {
+                    let resume = r
+                        .resume
+                        .ok_or_else(|| Error::Protocol(format!("resume of {} without", r.run)))?;
+                    self.replays
+                        .tell(&r.run, ToReplay::Resume(Box::new(resume), r.due_at));
+                }
+                Command::Release(run) => self.replays.release(&run),
                 Command::Scanned(s) => {
                     let scan = Observed::Scan(observe::Scan {
                         workflow: s.workflow,
@@ -390,7 +507,7 @@ impl AgentLoop {
                 Command::Claimed(run) => self.replays.tell(&run, ToReplay::Claimed),
                 Command::Skewed(skewed) => {
                     let (segment_at, now) = (time(skewed.segment_at), time(skewed.now));
-                    // § yp7fv5sa7.c@s9719
+                    // § yp7fv5sa7.c@gthxj
                     tracing::error!(
                         run = skewed.run,
                         current = skewed.current,
@@ -422,7 +539,7 @@ impl AgentLoop {
                     }
                     let Some(event) = events.pop() else {
                         if past_grace.is_some_and(|ends| self.clock.elapsed() >= ends) {
-                            // § dh7y75pvn.b@vm9n6
+                            // § dh7y75pvn.b@pasdk
                             self.replays.stop_all();
                             grace_ends = Some(self.clock.elapsed() + grace);
                         }
@@ -432,8 +549,10 @@ impl AgentLoop {
                         Event::Feed(id, result) => self.machine.feed(id, result)?,
                         Event::Commit(run, commit) => self.machine.commit(run, *commit)?,
                         Event::Claim(run) => self.machine.claim(run)?,
-                        Event::Ended(run, end) => {
-                            self.replays.ended(&run);
+                        Event::Ended(run, end, paused) => {
+                            if !paused {
+                                self.replays.ended(&run);
+                            }
                             self.machine.replay_ended(run, end)?;
                         }
                         Event::Wake => {
@@ -442,7 +561,7 @@ impl AgentLoop {
                         }
                         Event::WakeWorkflow(workflow) => self.machine.wake_workflow(workflow)?,
                         Event::Shutdown(g) if grace_ends.is_none() => {
-                            // § dh7y75pvn@hvxh3
+                            // § dh7y75pvn@bgwk3
                             grace = i64::try_from(millis(g)).expect("a grace fits in i64 ms");
                             grace_ends = Some(self.clock.elapsed() + grace);
                             self.machine.shutdown()?;
@@ -450,6 +569,10 @@ impl AgentLoop {
                         Event::Shutdown(_) => {}
                         Event::Drain(until) => self.machine.drain(layout::Time { ms: until })?,
                         Event::Panicked(message) => return Err(Error::Protocol(message)),
+                        Event::Started { run, head, etag } => {
+                            self.machine.started(run, head, etag)?;
+                        }
+                        Event::Unreserve(run) => self.machine.unreserve(run)?,
                     }
                 }
                 Command::Stop(_) => return Ok(()),

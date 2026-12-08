@@ -435,6 +435,13 @@ impl EnvWorker {
     }
 }
 
+impl EnvWorker {
+    /// The current incarnation's id.
+    pub(crate) fn id(&self) -> String {
+        self.current().inc.id.clone()
+    }
+}
+
 impl Wakes for EnvWorker {
     fn wake(&self) {
         self.current().running.agent.wake();
@@ -442,5 +449,26 @@ impl Wakes for EnvWorker {
 
     fn wake_workflow(&self, workflow: &str) {
         self.current().running.agent.wake_workflow(workflow);
+    }
+
+    fn reserve(
+        &self,
+        run: &str,
+        workflow: &str,
+        version: Option<u32>,
+        now: crate::proto::layout::v1::Time,
+    ) -> Result<Option<crate::proto::layout::v1::Lease>> {
+        self.current()
+            .running
+            .agent
+            .reserve(run, workflow, version, now)
+    }
+
+    fn started(&self, run: &str, head: Vec<u8>, etag: String) {
+        self.current().running.agent.started(run, head, etag);
+    }
+
+    fn unreserve(&self, run: &str) {
+        self.current().running.agent.unreserve(run);
     }
 }

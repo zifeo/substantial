@@ -56,8 +56,9 @@ test("invalid machines answer every call with their error", async () => {
 function config(): agent.AgentConfig {
   return create(agent.AgentConfigSchema, {
     worker: "w",
-    workflows: [{ name: "w", unversioned: true }],
+    workflows: [{ name: "w", unversioned: true, lingerMs: 0n }],
     concurrency: 1,
+    lingering: 0,
     claimTtlMs: 30_000n,
     claimSkewMs: 5_000n,
     maxIdleMs: 1_000n,

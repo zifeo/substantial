@@ -38,7 +38,7 @@ export class Replays {
     const workflow = start && this.#workflows.get(start.workflow, start.version);
     if (workflow === undefined) {
       console.error(`substantial: replay of ${input.run}: this worker does not serve its workflow`);
-      this.#events.push({ kind: "ended", chain, end: dropped() });
+      this.#events.push({ kind: "ended", chain, end: dropped(), paused: false });
       return;
     }
     const second = this.running.get(chain);
@@ -74,6 +74,19 @@ export class Replays {
     const channel = this.running.get(chain);
     if (channel === undefined) console.warn(`substantial: stop for chain ${chain}, not in replay`);
     channel?.stop();
+  }
+
+  resume(r: agent.AgentCommand_Resume): void {
+    const channel = this.running.get(r.run);
+    if (channel === undefined)
+      console.warn(`substantial: resume of chain ${r.run}, which has no paused replay`);
+    channel?.resume(r);
+  }
+
+  /** Lets a paused replay go: it ends with nothing to report. */
+  release(chain: string): void {
+    this.running.get(chain)?.stop();
+    this.running.delete(chain);
   }
 
   stopAll(): void {

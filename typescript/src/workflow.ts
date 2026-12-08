@@ -25,7 +25,7 @@ export interface Retry {
 export function retryPolicy(retry: Retry): run.RetryPolicy {
   onlyOptions(retry, ["maxAttempts", "initial", "max", "multiplier", "deadline"], "retry");
   const { maxAttempts, initial, max, multiplier, deadline } = retry;
-  // § s0a5x1qed.a@ggmfn
+  // § s0a5x1qed.a@j93b3
   if (deadline !== undefined && !(deadline instanceof Duration && deadline.ms > 0)) {
     throw new InvalidArgument(`a retry's deadline is a positive Duration, not ${deadline}`);
   }
@@ -69,6 +69,9 @@ export interface WorkflowOptions {
   /** How many whole days its runs are kept after they end, over the worker's `retention`; under 1
    * or over 36,500 is a `ConfigError` when a worker starts with it. */
   readonly retention?: number;
+  /** How long its runs linger after each suspension, their code paused in the worker, over the
+   * worker's `linger`; zero for none. */
+  readonly linger?: Duration;
   /** The budget of its runs started without one of their own (I-28). */
   readonly budget?: Budget;
 }
@@ -82,15 +85,16 @@ export class Workflow<I = Record<string, never>, O = unknown> {
   readonly stepTimeout: Duration | undefined;
   readonly heartbeatTimeout: Duration | undefined;
   readonly retention: number | undefined;
+  readonly linger: Duration | undefined;
   readonly budget: Budget | undefined;
   readonly fn: WorkflowFn<I, O>;
 
   constructor(name: string, fn: WorkflowFn<I, O>, options: WorkflowOptions = {}) {
     checkKey("workflow name", name);
     if (typeof fn !== "function") throw new InvalidArgument(`a workflow is a function, not ${fn}`);
-    const known = ["version", "stepTimeout", "heartbeatTimeout", "retention", "budget"];
+    const known = ["version", "stepTimeout", "heartbeatTimeout", "retention", "linger", "budget"];
     onlyOptions(options, known, "workflow");
-    const { version, stepTimeout, heartbeatTimeout, retention, budget } = options;
+    const { version, stepTimeout, heartbeatTimeout, retention, linger, budget } = options;
     if (version !== undefined && (!Number.isInteger(version) || version < 0 || version >= U32)) {
       throw new InvalidArgument(`a workflow version is an integer in [0, 2**32), not ${version}`);
     }
@@ -110,12 +114,17 @@ export class Workflow<I = Record<string, never>, O = unknown> {
     if (retention !== undefined && typeof retention !== "number") {
       throw new InvalidArgument(`a workflow's retention is whole days, not ${String(retention)}`);
     }
+    // § one q6qn4p3r6@n442d
+    if (linger !== undefined && !(linger instanceof Duration)) {
+      throw new ConfigError(`a workflow's linger is a Duration, not ${String(linger)}`);
+    }
     if (budget !== undefined) budgetProto(budget);
     this.name = name;
     this.version = version;
     this.stepTimeout = stepTimeout;
     this.heartbeatTimeout = heartbeatTimeout;
     this.retention = retention;
+    this.linger = linger;
     this.budget = budget === undefined ? undefined : Object.freeze({ ...budget });
     this.fn = fn;
   }
@@ -125,7 +134,7 @@ export class Workflow<I = Record<string, never>, O = unknown> {
   }
 }
 
-/** `workflow("name", fn, { version, stepTimeout, heartbeatTimeout, retention, budget })`: the name is given, as
+/** `workflow("name", fn, { version, stepTimeout, heartbeatTimeout, retention, linger, budget })`: the name is given, as
  * bundlers rename functions. */
 export function workflow<I = Record<string, never>, O = unknown>(
   name: string,
@@ -167,9 +176,20 @@ export class Workflows {
         );
       }
     }
+    // The core keeps one linger per name.
+    const lingers = new Map<string, number | undefined>();
+    for (const w of this.#byKey.values()) {
+      if (!lingers.has(w.name)) lingers.set(w.name, w.linger?.ms);
+      // § one q6qn4p3r6.a@4j3b9
+      if (lingers.get(w.name) !== w.linger?.ms) {
+        throw new ConfigError(
+          `the versions of workflow ${JSON.stringify(w.name)} give different lingers`,
+        );
+      }
+    }
   }
 
-  // § pjrbw31h4@jkg9g
+  // § pjrbw31h4@jc7jv
   static #key(name: string, version: number | undefined): string {
     return `${name}/${version ?? ""}`;
   }
@@ -186,6 +206,7 @@ export class Workflows {
     versions: number[];
     unversioned: boolean;
     retention: number | undefined;
+    linger: Duration | undefined;
   }[] {
     const all = [...this.#byKey.values()];
     const names = [...new Set(all.map((w) => w.name))].sort();
@@ -198,6 +219,7 @@ export class Workflows {
           .sort((a, b) => a - b),
         unversioned: mine.some((w) => w.version === undefined),
         retention: mine[0]?.retention,
+        linger: mine[0]?.linger,
       };
     });
   }
