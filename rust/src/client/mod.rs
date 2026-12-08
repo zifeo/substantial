@@ -185,7 +185,7 @@ impl Substantial {
             workers.iter().filter_map(Weak::upgrade).collect()
         };
         for worker in workers {
-            if let Some(lease) = worker.reserve(run, workflow, version, now.clone())? {
+            if let Some(lease) = worker.reserve(run, workflow, version, now)? {
                 return Ok(Some((worker, lease)));
             }
         }
@@ -277,7 +277,7 @@ impl<O: 'static> IntoFuture for StartRun<O> {
                 check_key("run id", id)?;
             }
             let budget = self.budget.as_ref().map(Budget::to_proto).transpose()?;
-            // § cq034wpjp@sra31
+            // § cq034wpjp@s9w4b
             let now = self.sub.now();
             let id = self.id.unwrap_or_else(|| self.sub.ulid(now.ms));
             // § end cq034wpjp
@@ -300,8 +300,8 @@ impl<O: 'static> IntoFuture for StartRun<O> {
             // Encoded before the reservation: an input it refuses takes no room under `concurrency`.
             let input = json(input)?;
             let (name, version) = (self.workflow.name(), self.workflow.version());
-            let reserved = self.sub.reserve(&id, name, version, now.clone())?;
-            // § h8wg39cct.a@tx9j4
+            let reserved = self.sub.reserve(&id, name, version, now)?;
+            // § h8wg39cct.a@pjg5r
             let start = b::StartPlan {
                 prefix: String::new(),
                 workflow: self.workflow.name().to_owned(),
@@ -333,7 +333,7 @@ impl<O: 'static> IntoFuture for StartRun<O> {
                     head: _,
                 }) => match outcome {
                     started::Started::Created(_) | started::Started::Existing(_) => sent,
-                    // § sfzkmddwj@jcc9c
+                    // § sfzkmddwj@bykq7
                     started::Started::Versioned(v) => {
                         let running = v.version.map_or("none".into(), |v| v.to_string());
                         let new = self
