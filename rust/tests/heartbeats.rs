@@ -4,12 +4,12 @@
 mod common;
 mod shop;
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::{LONG, script};
-use substantial::{Context, Error, Retry, Substantial, Workflow, heartbeat, minutes};
+use substantial::{Context, Error, Retry, RunStatus, Substantial, Workflow, heartbeat, minutes};
 
 const BEAT: Duration = Duration::from_millis(150);
 
@@ -25,7 +25,7 @@ async fn working(
         for _ in 0..10 {
             tokio::time::sleep(Duration::from_millis(50)).await;
             if beats {
-                heartbeat();
+                heartbeat()?;
             }
         }
         Ok::<_, Error>(())
@@ -69,7 +69,7 @@ async fn a_silent_attempt_fails_and_a_beating_one_goes_on() {
         .result()
         .timeout(LONG)
         .await;
-    // § vvp37rp40@33ak3
+    // § vvp37rp40@xej4p
     assert_eq!(ended.unwrap(), (silent.clone(), "ok".into(), "ok".into()));
     let ended = sub
         .start(&inherited, ())
@@ -98,7 +98,7 @@ async fn a_silent_attempt_is_retried_and_an_undo_has_its_steps_heartbeat() {
                     for _ in 0..10 {
                         tokio::time::sleep(Duration::from_millis(50)).await;
                         if n > 0 {
-                            heartbeat();
+                            heartbeat()?;
                         }
                     }
                     Ok::<_, Error>(n)
@@ -146,16 +146,105 @@ async fn a_silent_attempt_is_retried_and_an_undo_has_its_steps_heartbeat() {
         .result()
         .timeout(LONG)
         .await;
-    // § vvp37rp40.b@waend
+    // § vvp37rp40.b@wtqza
     let ended = ended.unwrap();
     assert!(ended.starts_with("charge.undo: "), "{ended}");
     assert!(ended.contains("no heartbeat within 150ms"), "{ended}");
     worker.shutdown().await.unwrap();
 }
 
+#[derive(serde::Deserialize)]
+struct Beating {
+    timeout_ms: u64,
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_blocking_step_learns_at_its_heartbeat_that_it_was_abandoned() {
+    let sub = Substantial::create("memory://heartbeats-abandoned")
+        .await
+        .unwrap();
+    let started = Arc::new(tokio::sync::Semaphore::new(0));
+    let beats = Arc::new(Mutex::new(Vec::new()));
+    let (s, b) = (started.clone(), beats.clone());
+    let beating = Workflow::new("beating", move |c: Context, input: Beating| {
+        let (s, b) = (s.clone(), b.clone());
+        async move {
+            let once = Retry {
+                max_attempts: 1,
+                initial: Duration::from_millis(10),
+                max: Duration::from_millis(10),
+                multiplier: 1.0,
+                deadline: None,
+            };
+            c.step_blocking("beat", move || {
+                s.add_permits(1);
+                // Beats until told the attempt was abandoned, LONG at most.
+                for _ in 0..LONG.as_millis() / 10 {
+                    std::thread::sleep(Duration::from_millis(10));
+                    if let Err(e) = heartbeat() {
+                        b.lock().unwrap().push(format!("{e:?}: {e}"));
+                        return Err(e);
+                    }
+                }
+                Ok(())
+            })
+            .timeout(Duration::from_millis(input.timeout_ms))
+            .retry(once)
+            .await
+        }
+    });
+    let worker = script(&sub, &beating).start().unwrap();
+    let abandoned = "Abandoned: the step attempt was abandoned";
+    let cancelled = sub
+        .start(
+            &beating,
+            serde_json::json!({ "timeout_ms": LONG.as_millis() }),
+        )
+        .await
+        .unwrap();
+    started.acquire().await.unwrap().forget();
+    cancelled.cancel("stop").await.unwrap();
+    common::eventually("the thread sees the cancel", async || {
+        !beats.lock().unwrap().is_empty()
+    })
+    .await;
+    assert_eq!(*beats.lock().unwrap(), [abandoned]);
+    let ended = cancelled.result().timeout(LONG).await;
+    assert!(
+        matches!(
+            &ended,
+            Err(Error::RunFailed {
+                status: RunStatus::Cancelled,
+                ..
+            })
+        ),
+        "{ended:?}"
+    );
+    beats.lock().unwrap().clear();
+    let late = sub
+        .start(&beating, serde_json::json!({ "timeout_ms": 200 }))
+        .await
+        .unwrap();
+    let ended = late.result().timeout(LONG).await;
+    match &ended {
+        Err(Error::RunFailed {
+            cause: Some(cause), ..
+        }) => {
+            assert_eq!(cause.kind, "StepTimeout", "{ended:?}");
+        }
+        other => panic!("{other:?}"),
+    }
+    common::eventually("the thread sees its timeout", async || {
+        !beats.lock().unwrap().is_empty()
+    })
+    .await;
+    assert_eq!(*beats.lock().unwrap(), [abandoned]);
+    worker.shutdown().await.unwrap();
+}
+
 #[test]
 fn a_heartbeat_outside_a_step_panics() {
-    // § vvp37rp40.a@96k1m
+    // § vvp37rp40.a@s1h9x
     assert!(std::panic::catch_unwind(heartbeat).is_err());
 }
 

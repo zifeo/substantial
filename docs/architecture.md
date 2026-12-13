@@ -55,7 +55,7 @@ What every verb does to the store, how many round trips it waits for, what happe
 - **Leases.** As its replay is about to start its first step attempt, a worker writes its lease into the head by a cas, and again every half `claim_ttl` while the replay runs; a commit in the middle of a replay keeps it. A replay that starts no step takes no lease. A lease only avoids running a step twice; the cas of the commit decides.
 - **Expiry.** An ended run is written with its retention as its expiry, on the same write as its end: the store removes it after its retention, at most 2 days later. Nothing collects, nothing is listed or deleted for it (see [Retention and expiry](#retention-and-expiry)).
 - **Several workers** serving a workflow list the same entries: a lease decides which one runs a chain's steps, and the others skip it; of two replays that start no step, the second's cas answers mismatch (see [Several workers](#several-workers)).
-- **A store whose listings wait** (`h3://`) answers a listing only once its page changes, up to 20 s: workers wait instead of polling.
+- **A store whose listings wait** (`b3://`) answers a listing only once its page changes, up to 20 s: workers wait instead of polling.
 - **One core.** The protocol is a WebAssembly module every host loads. It decides each store operation; the host performs it, runs the workflow code and steps, and keeps time.
 
 ## Reading the tables
@@ -201,7 +201,7 @@ An ended run is kept, readable by its id and its id refused to a new start, for 
 - **No request for it.** The end's write of the head carries the retention as its expiry, on the same request. Nothing is listed, read or deleted later: per run, retention costs 0 requests, against a collection and a tombstone end in Substantial 0.3.
 - **A chain that continued.** The archives of its earlier runs and the pointer of its current run get the expiry of the chain's end: the end of a later run is two-phase, its head pending, then the pointer's and archives' expiry, then the head's, 2 cas more than the end of a chain of one run.
 - **Parents and children.** Each run expires after its own retention: a parent's end reads no child's head for it. A child that outlives its parent, started with `abandon`, tells the ended parent at its end; that late notice costs the parent's chain a GET of its head, a LIST of its watchers and the notice's DELETE, and nothing is written back. A notice that reaches a chain removed, or a run that took its id since, is deleted unconsumed, and so is a parent's cancel to a child gone (I-16).
-- **S3 and `h3://`.** Each retention value in use needs a lifecycle `Expiration` rule of that many days on the namespace's prefix, filtered by the tag `substantial-retention=<d>d`. A worker checks at start that a rule exists for its `retention`, each of its workflows' and 1 day, the expiry of the probe keys a crash during a `create` or an `open` leaves: one `GetBucketLifecycleConfiguration`, a GET-class request, per worker start; a worker missing one refuses to start with the rule's JSON.
+- **S3 and `b3://`.** Each retention value in use needs a lifecycle `Expiration` rule of that many days on the namespace's prefix, filtered by the tag `substantial-retention=<d>d`. A worker checks at start that a rule exists for its `retention`, each of its workflows' and 1 day, the expiry of the probe keys a crash during a `create` or an `open` leaves: one `GetBucketLifecycleConfiguration`, a GET-class request, per worker start; a worker missing one refuses to start with the rule's JSON.
 - **Removed keys stay removed.** A late wakeup of a removed id reads the head, missing, and deletes its entry: 2 operations, nothing written back.
 
 ## Measured runs
@@ -288,7 +288,7 @@ Values from the presets (I-18):
 | `lingering` | 1,000 | 1,000 | runs lingering at once per worker, each with its renewals |
 | `commit_every` | 0 s | 0 s | 0: a progress commit (2 operations) as each further step starts; more: steps of the span share one, more rerun after a crash |
 | `continue_as_new_after` | 1,000 segments or 8 MiB | 1,000 segments or 8 MiB | how often a loop continues, 4 writes and a DELETE per continuation; bounds the head every commit uploads |
-| `wait` | 20 s | 20 s | on `h3://`: one waiting listing per workflow per `wait` |
+| `wait` | 20 s | 20 s | on `b3://`: one waiting listing per workflow per `wait` |
 | `store_retry` | 5 attempts, 100 ms to 5 s | same | requests per failing operation |
 | `retention` | 30 days | 30 days | no request: the end's write carries it as its expiry; on S3 a lifecycle rule per value in use, checked at each worker start (see [Retention and expiry](#retention-and-expiry)) |
 | `blocked_initial`, `blocked_max` | 1 s to 1 min | 10 s to 10 min | a blocked run's wakeups, about 5 operations each, the interval doubling up to the cap |
@@ -401,15 +401,15 @@ Measured with small values (an integer per step, an empty input):
 
 ## Stores whose listings wait
 
-`h3://` opens the same adapter as `s3://`, with listings that wait (I-16). The code changes when work is seen, not what a run costs:
+`b3://` opens the same adapter as `s3://`, with listings that wait (I-16). The code changes when work is seen, not what a run costs:
 
-- **Per run, the same operations.** Measured: a 1-step run on a fake h3 server, 5 operations, as on memory.
+- **Per run, the same operations.** Measured: a 1-step run on a fake b3 server, 5 operations, as on memory.
 - **Idle, more listing requests, each held.** Per worker and workflow: one waiting listing per `wait` (20 s) and one plain listing per `max_idle` (5 min on a waiting store in `service`), 138,240 requests a month against 86,400 on S3 at 30 s. Measured with `wait` 1 s and `max_idle` 3 s: 6 waiting listings and 2 listings in 6 s.
 - **Latency.** A start or message from another process is seen as soon as it lands, instead of within `max_idle`. Measured: with `max_idle` 1 h, a run started by another client ran at once.
 - **`result` waits instead of polling.** The client reads the head and, while the run has not ended, lists the head's key alone with a wait of 0 s for the listing's etag, then holds a waiting listing on that etag, sent again every 20 s: the listing's etag covers the ETags of the keys it lists, so each commit, a cas of the head, ends the wait, and the client reads the head again. A wait that ends on the same etag reads nothing. A chain removed by its expiry changes the listing too, and the read raises `RunNotFound`. An hour waited on a run that commits nothing: 181 listings, 1 for the etag and 180 held, and 1 GET when the server inlines the head, else 2.
-- **The listing carries the head.** Each of those listings asks for the bodies of the keys it lists (`x-herald-inline-bytes`), and the server answers with the head as the state it listed holds it, with its ETag, so the client reads each commit from the listing that saw it, no GET. A head past 64 KiB, an answer past the server's budget, or a server without the extension leaves the head out, and the client reads it by a GET, 1 per commit; a server that answers 501 to the header gets listings without it from then on, one request more once. A head holds the run's input, recorded values, inbox and published values: the heads of the scenarios `COSTS_MEASURE=1` prints hold 95 to 993 bytes. The tests check, in every host, that a wait reads the head by a GET once however many commits its listings see, and once more per listing that saw a change when the server inlines nothing. Measured: a 1-step run waited on from its start, 1 GET and 2 listings; a run that commits twice during the wait, 1 GET and 3 listings, against 4 GET and 3 listings without bodies.
+- **The listing carries the head.** Each of those listings asks for the bodies of the keys it lists (`x-bunker-inline-bytes`), and the server answers with the head as the state it listed holds it, with its ETag, so the client reads each commit from the listing that saw it, no GET. A head past 64 KiB, an answer past the server's budget, or a server without the extension leaves the head out, and the client reads it by a GET, 1 per commit; a server that answers 501 to the header gets listings without it from then on, one request more once. A head holds the run's input, recorded values, inbox and published values: the heads of the scenarios `COSTS_MEASURE=1` prints hold 95 to 993 bytes. The tests check, in every host, that a wait reads the head by a GET once however many commits its listings see, and once more per listing that saw a change when the server inlines nothing. Measured: a 1-step run waited on from its start, 1 GET and 2 listings; a run that commits twice during the wait, 1 GET and 3 listings, against 4 GET and 3 listings without bodies.
 - **A connection per held listing.** A worker holds one per workflow it serves, and a client one per `result` waited on. The adapter's connections are not capped in any host, so its other requests never queue behind them.
-- An h3 server is self-hosted: its requests are not billed per request by AWS. What reaches its backends depends on the server.
+- A b3 server is self-hosted: its requests are not billed per request by AWS. What reaches its backends depends on the server.
 
 ## Redis
 

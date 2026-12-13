@@ -18,6 +18,10 @@ Rust's `substantial::Error` also has variants for the host's own failures, such 
 
 - (b) In TypeScript they are subclasses of `Control`, which extends `Error`, so a `catch` catches them, and code that catches rethrows them when `isControl(e)`.
 
+`s.heartbeat()` raises `Abandoned` so that a step its runtime cannot stop unwinds by itself once its attempt is abandoned: code that catches it and goes on would hold a worker for an outcome that is dropped.
+
+- (c) `Abandoned`, which `s.heartbeat()` raises in an abandoned attempt, is control flow as they are.
+
 A suspension is not an error, and only Python's code sees it, so that "`finally` blocks and `async with` exits run at every suspension, or for a run that lingers once its worker lets it go, the wakeups it resumes in between running none" (I-20).
 
 ## Failures

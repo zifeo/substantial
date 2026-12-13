@@ -1,12 +1,12 @@
-// A fake h3 server on 127.0.0.1, ported from the Rust tests: the S3 calls of the store contract on
+// A fake b3 server on 127.0.0.1, ported from the Rust tests: the S3 calls of the store contract on
 // one in-memory bucket, its listings held on the wait headers and carrying the bodies
-// `x-herald-inline-bytes` asks for, lifecycle rules that expire the keys tagged with each retention
+// `x-bunker-inline-bytes` asks for, lifecycle rules that expire the keys tagged with each retention
 // the tests use, and every request recorded.
 import { createHash } from "node:crypto";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
-const BUCKET = "h3";
+const BUCKET = "b3";
 /** The retentions, in days, the bucket's lifecycle rules expire. */
 const EXPIRIES = [1, 30];
 /** The budget of one answer's bodies, 1 MiB. */
@@ -31,7 +31,7 @@ export interface Listed {
 
 /** How a listing asking for bodies is answered: with those that fit in `inlineBudget`, 501 as a
  * server whose settings state no budget, as a listing without the header, as a server without the
- * extension, with a count one more than the bodies, or with an empty body written `<HeraldBody/>`. */
+ * extension, with a count one more than the bodies, or with an empty body written `<BunkerBody/>`. */
 export type Inline = "answered" | "refused" | "unknown" | "miscounted" | "self-closing";
 
 function xmlEscape(text: string): string {
@@ -58,7 +58,7 @@ export function accessKeyId(headers: IncomingHttpHeaders): string | undefined {
   return /Credential=([^/]+)\//.exec(headers.authorization ?? "")?.[1];
 }
 
-export class FakeH3 {
+export class FakeB3 {
   readonly objects = new Map<string, Uint8Array>();
   readonly listed: Listed[] = [];
   /** Every request, in the order received. */
@@ -83,14 +83,14 @@ export class FakeH3 {
     this.#server = server;
   }
 
-  static async start(): Promise<FakeH3> {
+  static async start(): Promise<FakeB3> {
     const server = createServer();
-    const h3 = new FakeH3(server);
+    const b3 = new FakeB3(server);
     server.on("request", (request, response) => {
       const chunks: Buffer[] = [];
       request.on("data", (chunk: Buffer) => chunks.push(chunk));
       request.on("end", () => {
-        h3.#handle(
+        b3.#handle(
           request.method ?? "",
           request.url ?? "/",
           request.headers,
@@ -102,12 +102,12 @@ export class FakeH3 {
       });
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    return h3;
+    return b3;
   }
 
   url(namespace: string): string {
     const { port } = this.#server.address() as AddressInfo;
-    return `h3+http://127.0.0.1:${port}/${BUCKET}/${namespace}?region=us-east-1`;
+    return `b3+http://127.0.0.1:${port}/${BUCKET}/${namespace}?region=us-east-1`;
   }
 
   async close(): Promise<void> {
@@ -128,7 +128,7 @@ export class FakeH3 {
   ): Promise<[number, string | Uint8Array, Record<string, string>?]> {
     this.requests.push(headers);
     this.methods.push(method);
-    const parsed = new URL(url, "http://h3");
+    const parsed = new URL(url, "http://b3");
     const path = decodeURIComponent(parsed.pathname);
     if (!path.startsWith(`/${BUCKET}`)) return error(404, "NoSuchBucket");
     const key = path.slice(BUCKET.length + 2);
@@ -194,11 +194,11 @@ export class FakeH3 {
     const prefix = query.get("prefix") ?? "";
     const after = query.get("start-after") ?? "";
     const maxKeys = Number(query.get("max-keys") ?? 1000);
-    const seconds = headers["x-herald-wait-seconds"];
-    const waitEtag = headers["x-herald-wait-etag"];
-    const asked = headers["x-herald-inline-bytes"] as string | undefined;
+    const seconds = headers["x-bunker-wait-seconds"];
+    const waitEtag = headers["x-bunker-wait-etag"];
+    const asked = headers["x-bunker-inline-bytes"] as string | undefined;
     if (asked !== undefined) {
-      if (!signedHeaders(headers).includes("x-herald-inline-bytes")) throw new Error("unsigned");
+      if (!signedHeaders(headers).includes("x-bunker-inline-bytes")) throw new Error("unsigned");
       if (this.inline === "refused") return [...error(501, "NotImplemented"), {}];
     }
     const known = this.inline !== "refused" && this.inline !== "unknown";
@@ -244,9 +244,9 @@ export class FakeH3 {
           left -= data.length;
           inlined += 1;
           const body = Buffer.from(data).toString("base64");
-          xml += "<HeraldVersionId>1</HeraldVersionId>";
+          xml += "<BunkerVersionId>1</BunkerVersionId>";
           const empty = body === "" && this.inline === "self-closing";
-          xml += empty ? "<HeraldBody/>" : `<HeraldBody>${body}</HeraldBody>`;
+          xml += empty ? "<BunkerBody/>" : `<BunkerBody>${body}</BunkerBody>`;
         }
       }
       xml += "</Contents>";
@@ -254,9 +254,9 @@ export class FakeH3 {
     xml += "</ListBucketResult>";
     this.listed.push({ prefix, headers, woken: held && waitEtag !== etag, inlined, etag });
     const answer: Record<string, string> = {};
-    if (seconds !== undefined && !this.omitEtag) answer["x-herald-listing-etag"] = etag;
+    if (seconds !== undefined && !this.omitEtag) answer["x-bunker-listing-etag"] = etag;
     if (inline !== undefined) {
-      answer["x-herald-inline-count"] = String(inlined + (this.inline === "miscounted" ? 1 : 0));
+      answer["x-bunker-inline-count"] = String(inlined + (this.inline === "miscounted" ? 1 : 0));
     }
     return [200, xml, answer];
   }

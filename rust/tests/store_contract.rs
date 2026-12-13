@@ -9,7 +9,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use bytes::Bytes;
 #[cfg(feature = "redis")]
 use common::redis_url;
-use common::{S3_VERSIONED_URL, kind, retry, s3_credentials, s3_url, s3_url_of};
+#[cfg(feature = "s3")]
+use common::{S3_VERSIONED_URL, s3_credentials, s3_url, s3_url_of};
+use common::{kind, retry};
 use substantial::__internal::{
     self as internal, Cas, Clock, Create, DAY_MS, FsStore, ListWait, MemoryStore, Store, StoreRetry,
 };
@@ -41,6 +43,7 @@ fn fs() -> Fixture {
     }
 }
 
+#[cfg(feature = "s3")]
 fn s3() -> Fixture {
     Fixture {
         store: internal::open(&s3_url("s3"), &s3_credentials(), retry()).unwrap(),
@@ -390,6 +393,7 @@ macro_rules! contract {
 // Redis listings wait, so they cannot refuse to.
 contract!(memory, list_refuses_wait, compare_and_set_after_a_delete);
 contract!(fs, list_refuses_wait, compare_and_set_after_a_delete);
+#[cfg(feature = "s3")]
 contract!(s3, list_refuses_wait, compare_and_set_after_a_delete);
 #[cfg(feature = "redis")]
 contract!(redis, compare_and_set_after_a_delete);
@@ -402,6 +406,7 @@ contract!(redis_cluster, compare_and_set_after_a_delete);
 /// past the delete marker that makes the key missing, so a compare-and-set brings a deleted key
 /// back, where AWS answers 404: it fails the probe, which refuses the store at open.
 /// The only use of the versioned bucket. This fails once RustFS meets the contract.
+#[cfg(feature = "s3")]
 #[tokio::test]
 async fn rustfs_versioned_fails_the_probe_of_a_deleted_key() {
     let url = s3_url_of(S3_VERSIONED_URL, "s3");
@@ -532,24 +537,46 @@ fn credentials_go_only_where_a_store_takes_them() {
             "{url}"
         );
     }
-    let s3 = "s3+http://127.0.0.1:1/b/ns?region=r";
-    assert!(matches!(
-        internal::open(s3, &Credentials::None, retry()),
-        Err(Error::ConfigError(_))
-    ));
-    let h3 = "h3://127.0.0.1:1/b/ns?region=r";
-    assert!(
-        !internal::open(s3, &explicit, retry())
-            .unwrap()
-            .capabilities()
-            .wait
-    );
-    assert!(
-        internal::open(h3, &explicit, retry())
-            .unwrap()
-            .capabilities()
-            .wait
-    );
+    #[cfg(feature = "s3")]
+    {
+        let s3 = "s3+http://127.0.0.1:1/b/ns?region=r";
+        assert!(matches!(
+            internal::open(s3, &Credentials::None, retry()),
+            Err(Error::ConfigError(_))
+        ));
+        let b3 = "b3://127.0.0.1:1/b/ns?region=r";
+        assert!(
+            !internal::open(s3, &explicit, retry())
+                .unwrap()
+                .capabilities()
+                .wait
+        );
+        assert!(
+            internal::open(b3, &explicit, retry())
+                .unwrap()
+                .capabilities()
+                .wait
+        );
+    }
+}
+
+#[cfg(not(feature = "s3"))]
+#[test]
+fn s3_urls_without_the_feature_name_it() {
+    for url in [
+        "s3://127.0.0.1:1/b/ns?region=r",
+        "s3+http://127.0.0.1:1/b/ns?region=r",
+        "b3://127.0.0.1:1/b/ns?region=r",
+        "b3+http://127.0.0.1:1/b/ns?region=r",
+    ] {
+        match internal::open(url, &Credentials::Env, retry()) {
+            Err(Error::ConfigError(m)) => {
+                assert!(m.contains("built without the s3 feature"), "{m}")
+            }
+            Err(other) => panic!("{other:?}"),
+            Ok(_) => panic!("opened without the s3 feature"),
+        }
+    }
 }
 
 #[cfg(not(feature = "redis"))]
@@ -982,6 +1009,7 @@ async fn only_s3_checks_its_expiries() {
     }
 }
 
+#[cfg(feature = "s3")]
 /// A client of the test bucket `url` names, beside the adapter, and the namespace's prefix.
 fn raw_s3(url: &str) -> (aws_sdk_s3::Client, internal::S3Location) {
     use aws_sdk_s3::config::{BehaviorVersion, Region};
@@ -1003,6 +1031,7 @@ fn raw_s3(url: &str) -> (aws_sdk_s3::Client, internal::S3Location) {
     (aws_sdk_s3::Client::from_conf(config), location)
 }
 
+#[cfg(feature = "s3")]
 #[tokio::test]
 async fn s3_writes_its_expiry_as_a_tag() {
     for variable in [common::S3_URL] {
@@ -1021,7 +1050,7 @@ async fn s3_writes_its_expiry_as_a_tag() {
             tags.map(|t| format!("{}={}", t.key(), t.value()))
                 .collect::<Vec<_>>()
         };
-        // § c4fyc3wyk@f958z
+        // § c4fyc3wyk@xpzeq
         s.create("runs/t", b("one"), Some(1)).await.unwrap();
         assert_eq!(tags("runs/t").await, ["substantial-retention=1d"]);
         let read = etag(&s, "runs/t").await;
@@ -1038,12 +1067,13 @@ async fn s3_writes_its_expiry_as_a_tag() {
     }
 }
 
+#[cfg(feature = "s3")]
 #[tokio::test]
 async fn s3_checks_a_lifecycle_rule_expires_each_retention() {
     for variable in [common::S3_URL] {
         let url = s3_url_of(variable, "s3");
         let s = internal::open(&url, &s3_credentials(), retry()).unwrap();
-        // § cfdckf61n@tjn2g
+        // § cfdckf61n@4jy78
         s.check_expiry(&[1, 30, 1]).await.unwrap();
         let Err(Error::ConfigError(m)) = s.check_expiry(&[30, 7, 365]).await else {
             panic!("no rule expires 7 or 365 days")

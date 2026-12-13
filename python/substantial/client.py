@@ -716,7 +716,7 @@ class Run[R]:
                     if self._sub._store.capabilities.wait:
                         # The first listing waits for nothing: it takes the etag the next one
                         # waits on, and the read after it sees any commit that landed before it.
-                        # § one hnjtggsx7.a@jyr3j
+                        # § one hnjtggsx7.a@82p7k
                         listed, inlined = await self._listing_changed(value.result_key, etag, died)
                         same, etag = listed == etag, listed
                         # § y025f8qen.f@7m3a5

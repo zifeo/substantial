@@ -61,7 +61,7 @@ CredentialsArg = Credentials | Password | Literal["env"] | Provider | None
 
 
 def refuse(url: str, credentials: CredentialsArg) -> None:
-    # § e9ern38bz.c@6hjkc
+    # § e9ern38bz.c@cb98w
     if credentials is not None:
         raise ConfigError(f"{url!r} takes no credentials")
 
@@ -78,7 +78,7 @@ def resolve(credentials: CredentialsArg) -> Credentials | Provider:
     for them."""
     if callable(credentials) and not isinstance(credentials, Credentials | Password):
         return credentials
-    # § one e9ern38bz.c@52gad
+    # § one e9ern38bz.c@jgvcp
     if credentials is None:
         raise ConfigError('an S3 store needs credentials, "env", Credentials(...) or a provider')
     if isinstance(credentials, Credentials):

@@ -1,5 +1,6 @@
 //! One replay: a run machine driven by the workflow's code (I-23, I-24).
 
+use std::collections::HashMap;
 use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 use std::task::Poll;
@@ -7,6 +8,7 @@ use std::time::Duration;
 
 use futures::FutureExt;
 use futures::future::BoxFuture;
+use tokio::task::AbortHandle;
 
 use super::Event;
 use super::agent::panicked;
@@ -34,6 +36,9 @@ pub(crate) enum ToReplay {
         linger: bool,
     },
     Claimed,
+    /// The messages of a cancel that reached the run while its replay runs, which the run machine
+    /// takes at once, without the chain's cost.
+    Arrived(Vec<b::InboxMessage>),
     Stop,
     /// A paused run's wakeup, and the earliest due entry it serves.
     Resume(Box<b::RunResume>, Option<layout::Time>),
@@ -52,9 +57,9 @@ pub(crate) struct Host {
 }
 
 impl Host {
-    /// Tells the observer; one that panics kills the worker, as a bug of the worker would.
+    /// Tells the observer; one that panics kills the worker's loop, as a bug of the worker would.
     fn tell(&self, events: &Inbox<Event>, event: impl FnOnce() -> Observed) {
-        // § yp7fv5sa7.b@xhmbt
+        // § yp7fv5sa7.d@bjv7x
         if let Err(panic) = self.metering.tell(event) {
             events.push(Event::Panicked(panic));
         }
@@ -177,7 +182,7 @@ impl Attempted {
     }
 }
 
-// § one yp7fv5sa7.a@ddm0f
+// § one yp7fv5sa7.a@rpnrb
 impl Drop for Attempted {
     fn drop(&mut self) {
         self.host.tell(&self.events, || {
@@ -240,10 +245,13 @@ async fn drive(
     // Aborted when dropped, which drops the outcomes of the attempts in flight.
     // § one v4n6ja42e.a@4j3mg
     let mut attempts = Tasks::default();
+    // The attempts started, by call, which a resolution of their call while they run abandons.
+    let mut flying: HashMap<u64, AbortHandle> = HashMap::new();
     let attempted: Arc<Inbox<Attempt>> = Arc::default();
     let told: Arc<dyn Ready> = inbox.clone();
+    let mut arrived = Arrived::default();
     loop {
-        // § k3zma9hjs@1nbgr
+        // § k3zma9hjs@tgx2m
         if let Some(error) = code_failure(&shared, &mut code) {
             return Ok(Some(block(host, events, workflow, &shared, error).await));
         }
@@ -264,7 +272,7 @@ async fn drive(
             // commits the end it made itself. Dropping the future and the attempts in flight
             // stops the code where it is.
             code = None;
-            // § v4n6ja42e.a@c2n37
+            // § v4n6ja42e.a@qq91d
             attempts = Tasks::default();
             while attempted.pop().is_some() {}
             // § end v4n6ja42e.a
@@ -275,19 +283,24 @@ async fn drive(
         if let Some(e) = shared.fatal() {
             return Err(Error::Protocol(format!("a call of the code failed: {e}")));
         }
-        match inbox.pop() {
-            None => {}
-            Some(ToReplay::Stop) => return dropped,
-            Some(other) => return Err(Error::Protocol(format!("{other:?} without a commit"))),
-        }
         shared.evaluate_waits()?;
         while let Some(done) = attempted.pop() {
             let (call, attempt, outcome, charges) =
                 done.map_err(|e| Error::Protocol(format!("step task: {e}")))?;
             shared.step_ended(call, attempt, outcome, charges)?;
         }
+        // After the outcomes and waits that came first, as the other hosts hand them.
+        let unhanded = std::mem::take(&mut arrived.unhanded);
+        if !unhanded.is_empty() {
+            shared.interrupted(unhanded)?;
+        }
+        match arrived.take(inbox, Some(&shared))? {
+            None => {}
+            Some(ToReplay::Stop) => return dropped,
+            Some(other) => return Err(Error::Protocol(format!("{other:?} without a commit"))),
+        }
         let next = shared.next();
-        // § awhhtbr5n.b@zbmsy
+        // § awhhtbr5n.b@7zcm4
         if host.clock.checks_only() {
             let diverged = shared.divergence().or_else(|| match &next {
                 Err(Error::NonDeterminism(m)) => Some(m.clone()),
@@ -307,7 +320,13 @@ async fn drive(
         }
         // § end awhhtbr5n.b
         match next? {
-            Next::Resolve(r) => shared.resolve(r)?,
+            Next::Resolve(r) => {
+                // § v4n6ja42e.d@57ccc
+                if let Some(attempt) = flying.remove(&r.call) {
+                    attempt.abort();
+                }
+                shared.resolve(r)?;
+            }
             Next::Deliver(m) => shared.deliver(&m),
             Next::ChildEnded(child) => shared.child_ended(child),
             Next::Execute(e) => {
@@ -316,7 +335,7 @@ async fn drive(
                 })?;
                 let timeout = e.timeout_ms.map(Duration::from_millis);
                 let (clock, done) = (host.clock.clone(), attempted.clone());
-                // § yp7fv5sa7.a@829fr
+                // § yp7fv5sa7.a@qrd5z
                 let observed = Attempted {
                     host: host.clone(),
                     events: events.clone(),
@@ -332,6 +351,7 @@ async fn drive(
                     .clock
                     .spawn(format_args!("attempt of {label}"), async move {
                         let running = LiveAttempt::new(step.key.clone(), clock.clone());
+                        let abandon = running.abandon_on_drop();
                         let heartbeat = step.heartbeat.map(|timeout| Heartbeat {
                             timeout,
                             beat: running.beats(),
@@ -341,26 +361,33 @@ async fn drive(
                         let attempt =
                             clock.attempt(&step.name, &step.key, body, timeout, heartbeat);
                         let ended = match AssertUnwindSafe(attempt).catch_unwind().await {
-                            Ok(Ok(outcome)) => outcome,
-                            // § one v4n6ja42e@nbs68
+                            Ok(Ok(outcome)) => {
+                                abandon.ended();
+                                outcome
+                            }
+                            // § one v4n6ja42e@44qw4
                             Ok(Err(Late::Timeout)) => timed_out(timeout),
                             Ok(Err(Late::Silent)) => silent(step.heartbeat),
                             Err(panic) => return done.push(Err(panicked(&*panic))),
                         };
                         observed.end(attempt_outcome(&ended, e.attempt, step.max_attempts));
-                        // § cvnf47vy8@vhzxt
+                        // § cvnf47vy8@xhg1t
                         done.push(Ok((e.call, e.attempt, ended, running.charges())));
                     });
+                flying.insert(e.call, task.aborter());
                 attempts.push(task);
             }
             Next::Commit(commit) => {
+                arrived.kept.clear();
                 let n = commit.segment.as_ref().map(|s| s.n);
                 let ended = commit.segment.as_ref().and_then(failed_end);
                 let kind = commit.kind();
                 let near = commit.near_limits.clone();
                 events.push(Event::Commit(replayed.to_owned(), Box::new(commit)));
-                host.clock.wait(std::slice::from_ref(&told), None).await;
-                match inbox.pop() {
+                match arrived
+                    .answer(&host.clock, &told, inbox, Some(&shared))
+                    .await?
+                {
                     Some(ToReplay::Committed {
                         n: acked,
                         won: true,
@@ -395,7 +422,10 @@ async fn drive(
                         return dropped;
                     }
                     Some(
-                        other @ (ToReplay::Claimed | ToReplay::Resume(..) | ToReplay::Release),
+                        other @ (ToReplay::Claimed
+                        | ToReplay::Resume(..)
+                        | ToReplay::Release
+                        | ToReplay::Arrived(_)),
                     ) => {
                         return Err(Error::Protocol(format!("{other:?} during a commit")));
                     }
@@ -403,8 +433,10 @@ async fn drive(
             }
             Next::Claim(_) => {
                 events.push(Event::Claim(replayed.to_owned()));
-                host.clock.wait(std::slice::from_ref(&told), None).await;
-                match inbox.pop() {
+                match arrived
+                    .answer(&host.clock, &told, inbox, Some(&shared))
+                    .await?
+                {
                     Some(ToReplay::Claimed) => shared.claimed()?,
                     Some(ToReplay::Stop) | None => return dropped,
                     Some(other) => {
@@ -419,16 +451,22 @@ async fn drive(
                 let signals = [attempted.clone() as Arc<dyn Ready>, told.clone()];
                 host.clock.wait(&signals, wait.until).await;
             }
-            // § one qj5m7n52w@01esa
+            // § one qj5m7n52w@x6a0r
             Next::Idle(idle) if !lingers => return Ok(Some(replay_end::End::Idle(idle))),
             Next::Idle(idle) => {
-                // § nq3jsk76s@x2wrf
+                // § nq3jsk76s@mvzcp
                 report.ended(workflow, replay_end::End::Idle(idle), true);
-                host.clock.wait(std::slice::from_ref(&told), None).await;
-                match inbox.pop() {
+                // Kept while paused, the messages of a cancel go to the run machine once it
+                // resumed, with those of the suspension's commit: a resume may not carry them,
+                // and the run machine skips a message it already took.
+                match arrived.answer(&host.clock, &told, inbox, None).await? {
                     Some(ToReplay::Resume(resume, due_at)) => {
                         report.resumed(due_at);
                         shared.resume(*resume)?;
+                        let kept = std::mem::take(&mut arrived.kept);
+                        if !kept.is_empty() {
+                            shared.interrupted(kept)?;
+                        }
                         lingers = false;
                     }
                     Some(ToReplay::Release | ToReplay::Stop) | None => return Ok(None),
@@ -447,20 +485,23 @@ async fn drive(
                 let read = host.clock.spawn(format_args!("read of {run}"), async move {
                     let performed = AssertUnwindSafe(store::perform(&*store, op));
                     let read = performed.catch_unwind().await;
-                    // A panic there, an observer's, is a bug that kills the worker.
+                    // A panic there, an observer's, is a bug that kills the worker's loop.
                     read.map_err(|panic| events.push(Event::Panicked(panicked(&*panic))))
                 });
-                host.clock.wait(&[read.done(), told.clone()], None).await;
-                match inbox.pop() {
-                    None => {}
-                    Some(ToReplay::Stop) => {
-                        read.abort();
-                        return dropped;
-                    }
-                    Some(other) => {
-                        return Err(Error::Protocol(format!(
-                            "{other:?} during a store operation of a send or a result"
-                        )));
+                let signals = [read.done(), told.clone()];
+                while !signals[0].ready() {
+                    host.clock.wait(&signals, None).await;
+                    match arrived.take(inbox, None)? {
+                        None => {}
+                        Some(ToReplay::Stop) => {
+                            read.abort();
+                            return dropped;
+                        }
+                        Some(other) => {
+                            return Err(Error::Protocol(format!(
+                                "{other:?} during a store operation of a send or a result"
+                            )));
+                        }
                     }
                 }
                 let Ok(result) = read
@@ -473,6 +514,55 @@ async fn drive(
                     return Err(Error::StoreError(f.message));
                 }
                 shared.stored(result)?;
+            }
+        }
+    }
+}
+
+/// The messages of a cancel told the replay since its last commit began, kept for a resume.
+#[derive(Default)]
+struct Arrived {
+    kept: Vec<b::InboxMessage>,
+    /// Told during a store read of the code, handed once it ends, as the other hosts do.
+    unhanded: Vec<b::InboxMessage>,
+}
+
+impl Arrived {
+    /// The agent's next message, the messages of a cancel on the way handed to the run machine,
+    /// which takes them whatever it waits on, and kept; only kept without a run machine, as while
+    /// the replay is paused.
+    fn take(&mut self, inbox: &Inbox<ToReplay>, to: Option<&Shared>) -> Result<Option<ToReplay>> {
+        while let Some(told) = inbox.pop() {
+            match told {
+                ToReplay::Arrived(messages) => {
+                    match to {
+                        Some(shared) => shared.interrupted(messages.clone())?,
+                        None => self.unhanded.extend(messages.iter().cloned()),
+                    }
+                    self.kept.extend(messages);
+                }
+                other => return Ok(Some(other)),
+            }
+        }
+        Ok(None)
+    }
+
+    /// Waits for the agent's answer, taking the messages of a cancel that come first; none when
+    /// the agent told nothing.
+    async fn answer(
+        &mut self,
+        clock: &Clock,
+        told: &Arc<dyn Ready>,
+        inbox: &Inbox<ToReplay>,
+        to: Option<&Shared>,
+    ) -> Result<Option<ToReplay>> {
+        loop {
+            clock.wait(std::slice::from_ref(told), None).await;
+            let told_any = !inbox.is_empty();
+            match self.take(inbox, to)? {
+                // Only the messages of a cancel: the answer is still to come.
+                None if told_any => {}
+                answer => return Ok(answer),
             }
         }
     }

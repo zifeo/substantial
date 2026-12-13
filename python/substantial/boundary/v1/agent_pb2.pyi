@@ -9,7 +9,14 @@ from typing import ClassVar as _ClassVar, Iterable as _Iterable, Mapping as _Map
 DESCRIPTOR: _descriptor.FileDescriptor
 
 class AgentCommand(_message.Message):
-    __slots__ = ["claimed", "committed", "release", "replay", "resume", "scanned", "skewed", "stop", "stop_replay", "store", "wait_until"]
+    __slots__ = ["arrived", "claimed", "committed", "release", "replay", "resume", "scanned", "skewed", "stop", "stop_replay", "store", "wait_until"]
+    class Arrived(_message.Message):
+        __slots__ = ["inbox", "run"]
+        INBOX_FIELD_NUMBER: _ClassVar[int]
+        RUN_FIELD_NUMBER: _ClassVar[int]
+        inbox: _containers.RepeatedCompositeFieldContainer[_run_pb2.InboxMessage]
+        run: str
+        def __init__(self, run: _Optional[str] = ..., inbox: _Optional[_Iterable[_Union[_run_pb2.InboxMessage, _Mapping]]] = ...) -> None: ...
     class Committed(_message.Message):
         __slots__ = ["cost", "inbox", "linger", "n", "run", "won"]
         COST_FIELD_NUMBER: _ClassVar[int]
@@ -68,6 +75,7 @@ class AgentCommand(_message.Message):
         id: int
         op: _boundary_pb2.StoreOp
         def __init__(self, id: _Optional[int] = ..., op: _Optional[_Union[_boundary_pb2.StoreOp, _Mapping]] = ...) -> None: ...
+    ARRIVED_FIELD_NUMBER: _ClassVar[int]
     CLAIMED_FIELD_NUMBER: _ClassVar[int]
     COMMITTED_FIELD_NUMBER: _ClassVar[int]
     RELEASE_FIELD_NUMBER: _ClassVar[int]
@@ -79,6 +87,7 @@ class AgentCommand(_message.Message):
     STOP_REPLAY_FIELD_NUMBER: _ClassVar[int]
     STORE_FIELD_NUMBER: _ClassVar[int]
     WAIT_UNTIL_FIELD_NUMBER: _ClassVar[int]
+    arrived: AgentCommand.Arrived
     claimed: str
     committed: AgentCommand.Committed
     release: str
@@ -90,7 +99,7 @@ class AgentCommand(_message.Message):
     stop_replay: str
     store: AgentCommand.Store
     wait_until: _layout_pb2.Time
-    def __init__(self, store: _Optional[_Union[AgentCommand.Store, _Mapping]] = ..., replay: _Optional[_Union[AgentCommand.Replay, _Mapping]] = ..., committed: _Optional[_Union[AgentCommand.Committed, _Mapping]] = ..., stop_replay: _Optional[str] = ..., wait_until: _Optional[_Union[_layout_pb2.Time, _Mapping]] = ..., stop: _Optional[_Union[_boundary_pb2.Empty, _Mapping]] = ..., scanned: _Optional[_Union[AgentCommand.Scanned, _Mapping]] = ..., skewed: _Optional[_Union[AgentCommand.Skewed, _Mapping]] = ..., claimed: _Optional[str] = ..., resume: _Optional[_Union[AgentCommand.Resume, _Mapping]] = ..., release: _Optional[str] = ...) -> None: ...
+    def __init__(self, store: _Optional[_Union[AgentCommand.Store, _Mapping]] = ..., replay: _Optional[_Union[AgentCommand.Replay, _Mapping]] = ..., committed: _Optional[_Union[AgentCommand.Committed, _Mapping]] = ..., stop_replay: _Optional[str] = ..., wait_until: _Optional[_Union[_layout_pb2.Time, _Mapping]] = ..., stop: _Optional[_Union[_boundary_pb2.Empty, _Mapping]] = ..., scanned: _Optional[_Union[AgentCommand.Scanned, _Mapping]] = ..., skewed: _Optional[_Union[AgentCommand.Skewed, _Mapping]] = ..., claimed: _Optional[str] = ..., resume: _Optional[_Union[AgentCommand.Resume, _Mapping]] = ..., release: _Optional[str] = ..., arrived: _Optional[_Union[AgentCommand.Arrived, _Mapping]] = ...) -> None: ...
 
 class AgentConfig(_message.Message):
     __slots__ = ["blocked_initial_ms", "blocked_max_ms", "blocked_multiplier", "claim_skew_ms", "claim_ttl_ms", "concurrency", "due_page", "due_pages", "lingering", "max_idle_ms", "op_retries", "prefix", "seed", "settings", "store_waits", "wait_seconds", "worker", "workflows"]

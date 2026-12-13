@@ -243,6 +243,37 @@ async fn a_wakeup_within_the_linger_resumes_the_code() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_cancel_reaches_a_lingering_run() {
+    let store = counted();
+    let sub = internal::create(store.clone()).await.unwrap();
+    let starts = starts();
+    let linger = Duration::from_secs(60);
+    let worker = script(&sub, waiter(starts.clone(), linger))
+        .start()
+        .unwrap();
+    let run = sub
+        .start(&waiter(starts.clone(), linger), ())
+        .await
+        .unwrap();
+    eventually("the run lingers", async || lingers(&run).await).await;
+    run.cancel("stop").await.unwrap();
+    match run.result().timeout(LONG).await {
+        Err(Error::RunFailed {
+            status: RunStatus::Cancelled,
+            ..
+        }) => {}
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(
+        starts.waiter.load(Ordering::SeqCst),
+        1,
+        "resumed, not replayed"
+    );
+    assert!(worker.is_alive());
+    worker.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_shutdown_lets_lingering_runs_go() {
     let sub = internal::create(counted()).await.unwrap();
     let starts = starts();

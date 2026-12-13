@@ -191,7 +191,7 @@ cargo add serde --features derive
 cargo add anyhow
 ```
 
-Redis stores need the `redis` feature: `cargo add substantial --features redis`, and the [Wasm runner](#wasm-workflows) the `wasm-runner` feature.
+Redis stores need the `redis` feature: `cargo add substantial --features redis`, and the [Wasm runner](#wasm-workflows) the `wasm-runner` feature. `s3://` and `b3://` stores need the `s3` feature, on by default, which builds the AWS SDK: with only memory and directory stores, `cargo add substantial --no-default-features` leaves it out.
 
 TypeScript, on Node 24 or later, or Deno, from [JSR](https://jsr.io/@substantial/substantial):
 
@@ -544,7 +544,7 @@ try {
 
 </details>
 
-A cancelled run raises `Cancelled` where it waits; a step already running finishes, and undos are never cancelled. More in [I-13].
+A cancelled run raises `Cancelled` where it waits, and a step already running is interrupted, its outcome dropped: a step its runtime cannot stop, a thread, ends at its next `s.heartbeat()`, which raises `Abandoned`. Undos are never cancelled. More in [I-13].
 
 ### Clients
 
@@ -831,7 +831,7 @@ await sub.worker([checkout, verify], { preset: "service", concurrency: 32 }).ser
 
 </details>
 
-A preset, `script` or `service`, sets every setting; `concurrency`, `max_idle`, `shutdown_grace`, `claim_ttl`, `continue_as_new_after`, `step_timeout`, `retention`, `linger` and `lingering` can be overridden by name. `serve()` stops on SIGTERM or Ctrl-C, letting steps in flight end. A worker logs a warning for each run that ends failed or cancelled, and a worker that dies logs at once and fails the `result()` waits of its process. The runs of a worker that crashed are taken over by the others within 35 seconds. More in [I-18].
+A preset, `script` or `service`, sets every setting; `concurrency`, `max_idle`, `shutdown_grace`, `claim_ttl`, `continue_as_new_after`, `step_timeout`, `retention`, `linger` and `lingering` can be overridden by name. `serve()` stops on SIGTERM or Ctrl-C, letting steps in flight end. A worker logs a warning for each run that ends failed or cancelled, and a worker that dies logs at once, fails the `result()` waits of its process and, once it has served, starts again under a new id. The runs of a worker that crashed are taken over by the others within 35 seconds. More in [I-18].
 
 A job run on a schedule, such as a Kubernetes CronJob, drains instead of serving:
 
@@ -933,7 +933,7 @@ A Wasm workflow has no network, clock or filesystem: its workflow code calls onl
 
 - **No broker, no server.** Workers and clients coordinate through the store alone, with six operations: an exclusive create, a compare-and-set naming an ETag, a get, a list, a delete, and an expiry in days that every write carries. A chain of runs is one object, its head, rewritten at every commit only if it is still the value its writer read, so of two workers racing on a run one wins. Every run stays readable by its id, the runs a chain continued from in archives. A worker leases a run in its head before it runs a step, and finds due runs, timers and messages by listing the entries of each workflow it serves, one prefix per workflow.
 - **Checked at open.** Opening a namespace refuses a store that accepts two creates of one key, writes under an ETag that is not the key's, or brings a deleted key back, as an S3-compatible store ignoring conditional writes would.
-- **Removed by the store.** An ended run expires with its retention: S3 lifecycle rules, Redis expiries and the file store's sweep remove it, with no worker collecting anything, so a namespace stops growing.
+- **Removed by the store.** An ended run expires with its retention: S3 lifecycle rules, Redis expiries and the file store's sweep remove it, with no worker collecting anything, so a namespace stops growing. It holds runs, not records: keep what must last, such as a job's outcome, in your own storage, and large data such as audio in your own bucket, its key in the run.
 - **What it costs.** On S3 a run costs its requests: a commit is one write of its head, a wakeup one read. The per-verb counts and the monthly cost of typical workflows are in [the architecture](https://github.com/zifeo/substantial/blob/main/docs/architecture.md). An idle worker of the `service` preset lists each workflow it serves every 30 s, $0.43 a month per workflow.
 - **One core.** The protocol lives in a core compiled to WebAssembly, with no I/O, clock or randomness of its own. Every host loads the same module and only runs your code and talks to the store, so a namespace can be shared by workers and clients in all three languages.
 
@@ -956,7 +956,7 @@ docker compose -f dev/compose.yaml up -d --wait
 cargo test --workspace --all-features  # or uv run pytest, or npm test
 ```
 
-`dev/stores.env` gives the tests of every host and `dev/cross` the URL and test credentials of each store; a variable set in the environment wins over its line there. The Rust Redis tests need the `redis` feature.
+`dev/stores.env` gives the tests of every host and `dev/cross` the URL and test credentials of each store; a variable set in the environment wins over its line there. The Rust Redis tests need the `redis` feature. `cargo test -p substantial --no-default-features` runs the memory and directory stores alone, with no store to start.
 
 Each host has two examples on a file or memory store, `first_workflow` and `backup`: `cargo run -p substantial --example first_workflow -- /tmp/demo`, `uv run python/examples/first_workflow.py /tmp/demo-py`, `node --conditions=substantial-source typescript/examples/first_workflow.ts /tmp/demo-ts`.
 

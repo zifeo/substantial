@@ -363,7 +363,7 @@ export class Shared {
   /** Binds `handler` to `names`: the messages consumed so far first, then each new one. */
   bind(names: string[], handler: Handler): void {
     const past = this.expect(makeCall({ case: "bind", value: { names } }), "messages");
-    // § aeby9bgqd@y56mk
+    // § aeby9bgqd@gynr3
     try {
       for (const m of past.messages) handler(m);
     } catch (e) {
@@ -440,6 +440,10 @@ export class Shared {
 
   arrived(messages: run.InboxMessage[], cost: layout.Cost): void {
     this.machine.arrived(messages, cost);
+  }
+
+  interrupted(messages: run.InboxMessage[]): void {
+    this.machine.interrupted(messages);
   }
 
   next(): run.Next {

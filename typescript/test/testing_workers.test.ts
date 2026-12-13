@@ -224,6 +224,39 @@ test(
   }),
 );
 
+test(
+  "a cancel from another pod abandons a held attempt within max_idle",
+  withEnv(async (env) => {
+    let raised: unknown;
+    const exporting = s.workflow("exporting", async (c) => {
+      try {
+        return await c.step("export", () => charge("e-1"), { timeout: s.minutes(10) });
+      } catch (e) {
+        raised = e;
+        throw e;
+      }
+    });
+    await using _ = env.worker([exporting], service);
+    const hold = env.hold("export");
+    const run = await env.start(exporting);
+    await env.settle();
+    assert.equal(hold.held, 1);
+    const other = await env.client();
+    await other.run(exporting, run.chain).cancel("not needed");
+    await env.settle();
+    assert.equal(hold.held, 1, "no listing yet");
+    await env.advance(s.seconds(30));
+    // § vmk2ydwta.e@z29hz
+    assert.equal(hold.held, 0, "at the next listing, within max_idle");
+    // § vmk2ydwta.f@32vrn
+    assert.ok(raised instanceof s.Cancelled, String(raised));
+    assert.equal(await run.status(), "cancelled");
+    const kinds = (await run.history()).map((e) => e.kind);
+    assert.deepEqual(kinds, ["message", "cancelled"], "the attempt's outcome is not recorded");
+    // § end vmk2ydwta.f
+  }),
+);
+
 test("a held attempt released before its timeout counts once", async () => {
   for (const [early, attempts] of [
     [1, 1],

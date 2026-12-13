@@ -304,6 +304,9 @@ class Shared:
     def arrived(self, messages: Sequence[run.InboxMessage], cost: layout.Cost) -> None:
         self.machine.arrived(messages, cost)
 
+    def interrupted(self, messages: Sequence[run.InboxMessage]) -> None:
+        self.machine.interrupted(messages)
+
     def next(self) -> run.Next:
         nxt = self.machine.next(self.clock.now())
         self.live = nxt.live

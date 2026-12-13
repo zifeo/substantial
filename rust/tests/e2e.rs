@@ -440,7 +440,7 @@ async fn receive_and_handle_refuse_a_name_outside_the_rules_stating_the_rule() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_cancel_reaches_a_run_looping_on_steps() {
-    let ticks = Arc::new(AtomicU32::new(0));
+    let ticks = Arc::new(Mutex::new(Vec::<std::time::Instant>::new()));
     let t = ticks.clone();
     let w = Workflow::without_input("looping", move |c| {
         let ticks = t.clone();
@@ -448,7 +448,7 @@ async fn a_cancel_reaches_a_run_looping_on_steps() {
             loop {
                 let ticks = ticks.clone();
                 c.step("tick", move || {
-                    ticks.fetch_add(1, Ordering::Relaxed);
+                    ticks.lock().unwrap().push(std::time::Instant::now());
                     async {
                         tokio::time::sleep(Duration::from_millis(20)).await;
                         Ok::<_, Error>(())
@@ -461,12 +461,12 @@ async fn a_cancel_reaches_a_run_looping_on_steps() {
         }
     });
     for ns in namespaces() {
-        ticks.store(0, Ordering::Relaxed);
+        ticks.lock().unwrap().clear();
         let sub = internal::create(ns.store).await.unwrap();
         let worker = script(&sub, w.clone()).start().unwrap();
         let run = sub.start(&w, ()).await.unwrap();
-        eventually("a few steps", async || ticks.load(Ordering::Relaxed) > 2).await;
-        // § vmk2ydwta.a@t8t2k
+        eventually("a few steps", async || ticks.lock().unwrap().len() > 2).await;
+        let cancelled = std::time::Instant::now();
         run.cancel("stop looping").await.unwrap();
         match run.result().timeout(LONG).await {
             Err(Error::RunFailed {
@@ -475,6 +475,12 @@ async fn a_cancel_reaches_a_run_looping_on_steps() {
             }) => {}
             other => panic!("{}: {other:?}", ns.name),
         }
+        // No step starts once the cancel reached the run, within the worker's max_idle of 50 ms
+        // or at its next commit, with room for the store's latency.
+        let last = *ticks.lock().unwrap().last().unwrap();
+        let after = last.saturating_duration_since(cancelled);
+        // § vmk2ydwta.e@b76w1
+        assert!(after < Duration::from_secs(1), "{}: {after:?}", ns.name);
         worker.shutdown().await.unwrap();
     }
 }

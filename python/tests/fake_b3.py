@@ -1,5 +1,5 @@
-"""A fake h3 server on 127.0.0.1: the S3 calls of the store contract on one in-memory bucket, its
-listings held on the wait headers and carrying the bodies `x-herald-inline-bytes` asks for,
+"""A fake b3 server on 127.0.0.1: the S3 calls of the store contract on one in-memory bucket, its
+listings held on the wait headers and carrying the bodies `x-bunker-inline-bytes` asks for,
 lifecycle rules that expire the keys tagged with each retention the tests use, every request and
 its headers recorded, and the answers of the next requests of a method replaceable."""
 
@@ -16,7 +16,7 @@ from xml.sax.saxutils import escape
 
 from substantial import Credentials
 
-BUCKET = "h3"
+BUCKET = "b3"
 CREDENTIALS = Credentials("fake", "fake-secret")
 # The retentions the dev bucket's rules expire (`dev/compose.yaml`).
 EXPIRIES = (1, 30)
@@ -57,7 +57,7 @@ def _etag(data: bytes) -> str:
     return f'"{hashlib.md5(data).hexdigest()}"'
 
 
-class FakeH3:
+class FakeB3:
     def __init__(self) -> None:
         self.objects: dict[str, bytes] = {}
         self.listed: list[Listed] = []
@@ -71,7 +71,7 @@ class FakeH3:
         # How a listing asking for bodies is answered: with those that fit in `inline_budget`,
         # 501 as a server whose settings state no budget, as a listing without the header, as a
         # server without the extension, with a count one more than the bodies, or with an empty
-        # body written `<HeraldBody/>`.
+        # body written `<BunkerBody/>`.
         self.inline: Literal["answered", "refused", "unknown", "miscounted", "self-closing"] = (
             "answered"
         )
@@ -85,7 +85,7 @@ class FakeH3:
         self._clients: set[asyncio.StreamWriter] = set()
         self._port = 0
 
-    async def __aenter__(self) -> FakeH3:
+    async def __aenter__(self) -> FakeB3:
         self._server = await asyncio.start_server(self._serve, "127.0.0.1", 0)
         self._port = self._server.sockets[0].getsockname()[1]
         return self
@@ -98,7 +98,7 @@ class FakeH3:
             await self._server.wait_closed()
 
     def url(self, namespace: str) -> str:
-        return f"h3+http://127.0.0.1:{self._port}/{BUCKET}/{namespace}?region=us-east-1"
+        return f"b3+http://127.0.0.1:{self._port}/{BUCKET}/{namespace}?region=us-east-1"
 
     def _change(self) -> None:
         self._changed.set()
@@ -181,11 +181,11 @@ class FakeH3:
         prefix = query.get("prefix", "")
         after = query.get("start-after", "")
         max_keys = int(query.get("max-keys", "1000"))
-        seconds = headers.get("x-herald-wait-seconds")
-        wait_etag = headers.get("x-herald-wait-etag")
-        asked = headers.get("x-herald-inline-bytes")
+        seconds = headers.get("x-bunker-wait-seconds")
+        wait_etag = headers.get("x-bunker-wait-etag")
+        asked = headers.get("x-bunker-inline-bytes")
         if asked is not None:
-            assert "x-herald-inline-bytes" in headers["authorization"]
+            assert "x-bunker-inline-bytes" in headers["authorization"]
             if self.inline == "refused":
                 return error(501, "NotImplemented")
         known = self.inline not in ("refused", "unknown")
@@ -196,7 +196,7 @@ class FakeH3:
         while True:
             changed = self._changed
             keys, truncated = self._page(prefix, after, max_keys)
-            # Over the keys and their objects' ETags, as an `h3://` server's: a rewrite of a key
+            # Over the keys and their objects' ETags, as an `b3://` server's: a rewrite of a key
             # listed changes it.
             etags = [_etag(self.objects[k]) for k in keys]
             etag = hashlib.sha256(repr((keys, etags, truncated)).encode()).hexdigest()[:16]
@@ -221,9 +221,9 @@ class FakeH3:
                     left -= len(data)
                     inlined += 1
                     body = base64.b64encode(data).decode()
-                    contents += "<HeraldVersionId>1</HeraldVersionId>"
+                    contents += "<BunkerVersionId>1</BunkerVersionId>"
                     empty = not body and self.inline == "self-closing"
-                    contents += "<HeraldBody/>" if empty else f"<HeraldBody>{body}</HeraldBody>"
+                    contents += "<BunkerBody/>" if empty else f"<BunkerBody>{body}</BunkerBody>"
             contents += "</Contents>"
         self.listed.append(Listed(prefix, headers, held and wait_etag != etag, inlined, etag))
         xml = (
@@ -231,9 +231,9 @@ class FakeH3:
             f"<IsTruncated>{'true' if truncated else 'false'}</IsTruncated>{contents}"
             "</ListBucketResult>"
         )
-        extra = {} if seconds is None or self.omit_etag else {"x-herald-listing-etag": etag}
+        extra = {} if seconds is None or self.omit_etag else {"x-bunker-listing-etag": etag}
         if inline is not None:
-            extra["x-herald-inline-count"] = str(inlined + (self.inline == "miscounted"))
+            extra["x-bunker-inline-count"] = str(inlined + (self.inline == "miscounted"))
         return Answer(200, xml.encode(), extra)
 
     def _lifecycle(self) -> Answer:

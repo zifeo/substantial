@@ -186,8 +186,8 @@ test("credentials go only where a store takes them", async () => {
   await assert.rejects(openStore(s3, "environment" as "env"), ConfigError);
   assert.throws(() => new Credentials({ accessKeyId: "id", secretAccessKey: "" }), ConfigError);
   assert.equal((await openStore(s3, explicit)).capabilities.wait, false);
-  const h3 = await openStore("h3://127.0.0.1:1/b/ns?region=r", explicit);
-  assert.equal(h3.capabilities.wait, true);
+  const b3 = await openStore("b3://127.0.0.1:1/b/ns?region=r", explicit);
+  assert.equal(b3.capabilities.wait, true);
   const saved = { id: process.env.AWS_ACCESS_KEY_ID, secret: process.env.AWS_SECRET_ACCESS_KEY };
   try {
     process.env.AWS_ACCESS_KEY_ID = "id";

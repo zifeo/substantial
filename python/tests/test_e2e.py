@@ -136,6 +136,7 @@ async def test_a_cancel_reaches_a_run_looping_on_steps(store: Store) -> None:
 
         await eventually("a few steps", ticking)
         await run.cancel("stop looping")
+        # § vmk2ydwta.e@1eq7j
         with pytest.raises(RunFailed) as failed:
             await run.result(timeout=LONG)
         assert failed.value.status == RunStatus.CANCELLED

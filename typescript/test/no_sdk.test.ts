@@ -20,7 +20,7 @@ registerHooks({
 test("an S3 store without the SDK names the package to install", async () => {
   const credentials = new Credentials({ accessKeyId: "id", secretAccessKey: "secret" });
   await assert.rejects(
-    openStore("h3+http://127.0.0.1:1/b/ns?region=r", credentials),
+    openStore("b3+http://127.0.0.1:1/b/ns?region=r", credentials),
     (e) => e instanceof ConfigError && e.message.includes("npm install @aws-sdk/client-s3"),
   );
   await openStore("memory://no-sdk", undefined);

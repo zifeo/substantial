@@ -370,6 +370,11 @@ message RunRequest {
     // AgentCommand.Committed.cost: sent after every progress commit won, messages or not.
     layout.v1.Cost cost = 2;
   }
+  // The messages of AgentCommand.arrived, a cancel handed while the replay runs: the run machine
+  // keeps its own cost.
+  message Interrupted {
+    repeated InboxMessage messages = 1;
+  }
   oneof request {
     MakeCall call = 1;
     StepEnded step_ended = 2;
@@ -383,6 +388,7 @@ message RunRequest {
     Empty claimed = 7;
     // AgentCommand.resume, once the run machine answered idle after a suspension that lingers.
     RunResume resume = 8;
+    Interrupted interrupted = 9;
   }
 }
 

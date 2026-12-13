@@ -313,16 +313,17 @@ impl EnvWorker {
             id: inc.id.clone(),
             seed: world.core_seed.to_vec(),
             metering: world.metering.clone(),
+            restart: false,
         }
         .start()?;
         let agent = lock(&inc.tasks)
             .first()
             .map(|(id, _)| *id)
             .expect("the agent loop is its first task");
-        let _ = inc.agent.set((agent, running.agent.clone()));
+        let _ = inc.agent.set((agent, running.agent()));
         // A worker Chaos replaces drains in its place.
         if let Some(until) = *lock(&self.drain_until) {
-            running.agent.drain(until);
+            running.agent().drain(until);
         }
         Ok(Arc::new(Current { inc, running }))
     }
@@ -423,7 +424,7 @@ impl EnvWorker {
         if current.running.task.is_finished() {
             return current.running.ended();
         }
-        current.running.agent.shutdown(Duration::ZERO);
+        current.running.agent().shutdown(Duration::ZERO);
         self.world.settle().await?;
         if !current.running.task.is_finished() {
             return Err(Error::Stuck(format!(
@@ -444,11 +445,11 @@ impl EnvWorker {
 
 impl Wakes for EnvWorker {
     fn wake(&self) {
-        self.current().running.agent.wake();
+        self.current().running.agent().wake();
     }
 
     fn wake_workflow(&self, workflow: &str) {
-        self.current().running.agent.wake_workflow(workflow);
+        self.current().running.agent().wake_workflow(workflow);
     }
 
     fn reserve(
@@ -460,15 +461,15 @@ impl Wakes for EnvWorker {
     ) -> Result<Option<crate::proto::layout::v1::Lease>> {
         self.current()
             .running
-            .agent
+            .agent()
             .reserve(run, workflow, version, now)
     }
 
     fn started(&self, run: &str, head: Vec<u8>, etag: String) {
-        self.current().running.agent.started(run, head, etag);
+        self.current().running.agent().started(run, head, etag);
     }
 
     fn unreserve(&self, run: &str) {
-        self.current().running.agent.unreserve(run);
+        self.current().running.agent().unreserve(run);
     }
 }

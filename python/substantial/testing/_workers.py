@@ -93,8 +93,8 @@ class WorkerClock(Clock):
         try:
             late = await self._until(task, deadline, heartbeat)
         finally:
-            # Abandoned, by its timeout or its worker's crash or shutdown: interrupted, as in
-            # production, unless it runs in a thread, which `settle` waits for.
+            # Abandoned, by its timeout, a cancel, or its worker's crash or shutdown: interrupted,
+            # as in production, unless it runs in a thread, which `settle` waits for.
             if not task.done() and task not in THREADED:
                 task.cancel()
         if late is not None:
@@ -210,6 +210,8 @@ class EnvWorker(Worker):
             self._events.put_nowait(("drain", self._drain_until))
         return task
 
+    _restarts = False
+
     def _replace(self) -> None:
         """A fresh worker of the same workflows and settings in place of this one, crashed."""
         self._clock.crash()  # type: ignore[attr-defined]
@@ -291,7 +293,7 @@ class EnvWorker(Worker):
             await self._task
             return
         self._settings = dataclasses.replace(self._settings, shutdown_grace=timedelta(0))
-        self._events.put_nowait(("shutdown",))
+        self._ask_shutdown()
         await self._world.env.settle()
         if not self._task.done():
             raise Stuck(f"worker {self._id} could not leave: it is paused")

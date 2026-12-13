@@ -40,6 +40,7 @@ export {
 } from "./cost.ts";
 export { Duration, days, hours, milliseconds, minutes, seconds } from "./durations.ts";
 export {
+  Abandoned,
   BudgetExceeded,
   Cancelled,
   ConfigError,

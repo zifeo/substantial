@@ -16,16 +16,14 @@ use bytes::Bytes;
 
 use super::retry::Fault;
 use super::s3::PAGE;
-use super::{ListWait, Object, Store, StoreFailure};
+use super::{ListWait, MAX_WAIT_SECONDS, Object};
 
-const WAIT_SECONDS: &str = "x-herald-wait-seconds";
-const WAIT_ETAG: &str = "x-herald-wait-etag";
-const LISTING_ETAG: &str = "x-herald-listing-etag";
-const INLINE_BYTES: &str = "x-herald-inline-bytes";
-const INLINE_COUNT: &str = "x-herald-inline-count";
-/// The longest an h3 server holds a listing.
-const MAX_WAIT_SECONDS: u32 = 20;
-/// The largest object an h3 server inlines in a listing.
+const WAIT_SECONDS: &str = "x-bunker-wait-seconds";
+const WAIT_ETAG: &str = "x-bunker-wait-etag";
+const LISTING_ETAG: &str = "x-bunker-listing-etag";
+const INLINE_BYTES: &str = "x-bunker-inline-bytes";
+const INLINE_COUNT: &str = "x-bunker-inline-count";
+/// The largest object a b3 server inlines in a listing.
 const MAX_INLINE_BYTES: u32 = 65_536;
 
 type List =
@@ -55,7 +53,7 @@ impl Answer {
             .ok_or_else(|| {
                 Fault::Permanent(format!(
                     "a waiting listing was answered without {LISTING_ETAG}: \
-                 the h3:// URL names a server whose listings cannot wait"
+                 the b3:// URL names a server whose listings cannot wait"
                 ))
             })
     }
@@ -66,10 +64,10 @@ impl Answer {
         &self,
         out: &ListObjectsV2Output,
     ) -> Result<Vec<(String, Object)>, Fault> {
-        // § yqchtxhbj@0q1nt
+        // § m7564v31h@p1cg2
         let answered = self.0.lock().expect("never poisoned");
         // A server without the extension answers the listing alone.
-        // § one yqchtxhbj.a@vtf5g
+        // § one m7564v31h.a@2jd11
         let Some(count) = &answered.inline_count else {
             return Ok(Vec::new());
         };
@@ -95,7 +93,7 @@ impl Answer {
             ));
         }
         if inlined.len().to_string() != *count {
-            // § yqchtxhbj.a@hacaa
+            // § m7564v31h.a@wf1xy
             return Err(Fault::Permanent(format!(
                 "a listing answered {INLINE_COUNT} {count} with {} bodies",
                 inlined.len()
@@ -110,8 +108,8 @@ impl Answer {
 /// entry and nothing else.
 fn bodies(document: &[u8], entries: usize) -> Result<Vec<Option<&[u8]>>, Fault> {
     const END: &[u8] = b"</Contents>";
-    const OPEN: &[u8] = b"<HeraldBody";
-    const CLOSE: &[u8] = b"</HeraldBody>";
+    const OPEN: &[u8] = b"<BunkerBody";
+    const CLOSE: &[u8] = b"</BunkerBody>";
     let find = |hay: &[u8], needle: &[u8]| hay.windows(needle.len()).position(|w| w == needle);
     let mut found = Vec::with_capacity(entries);
     let mut rest = document;
@@ -221,42 +219,10 @@ pub(super) fn wait(
                 headers.insert(WAIT_ETAG, etag.clone());
             }
             if inline {
-                // § yqchtxhbj@7zjam
+                // § m7564v31h@p6sbe
                 headers.insert(INLINE_BYTES, MAX_INLINE_BYTES.to_string());
             }
         })
         .interceptor(answer.clone());
     Ok((list, answer))
-}
-
-/// What a listing of a key alone answered: its etag, and the key's value when the answer carried
-/// it.
-pub(crate) struct Changed {
-    pub(crate) etag: String,
-    pub(crate) value: Option<Object>,
-}
-
-/// The etag of a listing of `key` alone, waited on until it differs from `etag` or for
-/// `MAX_WAIT_SECONDS`, and answered at once without one, with the key's value when the store
-/// inlined it. A rewrite of the key changes the etag, so a wait on a chain's head sees each commit
-/// as it lands, in one request per `MAX_WAIT_SECONDS` meanwhile.
-pub(crate) async fn listing_changed(
-    store: &dyn Store,
-    key: &str,
-    etag: Option<String>,
-) -> Result<Changed, StoreFailure> {
-    let seconds = if etag.is_some() { MAX_WAIT_SECONDS } else { 0 };
-    let wait = ListWait {
-        etag,
-        seconds,
-        inline: true,
-    };
-    let mut page = store.list(key, None, 1, Some(wait)).await?;
-    let etag = page.etag.ok_or_else(|| {
-        StoreFailure::new(format!("a waiting listing answered without {LISTING_ETAG}"))
-    })?;
-    Ok(Changed {
-        etag,
-        value: page.inline.remove(key),
-    })
 }

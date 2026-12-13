@@ -2,10 +2,10 @@
 //! S3 store. Its own test binary, as the only test that sets environment variables.
 
 #[allow(dead_code)]
-mod fake_h3;
+mod fake_b3;
 
 use bytes::Bytes;
-use fake_h3::FakeH3;
+use fake_b3::FakeB3;
 use substantial::__internal::{self as internal, Create, STORE_RETRY};
 
 #[tokio::test]
@@ -27,8 +27,8 @@ async fn the_aws_environment_and_files_are_not_read() {
         // SAFETY: the only test of this binary, set before any other thread reads the environment.
         unsafe { std::env::set_var(name, value) };
     }
-    let h3 = FakeH3::start().await;
-    let s = internal::open(&h3.url("ambient"), &FakeH3::credentials(), STORE_RETRY).unwrap();
+    let b3 = FakeB3::start().await;
+    let s = internal::open(&b3.url("ambient"), &FakeB3::credentials(), STORE_RETRY).unwrap();
     let created = s
         .create("q/a", Bytes::from_static(b"a"), None)
         .await

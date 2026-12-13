@@ -10,7 +10,7 @@ Every value between a Wasm workflow and the runner is JSON text rather than WIT 
 
 - (b) A refused message, published value or step's arguments raises `InvalidArgument` at its call, a refused result blocks the run with `Json`, and a refused step value fails its attempt with `Json`, not retryable.
 
-A Rust panic stops the worker, as a bug of the worker ([pgv9r1j12](../workers.md#pgv9r1j12)). A Wasm workflow's trap is a bug of that workflow, and a worker of a control plane serves the Wasm workflows of many owners, so a trap stops what it was running and the worker goes on. A trap of the code blocks its run, as any bug of a workflow's code does ([dxgjekysz](../workflows.md#dxgjekysz)), so a fixed module finishes it. The cost is that a step's trap that would pass, such as one from memory exhausted, is not retried.
+A Rust panic kills the worker's loop, as a bug of the worker ([pgv9r1j12](../workers.md#pgv9r1j12)). A Wasm workflow's trap is a bug of that workflow, and a worker of a control plane serves the Wasm workflows of many owners, so a trap stops what it was running and the worker goes on. A trap of the code blocks its run, as any bug of a workflow's code does ([dxgjekysz](../workflows.md#dxgjekysz)), so a fixed module finishes it. The cost is that a step's trap that would pass, such as one from memory exhausted, is not retried.
 
 **§ <a id="jy9pjegjy">jy9pjegjy</a> A trap of a Wasm workflow stops what it was running with the failure type `WasmTrap`, and the worker goes on serving its other runs.**
 

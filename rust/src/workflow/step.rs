@@ -2,7 +2,7 @@
 
 use std::future::{Future, IntoFuture};
 use std::marker::PhantomData;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -21,7 +21,8 @@ use crate::proto::boundary::v1::{self as b, call::Call};
 use crate::proto::layout::v1::Amount;
 use crate::time::call_millis;
 
-/// The step attempt running: its step key, what it charged so far, and its last heartbeat.
+/// The step attempt running: its step key, what it charged so far, its last heartbeat, and
+/// whether the worker abandoned it.
 #[derive(Clone)]
 pub(crate) struct LiveAttempt {
     key: String,
@@ -29,6 +30,7 @@ pub(crate) struct LiveAttempt {
     clock: Clock,
     /// The clock's `elapsed` at the last heartbeat, or at the attempt's start.
     beat: Arc<AtomicI64>,
+    abandoned: Arc<AtomicBool>,
 }
 
 impl LiveAttempt {
@@ -39,7 +41,15 @@ impl LiveAttempt {
             charges: Arc::default(),
             clock,
             beat,
+            abandoned: Arc::default(),
         }
+    }
+
+    /// Marks the attempt abandoned once dropped, unless `ended` took it first: whatever drops the
+    /// attempt before its outcome, a timeout, an abort or its replay's end, abandons it. A thread
+    /// of `step_blocking` holds the attempt still, and reads the mark at its next heartbeat.
+    pub(crate) fn abandon_on_drop(&self) -> Abandon {
+        Abandon(Some(self.abandoned.clone()))
     }
 
     /// The clock's `elapsed` at the attempt's last heartbeat, or at its start.
@@ -50,6 +60,24 @@ impl LiveAttempt {
     /// What the attempt charged, in call order.
     pub(crate) fn charges(&self) -> Vec<Amount> {
         self.charges.lock().expect("never poisoned").clone()
+    }
+}
+
+/// Marks its attempt abandoned when dropped, unless `ended` took it.
+pub(crate) struct Abandon(Option<Arc<AtomicBool>>);
+
+impl Abandon {
+    /// The attempt ended with an outcome the run machine takes: it was not abandoned.
+    pub(crate) fn ended(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for Abandon {
+    fn drop(&mut self) {
+        if let Some(abandoned) = &self.0 {
+            abandoned.store(true, Ordering::SeqCst);
+        }
     }
 }
 
@@ -71,15 +99,24 @@ pub fn step_key() -> String {
 /// Tells the worker that the step attempt running is alive: a step with a `heartbeat_timeout`
 /// fails its attempt with a retryable `StepTimeout` once that long passed without one.
 ///
+/// `Abandoned` once the worker abandoned the attempt, past its timeout or its worker's
+/// `shutdown_grace`, its call resolved by a cancel, or its replay dropped: its outcome is dropped,
+/// so a step that cannot be interrupted, such as a `step_blocking` one, may return at once.
+///
 /// # Panics
 ///
 /// Outside a step attempt, as `step_key`.
-pub fn heartbeat() {
-    // § vvp37rp40.a@mvnfc
+pub fn heartbeat() -> Result<()> {
+    // § vvp37rp40.a@wd7sb
     let beat = |a: &LiveAttempt| a.beat.store(a.clock.elapsed(), Ordering::SeqCst);
     ATTEMPT
         .try_with(beat)
         .expect("heartbeat is called inside a step");
+    if ATTEMPT.with(|a| a.abandoned.load(Ordering::SeqCst)) {
+        // § vvp37rp40.c@gw2hv
+        return Err(Error::Abandoned);
+    }
+    Ok(())
 }
 
 /// Adds `nano` nano-units of `currency` to the charges of the step attempt running, recorded with
@@ -154,8 +191,8 @@ impl Context {
     /// Runs `f` as the step `name`: recorded once it returns, its recorded value on a replay.
     ///
     /// `f` may run more than once (attempts, crashes), so it builds a fresh future each time. An
-    /// attempt the worker abandons, past its timeout or its worker's shutdown grace, is dropped
-    /// at its await: the code after it never runs.
+    /// attempt the worker abandons, past its timeout or its worker's shutdown grace, or as a
+    /// cancel resolves its call, is dropped at its await: the code after it never runs.
     pub fn step<T, E, F, Fut>(&self, name: &str, f: F) -> Step<T>
     where
         T: Serialize + DeserializeOwned + Send + 'static,
@@ -178,8 +215,9 @@ impl Context {
     }
 
     /// Runs the blocking `f` as the step `name`, on tokio's blocking threads. A thread cannot be
-    /// stopped: an attempt abandoned, past its timeout or its worker's shutdown grace, runs to
-    /// its end with its outcome dropped, maybe while the next one runs.
+    /// stopped: an attempt abandoned, past its timeout or its worker's shutdown grace, or as a
+    /// cancel resolves its call, runs to its end with its outcome dropped, maybe while the next
+    /// one runs. `s::heartbeat()?` in its loop ends it early, as it returns `Abandoned` then.
     pub fn step_blocking<T, E, F>(&self, name: &str, f: F) -> Step<T>
     where
         T: Serialize + DeserializeOwned + Send + 'static,
@@ -190,7 +228,7 @@ impl Context {
         self.step(name, move || {
             let f = f.clone();
             async move {
-                // § v4n6ja42e.b@6mwy5
+                // § v4n6ja42e.b@pvbvc
                 #[cfg(feature = "testing")]
                 crate::testing::threaded();
                 // The thread runs outside the attempt's task: it takes the attempt along, for

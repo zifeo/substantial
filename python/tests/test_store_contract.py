@@ -162,8 +162,8 @@ def test_credentials_go_only_where_a_store_takes_them(tmp_path: Path, monkeypatc
     with pytest.raises(ConfigError):
         open_store(s3, "environment")  # type: ignore[arg-type]
     assert not open_store(s3, explicit).capabilities.wait
-    h3 = "h3://127.0.0.1:1/b/ns?region=r"
-    assert open_store(h3, explicit).capabilities.wait
+    b3 = "b3://127.0.0.1:1/b/ns?region=r"
+    assert open_store(b3, explicit).capabilities.wait
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "id")
     monkeypatch.delenv("AWS_SECRET_ACCESS_KEY", raising=False)
     with pytest.raises(ConfigError, match="AWS_SECRET_ACCESS_KEY"):

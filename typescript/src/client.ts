@@ -148,8 +148,10 @@ export interface Host {
 const REAL_HOST: Host = {
   now: () => Date.now(),
   ulid,
-  worker: (module, store, workflows, settings, hooks, metering) =>
-    new Worker(realIncarnation(module.instantiate(), store), workflows, settings, hooks, metering),
+  worker: (module, store, workflows, settings, hooks, metering) => {
+    const incarnate = () => realIncarnation(module.instantiate(), store);
+    return new Worker(incarnate(), incarnate, workflows, settings, hooks, metering);
+  },
   handle: (ns, workflow, chain) => new Run(ns, workflow, chain),
 };
 

@@ -82,13 +82,21 @@ A cancellation is visible to the code, which may catch it and still run steps or
 
 **§ <a id="vmk2ydwta">vmk2ydwta</a> A cancel is the message `substantial.cancel`, and the run raises `Cancelled` at every call it is blocked on, then ends cancelled whatever its code does after.**
 
-- (a) A run that never waits, a loop of steps, sees the cancellation after its next step is recorded.
+- (a) ~~A run that never waits, a loop of steps, sees the cancellation after its next step is recorded.~~
 
 - (b) A step waiting for its retry raises `Cancelled`, and undos run to their end.
 
 - (c) A cancel that reaches the replay in which a timer fires wins, and the run ends cancelled.
 
-- (d) A step attempt already running when the cancel lands runs to its end: its outcome is recorded and returned to the code.
+- (d) ~~A step attempt already running when the cancel lands runs to its end: its outcome is recorded and returned to the code.~~
+
+A step left to run after a cancel keeps its worker busy for a result no one wants, such as a long transcription on a GPU, so a cancel interrupts it, an extension of the calls a cancel already resolves rather than a change of them. A cancel's due entry is tagged apart from other messages, so a worker learns of it from the listings it already makes, a full worker's included. A worker at its `concurrency` lists only the first page of due entries, so a cancel behind a longer backlog reaches its run when the run's step ends or a slot frees.
+
+- (e) A cancel reaches a run whose replay is in progress at its worker's next listing of the run's workflow, within `max_idle`, or at its next commit if sooner, unless more than a page of due entries sorts ahead of it on a worker at its `concurrency`.
+
+- (f) A step attempt running when a cancel reaches its replay is abandoned, its outcome never recorded, and its call raises `Cancelled`; an undo in flight runs to its end.
+
+- (g) A cancel that reaches a replay in progress is consumed before the run's messages not yet handed to that replay, even ones sent before it.
 
 A child left running by a parent that ended keeps working, and spending, for a result no one awaits, so every end cancels the children still running. A child that must outlive its parent, a job a request only kicks off, says so where it is started.
 

@@ -13,8 +13,9 @@
 //! - `COSTS_TRACE=1` also prints each worker operation with its key, to explain a row.
 
 mod common;
+#[cfg(feature = "s3")]
 #[allow(dead_code)]
-mod fake_h3;
+mod fake_b3;
 
 use std::collections::BTreeMap;
 use std::future::IntoFuture;
@@ -23,8 +24,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use common::{Counting, Hidden, Kind, LONG, Op, Tally, retry};
-use fake_h3::FakeH3;
+use common::{Counting, Hidden, Kind, LONG, Op, Tally};
+#[cfg(feature = "s3")]
+use fake_b3::FakeB3;
 use futures::TryStreamExt;
 use prost::Message;
 use serde::{Deserialize, Serialize};
@@ -1447,18 +1449,24 @@ async fn an_idle_worker_lists_each_workflow_every_max_idle() {
     let w = worked(&b.workers.since(mark));
     println!("idle 2 s, max_idle 200ms, 2 workflows: {w:?}");
     assert!(w.wakeups.is_empty());
+    // The listings of a scan are sent together, but under load one may end before the other
+    // starts, two round trips for one scan: scans are counted by their listings.
+    assert_eq!(w.scan_lists % 2, 0, "a listing per workflow: {w:?}");
     // A scan every max_idle, the first after the worker's phase.
-    // § one qsw5w98x3@yakke
-    assert!((9..=11).contains(&w.scans), "a scan every max_idle: {w:?}");
-    assert_eq!(w.scan_lists, 2 * w.scans, "a listing per workflow");
+    // § one qsw5w98x3@mv2mc
+    assert!(
+        (9..=11).contains(&(w.scan_lists / 2)),
+        "a scan every max_idle: {w:?}"
+    );
     worker.shutdown().await.unwrap();
 }
 
+#[cfg(feature = "s3")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn on_h3_a_waiting_listing_replaces_polling() {
-    let h3 = FakeH3::start().await;
-    let url = h3.url(&unique());
-    let inner = internal::open(&url, &FakeH3::credentials(), retry()).unwrap();
+async fn on_b3_a_waiting_listing_replaces_polling() {
+    let b3 = FakeB3::start().await;
+    let url = b3.url(&unique());
+    let inner = internal::open(&url, &FakeB3::credentials(), common::retry()).unwrap();
     let b = bench_on(inner).await;
     let wf = steps();
     let worker = b
@@ -1473,10 +1481,10 @@ async fn on_h3_a_waiting_listing_replaces_polling() {
     let mark = b.workers.mark();
     tokio::time::sleep(Duration::from_secs(6)).await;
     let idle = Tally::of(&b.workers.since(mark));
-    row("idle 6 s on h3, wait 1s, max_idle 3s", &idle);
+    row("idle 6 s on b3, wait 1s, max_idle 3s", &idle);
     println!("waiting listings {}, listings {}", idle.wait, idle.list);
     // A waiting listing held `wait` then sent again, and a scan every max_idle.
-    // § qsw5w98x3.c@b841m
+    // § qsw5w98x3.c@m3yzs
     assert!((5..=7).contains(&idle.wait), "{idle:?}");
     assert!((1..=3).contains(&idle.list), "{idle:?}");
     assert_eq!(idle.ops(), idle.wait + idle.list, "{idle:?}");
@@ -1500,12 +1508,18 @@ async fn on_h3_a_waiting_listing_replaces_polling() {
         started.elapsed() < Duration::from_secs(3),
         "woken by the start"
     );
-    row("result on h3, 1 step", &waited);
+    row("result on b3, 1 step", &waited);
     // The first read of the head, then each commit read from the listing that saw it.
     assert_eq!(waited.get, 1, "{waited:?}");
     assert_eq!(waited.ops(), 1 + waited.list + waited.wait, "{waited:?}");
     let w = b.since(mark).await;
-    check_wakeups("1 step on h3", &w, &[ops(0, 2, 1, 1, 1, 5)]);
+    // A full worker keeps its waiting listing, which the run's own commit answers: its listing
+    // may land between the run's operations, so they are counted whatever is between them.
+    check(
+        "1 step on b3",
+        Tally::of(&w.ops.concat()),
+        ops(0, 2, 1, 1, 1, 5),
+    );
     worker.shutdown().await.unwrap();
 }
 

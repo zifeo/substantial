@@ -45,7 +45,7 @@ async function loadRedis(url: string): Promise<RedisModule> {
 /** The adapter a URL names; the scheme alone picks it, nothing is detected. */
 // § x2qrbh9jk@pm1wj
 export async function openStore(url: string, credentials: CredentialsArg): Promise<Store> {
-  // § e9ern38bz@f7fke
+  // § e9ern38bz@4fj2v
   if (typeof url !== "string") throw new ConfigError(`a store URL is a string, not ${url}`);
   if (url.startsWith("memory://")) {
     const ns = namespace(url, url.slice("memory://".length));
@@ -61,7 +61,7 @@ export async function openStore(url: string, credentials: CredentialsArg): Promi
     refuse(url, credentials);
     return new FsStore(path, STORE_RETRY);
   }
-  if (/^(s3|h3)(\+http)?:\/\//.test(url)) {
+  if (/^(s3|b3)(\+http)?:\/\//.test(url)) {
     const location = parseS3Url(url);
     return new S3Store(location, credentials, STORE_RETRY, await loadSdk(url));
   }
@@ -73,12 +73,12 @@ export async function openStore(url: string, credentials: CredentialsArg): Promi
   if (planned !== undefined) {
     throw new ConfigError(`${planned} stores are not available in this host yet; ${SUPPORTED}`);
   }
-  // § one e9ern38bz.a@mdyx2
+  // § one e9ern38bz.a@dw3x6
   throw new ConfigError(`unknown scheme in ${url}; ${SUPPORTED}`);
 }
 
 const SUPPORTED =
-  "the supported schemes are memory://, file:, s3://, s3+http://, h3://, h3+http://, " +
+  "the supported schemes are memory://, file:, s3://, s3+http://, b3://, b3+http://, " +
   "redis://, rediss://, redis+sentinel://, rediss+sentinel://, redis+cluster:// and " +
   "rediss+cluster://";
 

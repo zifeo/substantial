@@ -13,6 +13,7 @@ from substantial.context import Context
 from substantial.cost import Amount, Cost, Meters, Prices
 from substantial.durations import days, hours, minutes, seconds
 from substantial.errors import (
+    Abandoned,
     BudgetExceeded,
     Cancelled,
     ConfigError,
@@ -56,6 +57,7 @@ from substantial.worker import Worker
 from substantial.workflow import Permanent, Retry, Workflow, workflow
 
 __all__ = [
+    "Abandoned",
     "Amount",
     "Attempt",
     "Blocked",

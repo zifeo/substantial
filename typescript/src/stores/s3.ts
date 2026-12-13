@@ -27,13 +27,13 @@ export const PAGE = 1000;
 const CONNECT_MS = 5_000;
 const ATTEMPT_MS = 60_000;
 // § end gvqb04830.b
-export const WAIT_SECONDS = "x-herald-wait-seconds";
-export const WAIT_ETAG = "x-herald-wait-etag";
-export const LISTING_ETAG = "x-herald-listing-etag";
-export const INLINE_BYTES = "x-herald-inline-bytes";
-const INLINE_COUNT = "x-herald-inline-count";
+export const WAIT_SECONDS = "x-bunker-wait-seconds";
+export const WAIT_ETAG = "x-bunker-wait-etag";
+export const LISTING_ETAG = "x-bunker-listing-etag";
+export const INLINE_BYTES = "x-bunker-inline-bytes";
+const INLINE_COUNT = "x-bunker-inline-count";
 const MAX_WAIT_SECONDS = 20;
-/** The largest object an h3 server inlines in a listing. */
+/** The largest object a b3 server inlines in a listing. */
 const MAX_INLINE_BYTES = 65_536;
 /** A region as AWS names them, a DNS label of lowercase letters, digits and hyphens. */
 const REGION = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -47,11 +47,11 @@ const DIRECTORY_REFUSED =
 const SCHEMES: Record<string, { wait: boolean; protocol: "https" | "http" }> = {
   "s3:": { wait: false, protocol: "https" },
   "s3+http:": { wait: false, protocol: "http" },
-  "h3:": { wait: true, protocol: "https" },
-  "h3+http:": { wait: true, protocol: "http" },
+  "b3:": { wait: true, protocol: "https" },
+  "b3+http:": { wait: true, protocol: "http" },
 };
 
-/** The parts of an `s3://` or `h3://` URL, every one required (I-16). */
+/** The parts of an `s3://` or `b3://` URL, every one required (I-16). */
 export interface S3Location {
   readonly endpoint: string;
   readonly host: string;
@@ -62,7 +62,7 @@ export interface S3Location {
 }
 
 export function parseS3Url(url: string): S3Location {
-  // § e9ern38bz.b@x8ch0
+  // § e9ern38bz.b@g2fmy
   const invalid = (why: string) => new ConfigError(`${url}: ${why}`);
   let parsed: URL;
   try {
@@ -71,7 +71,7 @@ export function parseS3Url(url: string): S3Location {
     throw invalid("not a URL");
   }
   const scheme = SCHEMES[parsed.protocol];
-  if (scheme === undefined) throw invalid("not an s3:// or h3:// URL");
+  if (scheme === undefined) throw invalid("not an s3:// or b3:// URL");
   if (url.includes("#")) throw invalid("a store URL takes no fragment");
   // The raw authority: `URL` drops an empty userinfo, as in `s3://@host`.
   const authority = url.slice(parsed.protocol.length + 2).split(/[/?#]/, 1)[0] ?? "";
@@ -84,13 +84,13 @@ export function parseS3Url(url: string): S3Location {
   const path = url.slice(parsed.protocol.length + 2 + authority.length).split("?", 1)[0] ?? "";
   const [bucket = "", ...rest] = path.replace(/^\//, "").split("/");
   if (bucket === "") throw invalid("names no bucket");
-  // § h1b3afst6@9tqgh
+  // § h1b3afst6@5xr50
   if (bucket.endsWith(DIRECTORY_BUCKET)) throw invalid(DIRECTORY_REFUSED);
   // § end h1b3afst6
   if (rest.length === 0 || rest.some((c) => c === "")) {
     throw invalid("names no namespace, or one with an empty component");
   }
-  // § e9ern38bz.e@jag4a
+  // § e9ern38bz.e@9ra1v
   if (rest.some((c) => !/^[A-Za-z0-9._-]+$/.test(c) || c === "." || c === "..")) {
     throw invalid("the namespace's components match [A-Za-z0-9._-]+, . and .. excepted");
   }
@@ -135,10 +135,10 @@ export function waitHeaders(
   if (wait.etag !== undefined && !/^[\x21-\x7e]+$/.test(wait.etag)) {
     throw new Refused(`the listing etag ${JSON.stringify(wait.etag)} cannot be sent`);
   }
-  // § gvqb04830.d@bdpkn
+  // § gvqb04830.d@jnhb1
   const headers: Record<string, string> = { [WAIT_SECONDS]: String(wait.seconds) };
   if (wait.etag !== undefined) headers[WAIT_ETAG] = wait.etag;
-  // § one yqchtxhbj@3ja3b
+  // § one m7564v31h@a3mea
   if (inline) headers[INLINE_BYTES] = String(MAX_INLINE_BYTES);
   return headers;
 }
@@ -264,14 +264,14 @@ function bodies(document: string, entries: number): (string | undefined)[] {
     throw new Refused(`a listing's document holds ${parts.length} entries, its page ${entries}`);
   }
   return parts.map((entry) => {
-    const open = entry.indexOf("<HeraldBody");
+    const open = entry.indexOf("<BunkerBody");
     if (open < 0) return undefined;
-    const tag = entry.slice(open + "<HeraldBody".length);
+    const tag = entry.slice(open + "<BunkerBody".length);
     const gt = tag.indexOf(">");
     if (gt < 0) throw new Refused("a listing's document holds an unclosed body");
     if (tag.slice(0, gt).endsWith("/")) return "";
     const body = tag.slice(gt + 1);
-    const close = body.indexOf("</HeraldBody>");
+    const close = body.indexOf("</BunkerBody>");
     if (close < 0) throw new Refused("a listing's document holds an unclosed body");
     return body.slice(0, close);
   });
@@ -289,7 +289,7 @@ async function whole(body: unknown): Promise<Uint8Array> {
 const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 
 /** `s3://<endpoint>/<bucket>/<ns>?region=<r>`: one object per key under the prefix `<ns>/`,
- * created with `If-None-Match: *`. `h3://` is the same adapter, its listings declared able to
+ * created with `If-None-Match: *`. `b3://` is the same adapter, its listings declared able to
  * wait. Requests go through `@aws-sdk/client-s3`, its own retries off: `storeRetry` is the only
  * retry. */
 export class S3Store implements Store {
@@ -496,7 +496,7 @@ export class S3Store implements Store {
   }
 
   async #listOnce(prefix: string, options: ListOptions): Promise<Listing> {
-    // § dfd6vt90h.c@fgzgc
+    // § dfd6vt90h.c@cvtad
     const { startAfter, maxKeys, wait } = options;
     const keys: string[] = [];
     const inlined = new Map<string, StoreObject>();
@@ -521,7 +521,7 @@ export class S3Store implements Store {
             const result = await next(args);
             etag = (result as unknown as Answered).response.headers[LISTING_ETAG];
             // A server without the extension answers the listing alone.
-            // § one yqchtxhbj.a@qkh57
+            // § one m7564v31h.a@4hw80
             if (inline) count = (result as unknown as Answered).response.headers[INLINE_COUNT];
             return result;
           },
@@ -558,14 +558,14 @@ export class S3Store implements Store {
         );
       } catch (e) {
         const r = refusal(what, e);
-        // § yqchtxhbj.b@6gb5e
+        // § m7564v31h.b@t7nqw
         if (!(inline && r.status === 501)) throw statusFault(r);
         this.#inlineRefused = true;
         inline = false;
         // The retry layer counted the refused request.
         sent();
         headers = waitHeaders(wait, maxKeys, inline);
-        // § end yqchtxhbj.b
+        // § end m7564v31h.b
         continue;
       }
       const contents = page.Contents ?? [];
@@ -577,7 +577,7 @@ export class S3Store implements Store {
         }
         const key = full.slice(this.#prefix.length);
         keys.push(key);
-        // § yqchtxhbj@w9qjr
+        // § m7564v31h@a7cnm
         const body = carried[i];
         if (body === undefined) continue;
         if (listed === undefined) {
@@ -589,7 +589,7 @@ export class S3Store implements Store {
         inlined.set(key, { data: new Uint8Array(Buffer.from(body, "base64")), etag: listed });
       }
       if (count !== undefined && count !== String(inlined.size)) {
-        // § yqchtxhbj.a@4wfzv
+        // § m7564v31h.a@mqrc4
         throw new Refused(
           `a listing answered ${INLINE_COUNT} ${count} with ${inlined.size} bodies`,
         );
@@ -602,7 +602,7 @@ export class S3Store implements Store {
       after = this.#full(keys[keys.length - 1] as string);
     }
     if (wait !== undefined && !etag) {
-      // § gvqb04830.d@k4912
+      // § gvqb04830.d@awfx8
       throw new Refused(`a waiting listing of ${prefix} answered without ${LISTING_ETAG}`);
     }
     return {
@@ -681,7 +681,7 @@ export class S3Store implements Store {
     return retry.withRetry(this.#retry, () => this.#remove(key));
   }
 
-  // § one x79k6r9e5@f6sgr
+  // § one ckxxjdr5z@21f6z
   async open(): Promise<void> {}
 
   /** Aborts the requests in flight; any later operation fails. */

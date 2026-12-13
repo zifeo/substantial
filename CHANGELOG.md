@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 Release notes are also published on [GitHub Releases](https://github.com/zifeo/substantial/releases).
 
+## [0.6.0] - 2026-12-13
+
+Substantial 0.6.0 interrupts a step attempt when its run is cancelled, starts a worker again when its loop dies, and lets a Rust crate that only uses memory and directory stores leave the AWS SDK out of its build.
+
+### Added
+
+- A cancel interrupts the step attempt its run is in, in every host: the attempt is abandoned as past its timeout, its outcome never recorded, and its call raises `Cancelled`; an undo in flight still runs to its end. The worker learns of it from the listings it already makes, within `max_idle`, at once on a store whose listings wait, and the run consumes it before its messages not yet handed to the replay. A step its runtime cannot stop, a thread, ends at its next `heartbeat()`, which raises the new `Abandoned` once its attempt is abandoned, by a cancel, its timeout or the worker leaving.
+- The `s3` feature of the Rust crate, one of its default features, holds the `s3://` and `b3://` stores and the AWS SDK they are built on, so nothing changes with the default features. A crate that only uses memory or directory stores sets `default-features = false` and builds neither the SDK nor its dependencies; built without it, an `s3://` or `b3://` URL raises `ConfigError` stating that the crate was built without the `s3` feature.
+
+### Changed
+
+- **Breaking:** Rust's `s::heartbeat()` returns `Result<()>`, an `Error::Abandoned` once its attempt is abandoned: call it as `s::heartbeat()?`.
+- **Breaking:** a cancel's due entry carries a tag of its own in its key, which a worker of a release before 0.6.0 does not read: a cancel sent while such a worker drives its run is lost if that worker ends the run. Stop every worker of an earlier release on a namespace before a client or a worker of 0.6.0 sends cancels there.
+- A worker at its `concurrency`, or draining with runs in progress, lists each workflow it serves once per `max_idle`, as an idle one does, so that a cancel reaches its steps in flight; it starts no run from those listings.
+- A worker whose loop dies once it has answered a scan or begun a replay starts a new loop at once under a new id, in every host, instead of staying dead; the runs it held are taken over after their lease expires, as after a crash. Each death still logs its error and fails the `result` waits in progress. A loop that dies before that, such as on a `ConfigError` at start, leaves the worker dead, and only then is `error` set and `alive` false, so a readiness probe reading them passes across a restart.
+
+[0.6.0]: https://github.com/zifeo/substantial/compare/v0.5.1...v0.6.0
+
 ## [0.5.1] - 2026-12-09
 
 Substantial 0.5.1 lets a run that waits on its children linger in its worker, resumed at its next wakeup with no read of its head and no replay, and creates a run started beside its worker with that worker's lease.

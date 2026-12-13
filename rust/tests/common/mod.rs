@@ -462,7 +462,8 @@ pub fn namespaces() -> Vec<Namespace> {
     );
     let dir = tempfile::tempdir().unwrap();
     let fs = FsStore::open(dir.path().join("ns"), retry()).unwrap();
-    let namespaces = vec![
+    #[allow(unused_mut)]
+    let mut namespaces = vec![
         Namespace {
             name: "memory",
             store: Arc::new(MemoryStore::open(&ns).unwrap()),
@@ -475,13 +476,14 @@ pub fn namespaces() -> Vec<Namespace> {
             _dir: Some(dir),
             _failover: None,
         },
-        Namespace {
-            name: "s3",
-            store: internal::open(&s3_url("s3"), &s3_credentials(), retry()).unwrap(),
-            _dir: None,
-            _failover: None,
-        },
     ];
+    #[cfg(feature = "s3")]
+    namespaces.push(Namespace {
+        name: "s3",
+        store: internal::open(&s3_url("s3"), &s3_credentials(), retry()).unwrap(),
+        _dir: None,
+        _failover: None,
+    });
     #[cfg(feature = "redis")]
     let namespaces = (namespaces.into_iter())
         .chain(REDIS_URLS.map(|(name, _)| Namespace {
@@ -573,7 +575,7 @@ pub const S3_URL: &str = "SUBSTANTIAL_S3_URL";
 pub const S3_VERSIONED_URL: &str = "SUBSTANTIAL_S3_VERSIONED_URL";
 
 /// A fresh namespace under the one `SUBSTANTIAL_S3_URL` names, as a URL of `scheme` (`s3` or
-/// `h3`, its `+http` kept), whose keys are `s3_credentials`.
+/// `b3`, its `+http` kept), whose keys are `s3_credentials`.
 pub fn s3_url(scheme: &str) -> String {
     s3_url_of(S3_URL, scheme)
 }

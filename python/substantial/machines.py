@@ -109,6 +109,10 @@ class RunMachine(_Machine):
         arrived = run.RunRequest.Arrived(messages=messages, cost=cost)
         self._expect(run.RunRequest(arrived=arrived), run.RunResponse, "done")
 
+    def interrupted(self, messages: Sequence[run.InboxMessage]) -> None:
+        interrupted = run.RunRequest.Interrupted(messages=messages)
+        self._expect(run.RunRequest(interrupted=interrupted), run.RunResponse, "done")
+
     def next(self, now: layout.Time) -> run.Next:
         return self._expect(run.RunRequest(next=now), run.RunResponse, "next")
 

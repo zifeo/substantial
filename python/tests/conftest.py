@@ -92,7 +92,7 @@ def reached(variable: str) -> str:
 
 
 def require_s3(scheme: str = "s3", variable: str = S3_URL) -> str:
-    """A fresh namespace under the one `variable` names, as a URL of `scheme` (`s3` or `h3`, its
+    """A fresh namespace under the one `variable` names, as a URL of `scheme` (`s3` or `b3`, its
     `+http` kept)."""
     url = reached(variable)
     given, _, rest = url.partition("://")

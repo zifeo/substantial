@@ -1,4 +1,4 @@
-"""What the S3 adapter does beyond the shared contract; all but URL parsing and the fake h3 server
+"""What the S3 adapter does beyond the shared contract; all but URL parsing and the fake b3 server
 on the RustFS `SUBSTANTIAL_S3_URL` names (see `dev/compose.yaml`)."""
 
 import asyncio
@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 from botocore.httpsession import get_cert_path
 from conftest import LONG, kind, require_s3, script, value
-from fake_h3 import BUCKET, CREDENTIALS, Answer, FakeH3, error
+from fake_b3 import BUCKET, CREDENTIALS, Answer, FakeB3, error
 
 from substantial import (
     ConfigError,
@@ -31,13 +31,13 @@ from substantial.stores import ListWait, S3Location, StoreFailure, open_store, s
 
 
 def test_urls_need_every_part() -> None:
-    ok = S3Location.parse("h3+http://127.0.0.1:9/b/ns/sub?region=r")
+    ok = S3Location.parse("b3+http://127.0.0.1:9/b/ns/sub?region=r")
     assert ok == S3Location("http://127.0.0.1:9", "127.0.0.1:9", "b", "ns/sub", "r", wait=True)
     aws = S3Location.parse("s3://s3.eu-central-1.amazonaws.com/b/ns?region=eu-central-1")
     assert aws.endpoint == "https://s3.eu-central-1.amazonaws.com"
     assert not aws.wait
     assert S3Location.parse("s3+http://[::1]:9000/b/ns?region=r").endpoint == "http://[::1]:9000"
-    assert S3Location.parse("h3://h/b/ns?region=r").wait
+    assert S3Location.parse("b3://h/b/ns?region=r").wait
     assert S3Location.parse(f"s3://h/b/ns?region={'r' * 63}").region == "r" * 63
     for url in [
         "s3://h/b/ns",
@@ -67,14 +67,14 @@ def test_urls_need_every_part() -> None:
         "s3+https://h/b/ns?region=r",
         "gs://h/b/ns?region=r",
         "s3://s3express-use1-az4.us-east-1.amazonaws.com/b--use1-az4--x-s3/ns?region=us-east-1",
-        "h3://h/b--x-s3/ns?region=r",
+        "b3://h/b--x-s3/ns?region=r",
     ]:
         with pytest.raises(ConfigError):
             S3Location.parse(url)
 
 
 def test_namespace_components_are_taken_as_written() -> None:
-    # § e9ern38bz.e@z8zen
+    # § e9ern38bz.e@0kzn2
     assert S3Location.parse("s3://h/b/a.b-c_D/e9?region=r").namespace == "a.b-c_D/e9"
     for url in [
         "s3://h/b/my ns?region=r",
@@ -82,7 +82,7 @@ def test_namespace_components_are_taken_as_written() -> None:
         "s3://h/b/a/../c?region=r",
         "s3://h/b/./c?region=r",
         "s3://h/b/c/.?region=r",
-        "h3://h/b/a b?region=r",
+        "b3://h/b/a b?region=r",
         "s3://h/b/a\tb?region=r",
     ]:
         with pytest.raises(ConfigError, match=r"components match \[A-Za-z0-9._-\]\+"):
@@ -95,14 +95,14 @@ def test_s3_urls_without_the_extra_name_it(monkeypatch: pytest.MonkeyPatch) -> N
         for name in [*(n for n in sys.modules if n.startswith(f"{package}.")), package]:
             monkeypatch.setitem(sys.modules, name, None)
         with pytest.raises(ConfigError, match=r'pip install "substantial\[s3\]"'):
-            open_store("h3+http://127.0.0.1:1/b/ns?region=r", Credentials("id", "s"))
+            open_store("b3+http://127.0.0.1:1/b/ns?region=r", Credentials("id", "s"))
         monkeypatch.undo()
     open_store("memory://no-extra", None)
 
 
 async def test_each_operation_is_one_request() -> None:
-    async with FakeH3() as h3:
-        store = open_store(h3.url("ns"), CREDENTIALS)
+    async with FakeB3() as b3:
+        store = open_store(b3.url("ns"), CREDENTIALS)
         assert kind(await store.create("q/a", b"a", expiry=None)) == "created"
         assert await store.create("q/a", b"b", expiry=None) == "exists"
         assert await value(store, "q/a") == b"a"
@@ -111,8 +111,8 @@ async def test_each_operation_is_one_request() -> None:
         await store.list("q/", start_after=None, max_keys=10, wait=ListWait(0))
         await store.delete("q/a")
         await store.close()
-        methods = [method for method, _ in h3.requests]
-        assert methods == ["PUT", "PUT", "GET", "GET", "GET", "GET", "DELETE"], h3.requests
+        methods = [method for method, _ in b3.requests]
+        assert methods == ["PUT", "PUT", "GET", "GET", "GET", "GET", "DELETE"], b3.requests
 
 
 # What each S3 answer means for each operation, as `(status, code)` injected for the first request
@@ -147,27 +147,27 @@ READ_ANSWERS = [
 
 @pytest.mark.parametrize(("answer", "outcome", "methods"), CREATE_ANSWERS, ids=lambda c: str(c))
 async def test_create_answers(answer: tuple[int, str], outcome: object, methods: list[str]) -> None:
-    async with FakeH3() as h3:
-        store = open_store(h3.url("ns"), CREDENTIALS)
-        h3.inject["PUT"] = [error(*answer)]
+    async with FakeB3() as b3:
+        store = open_store(b3.url("ns"), CREDENTIALS)
+        b3.inject["PUT"] = [error(*answer)]
         if outcome is StoreFailure:
             with pytest.raises(StoreFailure, match=rf"create q/a: HTTP {answer[0]} {answer[1]}$"):
                 await store.create("q/a", b"a", expiry=None)
         else:
             assert kind(await store.create("q/a", b"a", expiry=None)) == outcome
-        assert [m for m, _ in h3.requests] == methods
+        assert [m for m, _ in b3.requests] == methods
         await store.close()
 
 
 async def test_an_ambiguous_create_that_landed_is_created() -> None:
-    async with FakeH3() as h3:
-        store = open_store(h3.url("ns"), CREDENTIALS)
-        h3.inject["PUT"] = [error(500, "InternalError", applied=True)]
+    async with FakeB3() as b3:
+        store = open_store(b3.url("ns"), CREDENTIALS)
+        b3.inject["PUT"] = [error(500, "InternalError", applied=True)]
         assert kind(await store.create("q/a", b"a", expiry=None)) == "created"
-        h3.inject["PUT"] = [error(503, "SlowDown", applied=True)]
+        b3.inject["PUT"] = [error(503, "SlowDown", applied=True)]
         assert kind(await store.create("q/b", b"b", expiry=None)) == "created"
         assert await store.create("q/b", b"c", expiry=None) == "exists"
-        assert [m for m, _ in h3.requests] == ["PUT", "GET", "PUT", "GET", "PUT"]
+        assert [m for m, _ in b3.requests] == ["PUT", "GET", "PUT", "GET", "PUT"]
         await store.close()
 
 
@@ -176,12 +176,12 @@ async def test_an_ambiguous_create_that_landed_is_created() -> None:
 async def test_get_delete_and_list_answers(
     operation: str, answer: tuple[int, str], outcome: object, sent: int
 ) -> None:
-    async with FakeH3() as h3:
-        store = open_store(h3.url("ns"), CREDENTIALS)
+    async with FakeB3() as b3:
+        store = open_store(b3.url("ns"), CREDENTIALS)
         await store.create("q/a", b"a", expiry=None)
         method = {"get": "GET", "delete": "DELETE", "list": "GET"}[operation]
-        h3.inject[method] = [error(*answer)]
-        before = len(h3.requests)
+        b3.inject[method] = [error(*answer)]
+        before = len(b3.requests)
 
         async def call() -> object:
             if operation == "get":
@@ -198,25 +198,25 @@ async def test_get_delete_and_list_answers(
             assert await call() is None
         else:
             assert await call() == {"get": b"a", "delete": None, "list": ["q/a"]}[operation]
-        assert len(h3.requests) - before == sent
+        assert len(b3.requests) - before == sent
         await store.close()
 
 
 async def test_an_error_answer_without_an_s3_error_is_named_by_its_status() -> None:
-    async with FakeH3() as h3:
-        store = open_store(h3.url("ns"), CREDENTIALS)
-        h3.inject["GET"] = [Answer(403, b"<html>no</html")]
+    async with FakeB3() as b3:
+        store = open_store(b3.url("ns"), CREDENTIALS)
+        b3.inject["GET"] = [Answer(403, b"<html>no</html")]
         with pytest.raises(StoreFailure, match=r"get q/a: HTTP 403 403: Forbidden$"):
             await value(store, "q/a")
         await store.close()
 
 
 async def test_requests_sign_their_body_and_carry_no_checksum() -> None:
-    async with FakeH3() as h3:
-        store = open_store(h3.url("ns"), CREDENTIALS)
+    async with FakeB3() as b3:
+        store = open_store(b3.url("ns"), CREDENTIALS)
         await store.create("q/a", b"abc", expiry=None)
         await value(store, "q/a")
-        put, get = h3.headers
+        put, get = b3.headers
         assert put["x-amz-content-sha256"] == hashlib.sha256(b"abc").hexdigest()
         assert get["x-amz-content-sha256"] == hashlib.sha256(b"").hexdigest()
         for headers in (put, get):
@@ -245,11 +245,11 @@ def test_tls_is_verified_against_the_authorities_of_botocore(
 
 
 async def test_a_session_token_is_signed() -> None:
-    async with FakeH3() as h3:
+    async with FakeB3() as b3:
         keys = Credentials("fake", "fake-secret", session_token="token")
-        store = open_store(h3.url("ns"), keys)
+        store = open_store(b3.url("ns"), keys)
         await value(store, "q/a")
-        (headers,) = h3.headers
+        (headers,) = b3.headers
         assert headers["x-amz-security-token"] == "token"
         assert "x-amz-security-token" in headers["authorization"]
         await store.close()
@@ -264,7 +264,7 @@ async def test_the_endpoint_is_reached_through_the_proxy_the_environment_names(
     for name in PROXY_VARIABLES:
         monkeypatch.delenv(name, raising=False)
         monkeypatch.delenv(name.lower(), raising=False)
-    async with FakeH3() as proxy:
+    async with FakeB3() as proxy:
         port = proxy.url("ns").split(":")[2].split("/")[0]
         monkeypatch.setenv("HTTP_PROXY", f"http://user:p%40ss@127.0.0.1:{port}")
         store = open_store(f"s3+http://substantial.invalid:9/{BUCKET}/ns?region=r", CREDENTIALS)
@@ -362,8 +362,8 @@ async def test_the_aws_environment_and_files_are_not_read(
     config.write_text("[default]\ns3 =\n  use_accelerate_endpoint = true\n")
     for name, setting in ambient.items():
         monkeypatch.setenv(name, str(config) if setting == "accelerate" else setting)
-    async with FakeH3() as h3:
-        store = open_store(h3.url("ambient"), CREDENTIALS)
+    async with FakeB3() as b3:
+        store = open_store(b3.url("ambient"), CREDENTIALS)
         assert kind(await store.create("q/a", b"a", expiry=None)) == "created"
         assert await value(store, "q/a") == b"a"
         await store.close()
@@ -378,7 +378,7 @@ async def test_create_and_open_run_the_probe() -> None:
     await created.close()
     await opened.close()
     store = open_store(url, "env")
-    # § mgfgmd25p.e@hkccm
+    # § mgfgmd25p.e@f31rj
     probes = await store.list("probe/", start_after=None, max_keys=10, wait=None)
     assert probes.keys == [], "the probe keys, deleted after the probes"
     await store.close()
@@ -422,41 +422,41 @@ async def test_listings_go_past_one_page() -> None:
     await store.close()
 
 
-async def test_h3_needs_the_listing_etag_of_a_waiting_listing() -> None:
-    store = open_store(require_s3("h3"), "env")
+async def test_b3_needs_the_listing_etag_of_a_waiting_listing() -> None:
+    store = open_store(require_s3("b3"), "env")
     assert store.capabilities.wait
     await store.create("q/a", b"a", expiry=None)
     assert (await store.list("q/", start_after=None, max_keys=10, wait=None)).keys == ["q/a"]
-    with pytest.raises(StoreFailure, match="x-herald-listing-etag"):
+    with pytest.raises(StoreFailure, match="x-bunker-listing-etag"):
         await store.list("q/", start_after=None, max_keys=10, wait=ListWait(seconds=1))
     await store.close()
 
 
 async def test_waiting_listings_send_and_answer_the_wait_headers() -> None:
-    async with FakeH3() as h3:
-        store = open_store(h3.url("ns"), CREDENTIALS)
+    async with FakeB3() as b3:
+        store = open_store(b3.url("ns"), CREDENTIALS)
         await store.create("q/a&b", b"x", expiry=None)
         first = await store.list("q/", start_after=None, max_keys=10, wait=ListWait(5))
         assert first.keys == ["q/a&b"]
         assert first.etag is not None
-        assert "x-herald-wait-etag" not in h3.listed[-1].headers
+        assert "x-bunker-wait-etag" not in b3.listed[-1].headers
         listing = await store.list("q/", start_after=None, max_keys=10, wait=ListWait(0, "e1"))
         assert listing == first
-        headers = h3.listed[-1].headers
-        assert (headers["x-herald-wait-seconds"], headers["x-herald-wait-etag"]) == (
+        headers = b3.listed[-1].headers
+        assert (headers["x-bunker-wait-seconds"], headers["x-bunker-wait-etag"]) == (
             "0",
             "e1",
         )
         signed = headers["authorization"].split("SignedHeaders=")[1].split(",")[0].split(";")
-        assert {"x-herald-wait-seconds", "x-herald-wait-etag"} <= set(signed)
-        sent = len(h3.requests)
+        assert {"x-bunker-wait-seconds", "x-bunker-wait-etag"} <= set(signed)
+        sent = len(b3.requests)
         for bad in [ListWait(21), ListWait(5, "e\n1")]:
             with pytest.raises(StoreFailure):
                 await store.list("q/", start_after=None, max_keys=10, wait=bad)
         with pytest.raises(StoreFailure):
             await store.list("q/", start_after=None, max_keys=1001, wait=ListWait(5))
-        assert len(h3.requests) == sent, "refused before any request"
-        s3 = open_store(h3.url("ns").replace("h3+http", "s3+http"), CREDENTIALS)
+        assert len(b3.requests) == sent, "refused before any request"
+        s3 = open_store(b3.url("ns").replace("b3+http", "s3+http"), CREDENTIALS)
         with pytest.raises(StoreFailure):
             await s3.list("q/", start_after=None, max_keys=10, wait=ListWait(5))
         await store.close()

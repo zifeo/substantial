@@ -21,6 +21,11 @@ pub(super) struct Harness {
     pub(super) history: Vec<layout::Event>,
     pub(super) next_n: u64,
     pub(super) inbox: Vec<b::InboxMessage>,
+    /// The messages of a cancel told the replay while its first commit waits for its answer.
+    pub(super) arriving: Vec<b::InboxMessage>,
+    /// The messages of a cancel told the replay once it lingers paused after a suspension, then
+    /// resumed by a wakeup that does not carry them; none lingers without.
+    pub(super) paused_arrival: Vec<b::InboxMessage>,
     pub(super) clock: Arc<AtomicI64>,
 }
 
@@ -60,22 +65,27 @@ impl Harness {
             history: vec![],
             next_n: 0,
             inbox: vec![],
+            arriving: vec![],
+            paused_arrival: vec![],
             clock: Arc::new(AtomicI64::new(0)),
         }
     }
 
     pub(super) fn message(&mut self, key: &str, name: &str, value: &str) {
-        let body = layout::Message {
-            id: format!("id-{key}"),
-            name: name.into(),
-            value: Some(json(value.as_bytes().to_vec()).unwrap()),
-            sent_at: Some(Time { ms: 0 }),
-            ended: None,
-        };
-        self.inbox.push(b::InboxMessage {
-            key: key.into(),
-            body: Some(body),
-        });
+        let message = inbox_message(key, name, value);
+        self.inbox.push(message);
+    }
+
+    /// A message told the replay as `AgentCommand.arrived` while its first commit waits.
+    pub(super) fn arrive(&mut self, key: &str, name: &str, value: &str) {
+        let message = inbox_message(key, name, value);
+        self.arriving.push(message);
+    }
+
+    /// A message told the replay as `AgentCommand.arrived` while it lingers paused.
+    pub(super) fn arrive_paused(&mut self, key: &str, name: &str, value: &str) {
+        let message = inbox_message(key, name, value);
+        self.paused_arrival.push(message);
     }
 
     pub(super) fn run_input(&self, now: i64) -> b::RunInput {
@@ -139,6 +149,7 @@ impl Harness {
             tell.clone(),
         ));
         let mut commits = vec![];
+        let mut cost = layout::Cost::default();
         let signal: Arc<dyn Ready> = events.clone();
         loop {
             Clock::Real.wait(std::slice::from_ref(&signal), None).await;
@@ -147,12 +158,17 @@ impl Harness {
                     let segment = commit.segment.clone().unwrap();
                     // As the agent does: the chain's cost after a progress commit won.
                     let progress = won && commit.kind() == b::CommitKind::Progress;
+                    let suspends = commit.kind() == b::CommitKind::Suspend;
+                    cost = segment.cost.clone().unwrap_or_default();
+                    if !self.arriving.is_empty() {
+                        tell.push(ToReplay::Arrived(std::mem::take(&mut self.arriving)));
+                    }
                     tell.push(ToReplay::Committed {
                         n: segment.n,
                         won,
                         inbox: Vec::new(),
                         cost: progress.then(|| Box::new(segment.cost.clone().unwrap_or_default())),
-                        linger: false,
+                        linger: won && suspends && !self.paused_arrival.is_empty(),
                     });
                     if won {
                         self.history.extend(segment.events);
@@ -161,7 +177,19 @@ impl Harness {
                         commits.push(*commit);
                     }
                 }
-                Event::Ended(_, end, _) => return Replayed { commits, end },
+                Event::Ended(_, _, true) => {
+                    tell.push(ToReplay::Arrived(std::mem::take(&mut self.paused_arrival)));
+                    let resume = b::RunResume {
+                        now: Some(Time {
+                            ms: self.clock.load(Ordering::SeqCst),
+                        }),
+                        inbox: Vec::new(),
+                        cost: Some(cost.clone()),
+                        seed: vec![42; 32],
+                    };
+                    tell.push(ToReplay::Resume(Box::new(resume), None));
+                }
+                Event::Ended(_, end, false) => return Replayed { commits, end },
                 _ => unreachable!("a replay sends commits and its end"),
             }
         }
@@ -169,6 +197,20 @@ impl Harness {
 
     pub(super) async fn replay(&mut self, now: i64) -> Replayed {
         self.replay_with(now, true).await
+    }
+}
+
+fn inbox_message(key: &str, name: &str, value: &str) -> b::InboxMessage {
+    let body = layout::Message {
+        id: format!("id-{key}"),
+        name: name.into(),
+        value: Some(json(value.as_bytes().to_vec()).unwrap()),
+        sent_at: Some(Time { ms: 0 }),
+        ended: None,
+    };
+    b::InboxMessage {
+        key: key.into(),
+        body: Some(body),
     }
 }
 

@@ -8,8 +8,12 @@ A run is replayed many times, and each replay walks code that already ran, so th
 
 - (a) An attempt is emitted for each run of a step's code, and a store operation by the process that made it.
 
-- (b) An observer that raises stops the worker with that error, as any fatal error does, and fails the client call it was called for.
+- (b) ~~An observer that raises stops the worker with that error, as any fatal error does, and fails the client call it was called for.~~
 
 - (c) A replay that blocks, a commit that takes a run past the warning share of a limit of its history, and a worker that leaves a run because its clock is behind are each an event, and each is logged: a warning for the first two, an error for the last.
+
+A worker whose loop dies now starts a new one once the loop served ([pgv9r1j12](workers.md#pgv9r1j12)), so an observer that raises kills the loop, not the worker.
+
+- (d) An observer that raises kills the worker's loop with that error, as any fatal error does, and fails the client call it was called for.
 
 A `StoreOp`'s `attempts` is what its adapter reports ([zemxe46k3.a](store.md#zemxe46k3)), and what it costs is in [Cost](cost.md).

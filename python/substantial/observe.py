@@ -186,7 +186,7 @@ class ObservingStore:
         try:
             self._observe(event)
         except Exception as e:
-            # § yp7fv5sa7.b@q4epg
+            # § yp7fv5sa7.d@jrd6g
             raise ObserverRaised(e) from e
 
     async def create(self, key: str, data: bytes, *, expiry: int | None) -> Create:

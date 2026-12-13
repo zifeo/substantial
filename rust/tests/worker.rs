@@ -4,13 +4,13 @@ mod common;
 
 use std::future::IntoFuture;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use common::{LONG, Recording, eventually, namespaces, script};
+use common::{Hidden, LONG, Recording, eventually, namespaces, script};
 use prost::Message;
 use substantial::__internal::{self as internal, MemoryStore, Store, layout};
-use substantial::{Credentials, Error, Substantial, Workflow};
+use substantial::{Credentials, Error, Observed, Substantial, Workflow};
 
 fn workflows() -> Vec<Workflow<i32>> {
     vec![Workflow::without_input("example", |_c| async { Ok(1) })]
@@ -466,4 +466,52 @@ async fn a_message_from_a_sender_whose_clock_is_ahead_is_consumed_at_once() {
     // § end d9vmk6y6y.e
     ahead.shutdown().await.unwrap();
     right.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_worker_whose_loop_dies_once_it_served_restarts_under_a_new_id() {
+    let armed = Arc::new(AtomicBool::new(false));
+    let panics = armed.clone();
+    let sub = Substantial::create("memory://worker-restarts")
+        .observe(move |e| {
+            if matches!(e, Observed::Scan(_)) && panics.swap(false, Ordering::SeqCst) {
+                panic!("a bug");
+            }
+        })
+        .await
+        .unwrap();
+    let waiting =
+        Workflow::without_input("waiting", |c| async move { c.receive::<u32>("go").await });
+    let worker = script(&sub, &waiting)
+        .set("claim_ttl", "1s")
+        .hidden("claim_skew", "100ms")
+        .set("linger", "1min")
+        .start()
+        .unwrap();
+    let first = worker.id();
+    let held = sub.start(&waiting, ()).await.unwrap();
+    let wait = tokio::spawn(held.clone().result().into_future());
+    eventually("the run held by the first loop", async || {
+        held.holder().await.unwrap() == Some(first.clone())
+    })
+    .await;
+    armed.store(true, Ordering::SeqCst);
+    let failed = tokio::time::timeout(Duration::from_secs(5), wait)
+        .await
+        .expect("the wait fails at once")
+        .unwrap();
+    match failed {
+        Err(Error::Protocol(m)) => assert_eq!(m, "the worker panicked: a bug"),
+        other => panic!("{other:?}"),
+    }
+    // § pgv9r1j12.c@gs53y
+    assert_ne!(worker.id(), first);
+    assert!(worker.is_alive() && worker.error().is_none());
+    let later = sub.start(&waiting, ()).await.unwrap();
+    later.send("go", 2).await.unwrap();
+    assert_eq!(later.result().timeout(LONG).await.unwrap(), 2);
+    // Taken over once the lease of the dead loop's id expired.
+    held.send("go", 1).await.unwrap();
+    assert_eq!(held.result().timeout(LONG).await.unwrap(), 1);
+    worker.shutdown().await.unwrap();
 }

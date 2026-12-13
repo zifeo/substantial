@@ -119,8 +119,9 @@ export class WorkerClock implements Clock, Owner {
     const world = this.world;
     const deadline = timeoutMs === undefined ? undefined : world.time.ms + timeoutMs;
     const interrupt = new Interrupt(abandoned);
-    // Abandoned, by its timeout or its worker's crash or shutdown: interrupted, as in production,
-    // and no longer waited for by `settle`. A body may crash its own worker before it returns.
+    // Abandoned, by a cancel, its timeout or its worker's crash or shutdown: interrupted, as in
+    // production, and no longer waited for by `settle`. A body may crash its own worker before it
+    // returns.
     let outcome: Future<run.Outcome> | undefined;
     const abort = (reason: unknown) => {
       interrupt.abort(reason);
@@ -130,37 +131,41 @@ export class WorkerClock implements Clock, Owner {
     outcome = world.time.body(body(interrupt.signal), `step ${key}`);
     if (interrupt.signal.aborted) world.time.forget(outcome);
     const stopped = Future.of(interrupt.aborted);
-    let due: "timeout" | "silent" | undefined;
     try {
-      due = await this.#until([outcome, stopped], deadline, heartbeat);
+      let due: "timeout" | "silent" | undefined;
+      try {
+        due = await this.#until([outcome, stopped], deadline, heartbeat);
+      } finally {
+        this.#interrupts.delete(abort);
+      }
+      if (!outcome.done) {
+        if (stopped.done) abort(interrupt.signal.reason);
+        else if (due === "silent") abort(pastHeartbeat(heartbeat?.timeoutMs ?? 0));
+        else abort(pastTimeout(timeoutMs ?? 0));
+        return stopped.done || due !== "silent" ? undefined : "silent";
+      }
+      if (world.draw("crash", key, this)) {
+        world.counts.crashed += 1;
+        this.pod.replace();
+        return never();
+      }
+      const hold = world.holdOf(name);
+      if (hold !== undefined) {
+        const held: Held = { clock: this, released: new Future(), run: key.split("/")[0] ?? "" };
+        hold.entries.push(held);
+        try {
+          // A held attempt is abandoned as one whose body still runs.
+          due = await this.#until([held.released, stopped], deadline, heartbeat);
+        } finally {
+          const i = hold.entries.indexOf(held);
+          if (i >= 0) hold.entries.splice(i, 1);
+        }
+        if (!held.released.done) return due === "silent" ? "silent" : undefined;
+      }
+      return outcome.result();
     } finally {
-      this.#interrupts.delete(abort);
       interrupt.close();
     }
-    if (!outcome.done) {
-      if (stopped.done) abort(interrupt.signal.reason);
-      else if (due === "silent") abort(pastHeartbeat(heartbeat?.timeoutMs ?? 0));
-      else abort(pastTimeout(timeoutMs ?? 0));
-      return stopped.done || due !== "silent" ? undefined : "silent";
-    }
-    if (world.draw("crash", key, this)) {
-      world.counts.crashed += 1;
-      this.pod.replace();
-      return never();
-    }
-    const hold = world.holdOf(name);
-    if (hold !== undefined) {
-      const held: Held = { clock: this, released: new Future(), run: key.split("/")[0] ?? "" };
-      hold.entries.push(held);
-      try {
-        due = await this.#until([held.released], deadline, heartbeat);
-      } finally {
-        const i = hold.entries.indexOf(held);
-        if (i >= 0) hold.entries.splice(i, 1);
-      }
-      if (!held.released.done) return due === "silent" ? "silent" : undefined;
-    }
-    return outcome.result();
   }
 
   /** Waits until one of `futures` is done, or until the attempt is late: past `deadline`, or
@@ -296,6 +301,9 @@ export class EnvWorker extends Worker {
     const pod = new Pod(world, module, workflows, settings, metering);
     super(
       pod.incarnate(),
+      // A death in an environment is its test's error, which the next settle raises: its worker
+      // stays dead.
+      undefined,
       workflows,
       settings,
       {

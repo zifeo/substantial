@@ -1264,8 +1264,8 @@ export const OriginSchema: GenMessage<Origin> = /*@__PURE__*/
   messageDesc(file_substantial_layout_v1_layout, 32);
 
 /**
- * A message's due entry, queues/<workflow>/due/19700101t000000000z~<chain>~m<ord>-<id>, and a
- * message a head holds (Inboxed).
+ * A message's due entry, queues/<workflow>/due/19700101t000000000z~<chain>~m<ord>-<id>, ~c for
+ * substantial.cancel, and a message a head holds (Inboxed).
  *
  * @generated from message substantial.layout.v1.Message
  */

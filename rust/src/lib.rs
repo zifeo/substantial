@@ -87,8 +87,10 @@ pub mod __internal {
     pub use crate::store::RedisStore;
     pub use crate::store::{
         Capabilities, Cas, Clock, Create, DAY_MS, FsStore, ListWait, Listing, MemoryStore, Object,
-        RedisLocation, S3Location, S3Store, Store, StoreFailure, StoreFuture, Topology, open,
+        RedisLocation, Store, StoreFailure, StoreFuture, Topology, open,
     };
+    #[cfg(feature = "s3")]
+    pub use crate::store::{S3Location, S3Store};
 
     pub use crate::proto::layout::v1 as layout;
     pub use crate::workflow::schedule::{Plan, Skipped, iso, next_fire, parse, plan};

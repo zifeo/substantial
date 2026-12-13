@@ -1,5 +1,5 @@
-"""Waiting listings of the S3 adapter on `h3+http://`, against the fake h3 server of
-`fake_h3`, down to a worker waiting on them."""
+"""Waiting listings of the S3 adapter on `b3+http://`, against the fake b3 server of
+`fake_b3`, down to a worker waiting on them."""
 
 from __future__ import annotations
 
@@ -11,21 +11,21 @@ from datetime import timedelta
 
 import pytest
 from conftest import Recording, eventually, value
-from fake_h3 import CREDENTIALS, FakeH3
+from fake_b3 import CREDENTIALS, FakeB3
 
 from substantial import Context, Substantial, minutes, workflow
 from substantial.stores import ListWait, Store, StoreFailure, open_store
 
 
 @pytest.fixture
-async def h3() -> AsyncIterator[FakeH3]:
-    async with FakeH3() as h:
+async def b3() -> AsyncIterator[FakeB3]:
+    async with FakeB3() as h:
         yield h
 
 
 @pytest.fixture
-async def store(h3: FakeH3) -> AsyncIterator[Store]:
-    s = open_store(h3.url(secrets.token_hex(8)), CREDENTIALS)
+async def store(b3: FakeB3) -> AsyncIterator[Store]:
+    s = open_store(b3.url(secrets.token_hex(8)), CREDENTIALS)
     yield s
     await s.close()
 
@@ -46,26 +46,26 @@ async def five_keys(store: Store) -> None:
         await store.create(key, data, expiry=None)
 
 
-async def test_a_listing_carries_the_bodies_it_asks_for(h3: FakeH3, store: Store) -> None:
+async def test_a_listing_carries_the_bodies_it_asks_for(b3: FakeB3, store: Store) -> None:
     await five_keys(store)
     plain = await store.list("q/", start_after=None, max_keys=10, wait=ListWait(0))
     assert plain.inline == {}
-    assert "x-herald-inline-bytes" not in h3.listed[-1].headers
+    assert "x-bunker-inline-bytes" not in b3.listed[-1].headers
     listed = await store.list("q/", start_after=None, max_keys=10, wait=inline(0))
     assert listed.keys == plain.keys
     assert listed.etag == plain.etag, "the same listing etag"
-    headers = h3.listed[-1].headers
-    assert headers["x-herald-inline-bytes"] == "65536"
-    assert "x-herald-inline-bytes" in signed(headers)
+    headers = b3.listed[-1].headers
+    assert headers["x-bunker-inline-bytes"] == "65536"
+    assert "x-bunker-inline-bytes" in signed(headers)
     # Each body with the ETag a get answers, which a cas then names; past 64 KiB, none.
     assert sorted(listed.inline) == ["q/a", "q/b", "q/d", "q/e"]
     for key, found in listed.inline.items():
         assert found == await store.get(key), key
 
 
-async def test_bodies_past_the_budget_of_an_answer_are_left_out(h3: FakeH3, store: Store) -> None:
+async def test_bodies_past_the_budget_of_an_answer_are_left_out(b3: FakeB3, store: Store) -> None:
     await five_keys(store)
-    h3.inline_budget = 1
+    b3.inline_budget = 1
     listed = await store.list("q/", start_after=None, max_keys=10, wait=inline(0))
     # `q/d` does not fit in what `q/a` left, and nothing after it is inlined.
     assert sorted(listed.inline) == ["q/a", "q/b"]
@@ -73,51 +73,51 @@ async def test_bodies_past_the_budget_of_an_answer_are_left_out(h3: FakeH3, stor
 
 
 async def test_an_empty_body_written_as_an_empty_element_is_an_empty_value(
-    h3: FakeH3, store: Store
+    b3: FakeB3, store: Store
 ) -> None:
     await five_keys(store)
-    h3.inline = "self-closing"
+    b3.inline = "self-closing"
     listed = await store.list("q/", start_after=None, max_keys=10, wait=inline(0))
     assert sorted(listed.inline) == ["q/a", "q/b", "q/d", "q/e"]
     assert listed.inline["q/e"] == await store.get("q/e")
 
 
 async def test_a_count_that_differs_from_the_bodies_is_a_store_failure(
-    h3: FakeH3, store: Store
+    b3: FakeB3, store: Store
 ) -> None:
     await five_keys(store)
-    h3.inline = "miscounted"
-    with pytest.raises(StoreFailure, match="x-herald-inline-count") as failure:
+    b3.inline = "miscounted"
+    with pytest.raises(StoreFailure, match="x-bunker-inline-count") as failure:
         await store.list("q/", start_after=None, max_keys=10, wait=inline(0))
-    # § yqchtxhbj.a@2hjg3
+    # § m7564v31h.a@rf9vb
     assert failure.value.message
-    assert len(h3.listed) == 1, "not retried"
+    assert len(b3.listed) == 1, "not retried"
 
 
 async def test_a_server_refusing_bodies_answers_listings_without_them(
-    h3: FakeH3, store: Store
+    b3: FakeB3, store: Store
 ) -> None:
     await store.create("q/a", b"a", expiry=None)
-    h3.inline = "refused"
-    # § yqchtxhbj.b@mev5b
+    b3.inline = "refused"
+    # § m7564v31h.b@gdegy
     listed = await store.list("q/", start_after=None, max_keys=10, wait=inline(0))
     assert listed.keys == ["q/a"]
     assert listed.etag is not None and listed.inline == {}
     # The store asks no more, even of a server that would answer.
-    h3.inline = "answered"
+    b3.inline = "answered"
     again = await store.list("q/", start_after=None, max_keys=10, wait=inline(0))
     assert again.inline == {}
-    assert len(h3.listed) == 2, "one listing sent again, one listing"
-    assert all("x-herald-inline-bytes" not in listed.headers for listed in h3.listed)
+    assert len(b3.listed) == 2, "one listing sent again, one listing"
+    assert all("x-bunker-inline-bytes" not in listed.headers for listed in b3.listed)
 
 
-async def test_a_server_without_bodies_answers_listings_as_before(h3: FakeH3, store: Store) -> None:
+async def test_a_server_without_bodies_answers_listings_as_before(b3: FakeB3, store: Store) -> None:
     await store.create("q/a", b"a", expiry=None)
-    h3.inline = "unknown"
+    b3.inline = "unknown"
     listed = await store.list("q/", start_after=None, max_keys=10, wait=inline(0))
     assert listed.keys == ["q/a"]
     assert listed.etag is not None and listed.inline == {}
-    assert len(h3.listed) == 1
+    assert len(b3.listed) == 1
 
 
 @workflow
@@ -127,11 +127,11 @@ async def twice(c: Context, pad: str) -> int:
     return a + b + len(pad)
 
 
-async def result_wait(h3: FakeH3, pad: int) -> tuple[int, int]:
+async def result_wait(b3: FakeB3, pad: int) -> tuple[int, int]:
     """The gets and listings of the client's `result` wait on a run padded with `pad` bytes of
     input, held in its head, while two messages from another client make it commit twice before
     its end."""
-    url = h3.url(secrets.token_hex(8))
+    url = b3.url(secrets.token_hex(8))
     other = await Substantial.create(url, credentials=CREDENTIALS)
     client = Recording(open_store(url, CREDENTIALS))
     sub = await Substantial._create(client)
@@ -151,28 +151,28 @@ async def result_wait(h3: FakeH3, pad: int) -> tuple[int, int]:
     return len(client.got) - got, len(client.listed) - listed
 
 
-async def test_a_result_wait_reads_each_commit_from_its_listing(h3: FakeH3) -> None:
-    got, listed = await result_wait(h3, 0)
-    # § y025f8qen.f@5rkb1
+async def test_a_result_wait_reads_each_commit_from_its_listing(b3: FakeB3) -> None:
+    got, listed = await result_wait(b3, 0)
+    # § y025f8qen.f@vapbe
     assert got == 1, f"the first read alone, then {listed} listings"
     assert listed >= 2
 
 
 @pytest.mark.parametrize(("pad", "budget"), [(70_000, 1 << 20), (0, 0)])
-async def test_a_head_listed_without_its_body_is_read(h3: FakeH3, pad: int, budget: int) -> None:
+async def test_a_head_listed_without_its_body_is_read(b3: FakeB3, pad: int, budget: int) -> None:
     # Past 64 KiB, the head carries no body; within it, none fits a budget of 0.
-    h3.inline_budget = budget
-    got, listed = await result_wait(h3, pad)
+    b3.inline_budget = budget
+    got, listed = await result_wait(b3, pad)
     assert got == 1 + listed, "a read after each listing"
-    assert all(listed.inlined == 0 for listed in h3.listed)
+    assert all(listed.inlined == 0 for listed in b3.listed)
 
 
 @pytest.mark.parametrize("refusal", ["refused", "unknown"])
 async def test_a_result_wait_on_a_server_refusing_bodies_reads_each_commit(
-    h3: FakeH3, refusal: str
+    b3: FakeB3, refusal: str
 ) -> None:
-    h3.inline = refusal  # type: ignore[assignment]
-    got, listed = await result_wait(h3, 0)
+    b3.inline = refusal  # type: ignore[assignment]
+    got, listed = await result_wait(b3, 0)
     assert got == 1 + listed
 
 
@@ -181,10 +181,10 @@ async def once(c: Context) -> int:
     return await c.receive("go")
 
 
-async def test_a_result_wait_ended_on_the_same_etag_reads_nothing(h3: FakeH3) -> None:
+async def test_a_result_wait_ended_on_the_same_etag_reads_nothing(b3: FakeB3) -> None:
     # No bodies, and holds cut short: each listing that ends unchanged would cost a read.
-    h3.inline, h3.max_hold = "unknown", 0.2
-    url = h3.url(secrets.token_hex(8))
+    b3.inline, b3.max_hold = "unknown", 0.2
+    url = b3.url(secrets.token_hex(8))
     other = await Substantial.create(url, credentials=CREDENTIALS)
     client = Recording(open_store(url, CREDENTIALS))
     sub = await Substantial._create(client)
@@ -200,33 +200,33 @@ async def test_a_result_wait_ended_on_the_same_etag_reads_nothing(h3: FakeH3) ->
         assert await waiting == 7
     await sub.close()
     await other.close()
-    head = [listed for listed in h3.listed if listed.prefix.endswith(f"runs/{run.chain}")]
-    changed = [listed for listed in head if listed.headers.get("x-herald-wait-etag") != listed.etag]
+    head = [listed for listed in b3.listed if listed.prefix.endswith(f"runs/{run.chain}")]
+    changed = [listed for listed in head if listed.headers.get("x-bunker-wait-etag") != listed.etag]
     assert len(head) - len(changed) >= 2, "listings that ended unchanged"
-    # § y025f8qen.g@3azv8
+    # § y025f8qen.g@rhwa5
     assert len(client.got) - got == 1 + len(changed), "a read after each change alone"
 
 
-async def test_an_immediate_answer_carries_the_etag(h3: FakeH3, store: Store) -> None:
+async def test_an_immediate_answer_carries_the_etag(b3: FakeB3, store: Store) -> None:
     assert store.capabilities.wait
     await store.create("q/a", b"a", expiry=None)
     plain = await store.list("q/", start_after=None, max_keys=10, wait=None)
     assert plain.etag is None
-    assert "x-herald-wait-seconds" not in h3.listed[-1].headers
+    assert "x-bunker-wait-seconds" not in b3.listed[-1].headers
     started = time.monotonic()
     first = await store.list("q/", start_after=None, max_keys=10, wait=ListWait(0))
     assert first.keys == ["q/a"]
     assert first.etag is not None
-    headers = h3.listed[-1].headers
-    assert headers["x-herald-wait-seconds"] == "0"
-    assert "x-herald-wait-etag" not in headers
-    assert "x-herald-wait-seconds" in signed(headers)
+    headers = b3.listed[-1].headers
+    assert headers["x-bunker-wait-seconds"] == "0"
+    assert "x-bunker-wait-etag" not in headers
+    assert "x-bunker-wait-seconds" in signed(headers)
     again = await store.list("q/", start_after=None, max_keys=10, wait=ListWait(0, first.etag))
     assert again == first
     assert time.monotonic() - started < 1
 
 
-async def test_a_held_wait_is_answered_by_a_change(h3: FakeH3, store: Store) -> None:
+async def test_a_held_wait_is_answered_by_a_change(b3: FakeB3, store: Store) -> None:
     await store.create("q/a", b"a", expiry=None)
     etag = (await store.list("q/", start_after=None, max_keys=10, wait=ListWait(0))).etag
     held = asyncio.create_task(
@@ -234,7 +234,7 @@ async def test_a_held_wait_is_answered_by_a_change(h3: FakeH3, store: Store) -> 
     )
 
     async def holding() -> bool:
-        return h3.holds == 1
+        return b3.holds == 1
 
     await eventually("a held listing", holding)
     started = time.monotonic()
@@ -243,19 +243,19 @@ async def test_a_held_wait_is_answered_by_a_change(h3: FakeH3, store: Store) -> 
     assert time.monotonic() - started < 2
     assert woken.keys == ["q/a", "q/b"]
     assert woken.etag is not None and woken.etag != etag
-    listed = h3.listed[-1]
+    listed = b3.listed[-1]
     assert listed.woken
     assert (
-        listed.headers["x-herald-wait-seconds"],
-        listed.headers["x-herald-wait-etag"],
+        listed.headers["x-bunker-wait-seconds"],
+        listed.headers["x-bunker-wait-etag"],
     ) == (
         "10",
         etag,
     )
-    assert {"x-herald-wait-etag", "x-herald-wait-seconds"} <= set(signed(listed.headers))
+    assert {"x-bunker-wait-etag", "x-bunker-wait-seconds"} <= set(signed(listed.headers))
 
 
-async def test_a_wait_that_ends_unchanged_keeps_the_etag(h3: FakeH3, store: Store) -> None:
+async def test_a_wait_that_ends_unchanged_keeps_the_etag(b3: FakeB3, store: Store) -> None:
     await store.create("q/a", b"a", expiry=None)
     await store.create("other/x", b"x", expiry=None)
     before = await store.list("q/", start_after=None, max_keys=10, wait=ListWait(0))
@@ -265,35 +265,35 @@ async def test_a_wait_that_ends_unchanged_keeps_the_etag(h3: FakeH3, store: Stor
     )
 
     async def holding() -> bool:
-        return h3.holds == 1
+        return b3.holds == 1
 
     await eventually("a held listing", holding)
     await store.create("other/y", b"y", expiry=None)
     assert await held == before
     assert time.monotonic() - started >= 2
-    assert not h3.listed[-1].woken
+    assert not b3.listed[-1].woken
 
 
-async def test_a_missing_etag_is_a_store_failure(h3: FakeH3, store: Store) -> None:
-    h3.omit_etag = True
-    with pytest.raises(StoreFailure, match="x-herald-listing-etag"):
+async def test_a_missing_etag_is_a_store_failure(b3: FakeB3, store: Store) -> None:
+    b3.omit_etag = True
+    with pytest.raises(StoreFailure, match="x-bunker-listing-etag"):
         await store.list("q/", start_after=None, max_keys=10, wait=ListWait(0))
-    assert len(h3.listed) == 1, "a missing etag is not retried"
+    assert len(b3.listed) == 1, "a missing etag is not retried"
     await store.list("q/", start_after=None, max_keys=10, wait=None)
 
 
-async def test_a_start_from_another_client_comes_through_the_wait(h3: FakeH3) -> None:
+async def test_a_start_from_another_client_comes_through_the_wait(b3: FakeB3) -> None:
     @workflow
     async def answer(c: Context) -> int:
         return 42
 
-    url = h3.url("e2e")
+    url = b3.url("e2e")
     sub = await Substantial.create(url, credentials=CREDENTIALS)
     # Past max_idle only a waiting listing can bring the run to the worker.
     async with sub.worker([answer], preset="script", max_idle=minutes(5)):
 
         async def holding() -> bool:
-            return h3.holds >= 1
+            return b3.holds >= 1
 
         await eventually("a held listing", holding)
         other = await Substantial.open(url, credentials=CREDENTIALS)
@@ -301,7 +301,7 @@ async def test_a_start_from_another_client_comes_through_the_wait(h3: FakeH3) ->
         run = await other.start(answer)
         assert await run.result(timeout=timedelta(seconds=10)) == 42
         assert time.monotonic() - started < 10
-        assert any(listed.woken for listed in h3.listed)
+        assert any(listed.woken for listed in b3.listed)
         await other.close()
     await sub.close()
 
@@ -314,21 +314,21 @@ async def countdown(c: Context, n: int) -> str:
     return "liftoff"
 
 
-async def test_a_result_is_waited_on_its_head_through_a_continuation(h3: FakeH3) -> None:
-    sub = await Substantial.create(h3.url("results"), credentials=CREDENTIALS)
+async def test_a_result_is_waited_on_its_head_through_a_continuation(b3: FakeB3) -> None:
+    sub = await Substantial.create(b3.url("results"), credentials=CREDENTIALS)
     async with sub.worker([countdown], preset="script"):
         run = await sub.start(countdown, {"n": 1})
         assert await run.result(timeout=timedelta(seconds=10)) == "liftoff"
     head = f"results/runs/{run.chain}"
-    waits = [listed for listed in h3.listed if listed.prefix.startswith("results/runs/")]
+    waits = [listed for listed in b3.listed if listed.prefix.startswith("results/runs/")]
     assert {listed.prefix for listed in waits} == {head}, "the chain's head, continued in place"
-    assert waits[0].headers["x-herald-wait-seconds"] == "0", "the first takes the etag"
-    assert all(listed.headers["x-herald-wait-seconds"] == "20" for listed in waits[1:]), waits
+    assert waits[0].headers["x-bunker-wait-seconds"] == "0", "the first takes the etag"
+    assert all(listed.headers["x-bunker-wait-seconds"] == "20" for listed in waits[1:]), waits
     assert any(listed.woken for listed in waits), "a commit of the head wakes the wait"
     await sub.close()
 
 
-async def test_a_get_is_not_queued_behind_waiting_listings(h3: FakeH3, store: Store) -> None:
+async def test_a_get_is_not_queued_behind_waiting_listings(b3: FakeB3, store: Store) -> None:
     first = await store.list("p0/", start_after=None, max_keys=1, wait=ListWait(0))
     # As 16 workers serving 4 workflows each hold 64.
     held = [
@@ -339,7 +339,7 @@ async def test_a_get_is_not_queued_behind_waiting_listings(h3: FakeH3, store: St
     ]
 
     async def holding() -> bool:
-        return h3.holds >= 64
+        return b3.holds >= 64
 
     await eventually("64 held listings", holding, within=1)
     started = time.monotonic()
@@ -349,18 +349,18 @@ async def test_a_get_is_not_queued_behind_waiting_listings(h3: FakeH3, store: St
     assert took < 0.5, f"a get took {took:.2f} s behind 64 held listings"
 
 
-async def test_a_run_ends_promptly_with_4_workflows_waiting(h3: FakeH3) -> None:
+async def test_a_run_ends_promptly_with_4_workflows_waiting(b3: FakeB3) -> None:
     async def one(c: Context) -> int:
         return 1
 
     flows = [workflow(name=f"pool-{n}")(one) for n in "abcd"]
     async with (
-        Substantial.create(h3.url("pool"), credentials=CREDENTIALS) as sub,
+        Substantial.create(b3.url("pool"), credentials=CREDENTIALS) as sub,
         sub.worker(flows, preset="script"),
     ):
 
         async def holding() -> bool:
-            return h3.holds >= 4
+            return b3.holds >= 4
 
         await eventually("a held listing per workflow", holding)
         started = time.monotonic()
@@ -370,10 +370,10 @@ async def test_a_run_ends_promptly_with_4_workflows_waiting(h3: FakeH3) -> None:
     assert took < 2, f"a run took {took:.2f} s"
 
 
-async def test_a_bucket_is_used_whatever_its_versioning(h3: FakeH3) -> None:
+async def test_a_bucket_is_used_whatever_its_versioning(b3: FakeB3) -> None:
     # The fake answers no versioning request: an adapter reading it would fail to open.
-    url = h3.url("unversioned")
-    # § x79k6r9e5@55v0f
+    url = b3.url("unversioned")
+    # § ckxxjdr5z@eb88j
     await (await Substantial.create(url, credentials=CREDENTIALS)).close()
     await (await Substantial.open(url, credentials=CREDENTIALS)).close()
-    assert not [target for _, target in h3.requests if "versioning" in target]
+    assert not [target for _, target in b3.requests if "versioning" in target]

@@ -449,6 +449,10 @@ impl Shared {
         self.lock().machine.arrived(messages, cost)
     }
 
+    pub(crate) fn interrupted(&self, messages: Vec<b::InboxMessage>) -> Result<()> {
+        self.lock().machine.interrupted(messages)
+    }
+
     pub(crate) fn resume(&self, resume: b::RunResume) -> Result<()> {
         self.lock().machine.resume(resume)
     }
@@ -488,7 +492,7 @@ const LONGEST_MS: u64 = (1 << 53) - 1;
 /// `InvalidArgument` for a call carrying a duration past `LONGEST_MS`.
 fn check_durations(call: &b::call::Call) -> Result<()> {
     use b::call::Call;
-    // § b60bm4szk@nx8k3
+    // § b60bm4szk@jcycv
     let durations: Vec<u64> = match call {
         Call::SleepMs(ms) => vec![*ms],
         Call::Wait(w) => w.timeout_ms.into_iter().collect(),

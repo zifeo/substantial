@@ -71,6 +71,12 @@ A run that lingers keeps its worker's lease between its wakeups ([nq3jsk76s](cor
 
 - (b) A store that fails never stops a worker: a failed operation drops the replay and the run is tried again.
 
+A loop that dies is started again at once, with no delay of its own: a run whose replay killed it stays under the lease of the dead loop's id, so the new loop takes it over only once that lease expires, as after a crash, and the run's own retries space its attempts. A new id keeps a step of the dead loop still running in a thread from sharing a lease with the new loop. A loop that dies before it served anything would die again at once, a `ConfigError` of its start among them, so the worker stays dead.
+
+- (c) When its loop dies once it has answered a scan or begun a replay, a worker starts a new loop at once under a new id, and the runs of the dead loop are taken over as after a crash.
+
+- (d) If its loop dies before it has answered a scan or begun a replay, then the worker stays dead with that error.
+
 Two workers' clocks may differ by up to `claim_skew` ([ry26kkc7v.b](#ry26kkc7v)). A worker whose clock is further behind would decide timers, timeouts and claims against a past that the run's history has already passed, so it leaves the run to a worker whose clock is right, rather than take it over.
 
 **§ <a id="kr6b4hm8k">kr6b4hm8k</a> A worker whose clock is behind the time of a run's last segment by more than `claim_skew` leaves the run alone, its wakeups kept for another worker, and never takes it over.**

@@ -12,10 +12,10 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Protocol, overload
 
 from substantial._proto import dumps, json_value, layout, run
-from substantial.clock import Clock, Heartbeat
+from substantial.clock import Clock, Heartbeat, Late
 from substantial.cost import MAX
 from substantial.durations import millis
-from substantial.errors import InvalidArgument, NotInWorkflow, ValueTooLarge
+from substantial.errors import Abandoned, InvalidArgument, NotInWorkflow, ValueTooLarge
 from substantial.names import check_step_name
 from substantial.scheduler import Shared, StepBody, StepSpec, Undo, decode_json
 from substantial.workflow import Permanent, Retry
@@ -29,14 +29,15 @@ SAGA: ContextVar[int | None] = ContextVar("substantial.saga", default=None)
 
 
 class LiveAttempt:
-    """The step attempt running: its step key, what it charged so far, in call order, and its
-    last heartbeat."""
+    """The step attempt running: its step key, what it charged so far, in call order, its
+    last heartbeat, and whether the worker abandoned it."""
 
     def __init__(self, key: str, clock: Clock, heartbeat_ms: int | None) -> None:
         self.key = key
         self.charges: list[layout.Amount] = []
         self.clock = clock
         self.heartbeat = Heartbeat(heartbeat_ms, clock.elapsed())
+        self.abandoned = False
 
 
 # A thread a sync step runs in copies the context, and with it the attempt.
@@ -64,12 +65,17 @@ def step_key() -> str:
 def heartbeat() -> None:
     """Tells the worker that the step attempt running is alive: a step with a
     `heartbeat_timeout` fails its attempt with a retryable `StepTimeout` once that long passed
-    without one."""
-    # § vvp37rp40.a@kn36k
+    without one. Raises `Abandoned` once the worker abandoned the attempt, so that a step it
+    cannot interrupt, a plain `def` in its thread, ends."""
+    # § vvp37rp40.a@s0mh1
     try:
         running = _ATTEMPT.get()
     except LookupError:
         raise NotInWorkflow("heartbeat is called inside a step") from None
+    # § vvp37rp40.c@dv1h0
+    if running.abandoned:
+        raise Abandoned("the step attempt was abandoned")
+    # § end vvp37rp40.c
     running.heartbeat.beat = running.clock.elapsed()
 
 
@@ -247,9 +253,10 @@ def step(
     """`@step` or `@step(name=, retry=, timeout=, heartbeat_timeout=, undo=)`; `undo` takes the
     step's value then its arguments.
 
-    An attempt the worker abandons, past its timeout or its worker's shutdown grace, is cancelled
-    at its `await` when `async`; a plain `def`, run in a thread, cannot be stopped and runs to its
-    end, its outcome dropped."""
+    An attempt the worker abandons, past its timeout or its worker's shutdown grace, or as a cancel
+    of its run reaches it, is cancelled at its `await` when `async`; a plain `def`, run in a
+    thread, cannot be stopped and runs to its end, its outcome dropped, unless it calls
+    `heartbeat()`, which then raises `Abandoned`."""
     if fn is not None:
         return Step(fn)
     return lambda f: Step(
@@ -278,22 +285,29 @@ async def attempt(
     `Permanent` error is not retryable."""
     running = LiveAttempt(key, clock, heartbeat_ms)
     _ATTEMPT.set(running)
-    ended = await clock.attempt(name, key, lambda: _outcome(body), timeout_ms, running.heartbeat)
+    ended: run.Outcome | Late | None = None
+    try:
+        ended = await clock.attempt(
+            name, key, lambda: _outcome(body), timeout_ms, running.heartbeat
+        )
+    finally:
+        # Late, or cancelled: by a cancel that resolved its call, a shutdown, a dropped replay.
+        running.abandoned = not isinstance(ended, run.Outcome)
     if ended == "timeout":
-        # § one aym52h8ch@714wn, v4n6ja42e@4519f
+        # § one aym52h8ch@ncjkg, v4n6ja42e@4hw8m
         outcome = _failure("StepTimeout", f"attempt past {timeout_ms} ms", True)
     elif ended == "silent":
-        # § one vvp37rp40@hfkr0
+        # § one vvp37rp40@eapv4
         outcome = _failure("StepTimeout", f"no heartbeat within {heartbeat_ms} ms", True)
     else:
         outcome = ended
     # A copy: an attempt left running in its thread charges on, past its end.
-    # § one cvnf47vy8@wra68
+    # § one cvnf47vy8@91arg
     return outcome, list(running.charges)
 
 
 async def _outcome(body: StepBody) -> run.Outcome:
-    # § epxcjcz4s@5nd0e
+    # § epxcjcz4s@j498q
     try:
         value = await body()
         # A sync function such as `lambda: charge(card)` may return a coroutine to await.
@@ -302,7 +316,9 @@ async def _outcome(body: StepBody) -> run.Outcome:
     except Permanent as e:
         # § epxcjcz4s.a@tnj56
         return _failure(type(e).__name__, str(e), False)
-    except Exception as e:
+    # An abandoned body that unwinds, its outcome dropped: an outcome all the same, so that no task
+    # is left with an error no one reads.
+    except (Exception, Abandoned) as e:
         return _failure(type(e).__name__, str(e), True)
     try:
         data = dumps(value)
@@ -311,5 +327,5 @@ async def _outcome(body: StepBody) -> run.Outcome:
     try:
         return run.Outcome(value=json_value(data))
     except ValueTooLarge as e:
-        # § h8wg39cct.b@f28m2
+        # § h8wg39cct.b@j6yz8
         return _failure(type(e).__name__, str(e), False)

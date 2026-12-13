@@ -93,6 +93,14 @@ impl Replays {
         }
     }
 
+    /// The messages of a cancel for the replay of `chain`, dropped when it is gone: a replay that
+    /// already ended has nothing left to cancel.
+    pub(crate) fn arrived(&self, chain: &str, inbox: Vec<b::InboxMessage>) {
+        if let Some((replay, _)) = self.running.get(chain) {
+            replay.push(ToReplay::Arrived(inbox));
+        }
+    }
+
     pub(crate) fn stop_all(&self) {
         for (inbox, _) in self.running.values() {
             inbox.push(ToReplay::Stop);

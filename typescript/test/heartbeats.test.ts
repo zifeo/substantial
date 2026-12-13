@@ -5,18 +5,21 @@ import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import * as s from "../src/mod.ts";
 import {
+  Abandoned,
   type Context,
   type Duration,
   heartbeat,
   milliseconds,
+  minutes,
   NotInWorkflow,
+  RunFailed,
   StepFailed,
   Substantial,
   seconds,
   UndoFailed,
   workflow,
 } from "../src/mod.ts";
-import { LONG, script, token } from "./helpers.ts";
+import { eventually, LONG, script, token } from "./helpers.ts";
 import { T0 } from "./testing_helpers.ts";
 
 const BEAT = milliseconds(150);
@@ -103,6 +106,50 @@ test("a silent attempt is retried and an undo has its step's heartbeat", async (
   // § vvp37rp40.b@wqybh
   assert.ok(ended.startsWith("charge.undo: "), ended);
   assert.ok(ended.includes("no heartbeat within 150 ms"), ended);
+});
+
+test("a beating step learns at its next heartbeat that it was abandoned", async () => {
+  const sub = await Substantial.create(`memory://heartbeats-abandoned-${token()}`);
+  const beats = { timed: 0, cancelled: 0 };
+  const raised: { timed?: unknown; cancelled?: unknown } = {};
+  /** Beats every 20 ms, past the end of its attempt, until a heartbeat throws. */
+  const beating = (name: keyof typeof beats) => async () => {
+    for (;;) {
+      await sleep(20);
+      try {
+        heartbeat();
+      } catch (e) {
+        raised[name] = e;
+        throw e;
+      }
+      beats[name] += 1;
+    }
+  };
+  const timed = workflow("timed", async (c: Context) => {
+    try {
+      return await c.step("timed", beating("timed"), { timeout: milliseconds(200) });
+    } catch (e) {
+      if (e instanceof StepFailed) return e.cause.type;
+      throw e;
+    }
+  });
+  const cancelled = workflow("cancelled", async (c: Context) =>
+    c.step("cancelled", beating("cancelled"), { timeout: minutes(5) }),
+  );
+  await using _ = script(sub, [timed, cancelled]);
+  assert.equal(await (await sub.start(timed)).result({ timeout: LONG }), "StepTimeout");
+  await eventually("a heartbeat past the timeout", () => raised.timed !== undefined);
+  const run = await sub.start(cancelled);
+  await eventually("a few heartbeats", () => beats.cancelled > 2);
+  await run.cancel("not needed");
+  const failed = await run.result({ timeout: LONG }).catch((e) => e);
+  assert.ok(failed instanceof RunFailed && failed.status === "cancelled", String(failed));
+  await eventually("a heartbeat past the cancel", () => raised.cancelled !== undefined);
+  // § vvp37rp40.c@xadey
+  for (const e of [raised.timed, raised.cancelled]) {
+    assert.ok(e instanceof Abandoned, String(e));
+    assert.equal(e.message, "the step attempt was abandoned");
+  }
 });
 
 test("a heartbeat outside a step throws", () => {

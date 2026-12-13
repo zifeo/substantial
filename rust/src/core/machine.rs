@@ -113,11 +113,19 @@ impl RunMachine {
         self.done(run_request::Request::Satisfied(call))
     }
 
+    /// Messages that reached the run after a commit won, with the chain's cost.
     pub fn arrived(&self, messages: Vec<b::InboxMessage>, cost: Cost) -> Result<()> {
         self.done(run_request::Request::Arrived(run_request::Arrived {
             messages,
             cost: Some(cost),
         }))
+    }
+
+    /// A cancel that reached the run while its replay runs (`AgentCommand.arrived`).
+    pub fn interrupted(&self, messages: Vec<b::InboxMessage>) -> Result<()> {
+        self.done(run_request::Request::Interrupted(
+            run_request::Interrupted { messages },
+        ))
     }
 
     /// The answer to `Next::Claim` once the agent holds the run's claim.

@@ -16,7 +16,7 @@ use crate::proto::boundary::v1::{
     run_state, sent,
 };
 use crate::proto::layout::v1::Status;
-use crate::store::{Object, h3};
+use crate::store::{Object, listing_changed};
 use crate::time::call_millis;
 use crate::workflow::{decode, json};
 
@@ -552,15 +552,14 @@ impl<T: DeserializeOwned + Send + 'static> IntoFuture for ResultWait<T> {
                         // that ends on the same etag saw no write of the head: no read.
                         // § y025f8qen.g@69gt1
                         loop {
-                            // § hnjtggsx7.a@mgq08
-                            let changed =
-                                h3::listing_changed(store, &live.result_key, etag.clone());
+                            // § hnjtggsx7.a@rfdge
+                            let changed = listing_changed(store, &live.result_key, etag.clone());
                             let changed =
                                 changed.await.map_err(|e| Error::StoreError(e.message))?;
                             let same = etag.as_ref() == Some(&changed.etag);
                             etag = Some(changed.etag);
                             if !same {
-                                // § y025f8qen.f@gm76a
+                                // § y025f8qen.f@98jc0
                                 head = changed.value.map(|v| (live.result_key.clone(), v));
                                 break;
                             }

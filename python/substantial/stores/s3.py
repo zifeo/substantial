@@ -16,13 +16,13 @@ PAGE = 1000
 CONNECT_TIMEOUT = 5.0
 ATTEMPT_TIMEOUT = 60.0
 # § end gvqb04830.b
-WAIT_SECONDS = "x-herald-wait-seconds"
-WAIT_ETAG = "x-herald-wait-etag"
-LISTING_ETAG = "x-herald-listing-etag"
-INLINE_BYTES = "x-herald-inline-bytes"
-INLINE_COUNT = "x-herald-inline-count"
+WAIT_SECONDS = "x-bunker-wait-seconds"
+WAIT_ETAG = "x-bunker-wait-etag"
+LISTING_ETAG = "x-bunker-listing-etag"
+INLINE_BYTES = "x-bunker-inline-bytes"
+INLINE_COUNT = "x-bunker-inline-count"
 MAX_WAIT_SECONDS = 20
-# The largest object an h3 server inlines in a listing.
+# The largest object a b3 server inlines in a listing.
 MAX_INLINE_BYTES = 65_536
 # A region as AWS names them, a DNS label of lowercase letters, digits and hyphens.
 _REGION = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
@@ -39,14 +39,14 @@ DIRECTORY_REFUSED = (
 _SCHEMES = {
     "s3": (False, "https"),
     "s3+http": (False, "http"),
-    "h3": (True, "https"),
-    "h3+http": (True, "http"),
+    "b3": (True, "https"),
+    "b3+http": (True, "http"),
 }
 
 
 @dataclass(frozen=True)
 class S3Location:
-    """The parts of an `s3://` or `h3://` URL, every one required (I-16)."""
+    """The parts of an `s3://` or `b3://` URL, every one required (I-16)."""
 
     endpoint: str
     host: str
@@ -57,13 +57,13 @@ class S3Location:
 
     @staticmethod
     def parse(url: str) -> S3Location:
-        # § e9ern38bz.b@qddnf
+        # § e9ern38bz.b@ms2c4
         def invalid(why: str) -> ConfigError:
             return ConfigError(f"{url!r}: {why}")
 
         parts = urlsplit(url)
         if parts.scheme not in _SCHEMES:
-            raise invalid("not an s3:// or h3:// URL")
+            raise invalid("not an s3:// or b3:// URL")
         wait, protocol = _SCHEMES[parts.scheme]
         if "@" in parts.netloc:
             raise invalid("credentials go in `credentials`, not in the URL")
@@ -83,13 +83,13 @@ class S3Location:
         bucket, _, namespace = path.partition("/")
         if not bucket:
             raise invalid("names no bucket")
-        # § h1b3afst6@tdfq8
+        # § h1b3afst6@c3hjc
         if bucket.endswith(DIRECTORY_BUCKET):
             raise invalid(DIRECTORY_REFUSED)
         # § end h1b3afst6
         if any(c == "" for c in namespace.split("/")):
             raise invalid("names no namespace, or one with an empty component")
-        # § e9ern38bz.e@zs1r4
+        # § e9ern38bz.e@1m7tk
         if any(not _COMPONENT.fullmatch(c) or c in (".", "..") for c in namespace.split("/")):
             raise invalid("the namespace's components match [A-Za-z0-9._-]+, . and .. excepted")
         # § end e9ern38bz.e
@@ -125,12 +125,12 @@ def wait_headers(wait: ListWait | None, max_keys: int, inline: bool) -> dict[str
     )
     if not graphic:
         raise Permanent(f"the listing etag {wait.etag!r} cannot be sent in {WAIT_ETAG}")
-    # § gvqb04830.d@jvc2r
+    # § gvqb04830.d@6cpma
     headers = {WAIT_SECONDS: str(wait.seconds)}
     if wait.etag is not None:
         headers[WAIT_ETAG] = wait.etag
     if inline:
-        # § yqchtxhbj@3rk4c
+        # § m7564v31h@9cwam
         headers[INLINE_BYTES] = str(MAX_INLINE_BYTES)
     return headers
 

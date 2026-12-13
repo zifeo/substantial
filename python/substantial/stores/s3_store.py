@@ -120,9 +120,9 @@ def _local(tag: str) -> str:
 def _inlined(contents: ET.Element, key: str) -> dict[str, Object]:
     """The body a listing's `<Contents>` carries, with the ETag it lists, which is the one a
     GetObject of that version answers: none when it carries none."""
-    # § yqchtxhbj@yk398
+    # § m7564v31h@4ts94
     fields = {_local(c.tag): c for c in contents}
-    body = fields.get("HeraldBody")
+    body = fields.get("BunkerBody")
     if body is None:
         return {}
     etag = getattr(fields.get("ETag"), "text", None)
@@ -240,11 +240,11 @@ def _missing_rules(bucket: str, prefix: str, missing: list[int]) -> str:
 
 class S3Store:
     """`s3://<endpoint>/<bucket>/<ns>?region=<r>`: one object per key under the prefix `<ns>/`,
-    created with `If-None-Match: *`. `h3://` is the same adapter, its listings declared able
-    to wait; `s3+http://` and `h3+http://` reach the endpoint over plain HTTP.
+    created with `If-None-Match: *`. `b3://` is the same adapter, its listings declared able
+    to wait; `s3+http://` and `b3+http://` reach the endpoint over plain HTTP.
 
-    On `h3://`, a listing given a `wait` sends it as `x-herald-wait-seconds` and
-    `x-herald-wait-etag`, and answers the `x-herald-listing-etag` the store returns, and the
+    On `b3://`, a listing given a `wait` sends it as `x-bunker-wait-seconds` and
+    `x-bunker-wait-etag`, and answers the `x-bunker-listing-etag` the store returns, and the
     bodies the answer carries when the wait asks for them with `inline`.
 
     Requests address the bucket in the path, sign their body's SHA-256 and carry no checksum
@@ -447,7 +447,7 @@ class S3Store:
     async def _list_once(
         self, prefix: str, start_after: str | None, max_keys: int, wait: ListWait | None
     ) -> Listing:
-        # § dfd6vt90h.c@canxq
+        # § dfd6vt90h.c@jt9vb
         keys: list[str] = []
         etag: str | None = None
         inlined: dict[str, Object] = {}
@@ -470,19 +470,19 @@ class S3Store:
                     what, "GET", None, query=query, headers=headers
                 )
             except _Refusal as r:
-                # § yqchtxhbj.b@cvdjy
+                # § m7564v31h.b@yr4kn
                 if not (inline and r.status == HTTPStatus.NOT_IMPLEMENTED):
                     raise _status_fault(r) from None
                 self._inline_refused, inline = True, False
                 # The retry layer counted the refused request.
                 sent()
                 headers = wait_headers(wait, max_keys, inline)
-                # § end yqchtxhbj.b
+                # § end m7564v31h.b
                 continue
             if wait is not None:
                 etag = answer_headers.get(LISTING_ETAG)
             # A server without the extension answers the listing alone.
-            # § one yqchtxhbj.a@gkw7v
+            # § one m7564v31h.a@f4jgc
             count = answer_headers.get(INLINE_COUNT) if inline else None
             try:
                 root = ET.fromstring(body)
@@ -502,7 +502,7 @@ class S3Store:
                 if count is not None:
                     inlined.update(_inlined(element, full.removeprefix(self._prefix)))
             if count is not None and str(len(inlined)) != count:
-                # § yqchtxhbj.a@5pf0r
+                # § m7564v31h.a@6pked
                 raise Permanent(
                     f"a listing answered {INLINE_COUNT} {count} with {len(inlined)} bodies"
                 )
@@ -513,7 +513,7 @@ class S3Store:
             sent()
             after = self._full(keys[-1])
         if wait is not None and not etag:
-            # § gvqb04830.d@26enm
+            # § gvqb04830.d@jvqqg
             raise Permanent(f"a waiting listing of {prefix} answered without {LISTING_ETAG}")
         return Listing(keys=keys[:max_keys], etag=etag, inline=inlined)
 
@@ -527,7 +527,7 @@ class S3Store:
             raise _status_fault(r) from None
 
     async def open(self) -> None:
-        # § x79k6r9e5@pjhw8
+        # § ckxxjdr5z@7ftnh
         pass
 
     async def create(self, key: str, data: bytes, *, expiry: int | None) -> Create:
