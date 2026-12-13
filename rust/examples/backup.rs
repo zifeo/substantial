@@ -1,4 +1,4 @@
-//! The backup of I-4, on a memory store instead of an h3 server, its steps stubbed:
+//! The backup of I-4, on a memory store instead of a b3 server, its steps stubbed:
 //!
 //! ```text
 //! cargo run -p substantial --example backup

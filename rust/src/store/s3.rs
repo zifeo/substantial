@@ -18,8 +18,8 @@ use aws_sdk_s3::types::{ExpirationStatus, LifecycleRule, Tag};
 use bytes::Bytes;
 use futures::future::BoxFuture;
 
+use super::b3;
 use super::credentials::{Credentials, Refresh, S3Auth, Signing};
-use super::h3;
 use super::retry::{self, Fault};
 use super::{
     Capabilities, Cas, Create, ListWait, Listing, Object, Store, StoreFailure, StoreFuture,
@@ -41,8 +41,8 @@ const DIRECTORY_REFUSED: &str = "names an S3 directory bucket, whose listings ar
      order of the key as the store contract requires: use a general purpose bucket";
 
 /// `s3://<endpoint>/<bucket>/<ns>?region=<r>`: one object per key under the prefix `<ns>/`,
-/// created with `If-None-Match: *`. `h3://` is the same adapter, its listings declared able to
-/// wait; `s3+http://` and `h3+http://` reach the endpoint over plain HTTP.
+/// created with `If-None-Match: *`. `b3://` is the same adapter, its listings declared able to
+/// wait; `s3+http://` and `b3+http://` reach the endpoint over plain HTTP.
 #[derive(Clone, Debug)]
 pub struct S3Store {
     client: Client,
@@ -55,7 +55,7 @@ pub struct S3Store {
     refresh: Option<Arc<Refresh>>,
 }
 
-/// The parts of an `s3://` or `h3://` URL, every one required (I-16).
+/// The parts of an `s3://` or `b3://` URL, every one required (I-16).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct S3Location {
     /// `https://<host>[:<port>]`, or `http://` for the `+http` schemes.
@@ -73,9 +73,9 @@ impl S3Location {
         let (wait, protocol) = match parsed.scheme() {
             "s3" => (false, "https"),
             "s3+http" => (false, "http"),
-            "h3" => (true, "https"),
-            "h3+http" => (true, "http"),
-            _ => return Err(invalid("not an s3:// or h3:// URL")),
+            "b3" => (true, "https"),
+            "b3+http" => (true, "http"),
+            _ => return Err(invalid("not an s3:// or b3:// URL")),
         };
         // The raw authority: `Url` drops an empty userinfo, as in `s3://@host`.
         let rest = url.split_once("://").map_or("", |(_, rest)| rest);
@@ -104,7 +104,7 @@ impl S3Location {
         if bucket.is_empty() {
             return Err(invalid("names no bucket"));
         }
-        // § h1b3afst6@f2rs1
+        // § h1b3afst6@qsg32
         if bucket.ends_with(DIRECTORY_BUCKET) {
             return Err(invalid(DIRECTORY_REFUSED));
         }
@@ -115,7 +115,7 @@ impl S3Location {
             ));
         }
         let allowed = |b: u8| b.is_ascii_alphanumeric() || b"._-".contains(&b);
-        // § e9ern38bz.e@aha8p
+        // § e9ern38bz.e@kzvtt
         if namespace
             .split('/')
             .any(|c| c == "." || c == ".." || !c.bytes().all(allowed))
@@ -124,7 +124,7 @@ impl S3Location {
                 "the namespace's components match [A-Za-z0-9._-]+, . and .. excepted",
             ));
         }
-        // § e9ern38bz.b@b7g4f
+        // § e9ern38bz.b@efgd1
         let mut query = BTreeMap::new();
         for (name, value) in parsed.query_pairs() {
             if query.insert(name.to_string(), value.to_string()).is_some() {
@@ -390,7 +390,7 @@ impl S3Store {
         self.fresh().await?;
         let mut keys = Vec::new();
         let mut after = start_after.map(|s| self.full(s));
-        // § dfd6vt90h.c@y5r8p
+        // § dfd6vt90h.c@a9cay
         while (keys.len() as u32) < max_keys {
             let page = (max_keys - keys.len() as u32).min(PAGE);
             let out = self
@@ -424,23 +424,23 @@ impl S3Store {
         max_keys: u32,
         wait: &ListWait,
     ) -> Result<Listing, Fault> {
-        // § gvqb04830.d@qf6nk
+        // § gvqb04830.d@jbhay
         self.fresh().await?;
         let send = |inline| async move {
             let page = self.page(prefix, start_after.map(|s| self.full(s)), max_keys);
-            let (list, answer) = h3::wait(page.customize(), max_keys, wait, inline)?;
+            let (list, answer) = b3::wait(page.customize(), max_keys, wait, inline)?;
             Ok::<_, Fault>((list.send().await, answer))
         };
         let inline = wait.inline && !self.inline_refused.load(Ordering::Relaxed);
         let (mut sent, mut answer) = send(inline).await?;
-        // § yqchtxhbj.b@fqtt3
+        // § m7564v31h.b@nhget
         if inline && sent.as_ref().is_err_and(|e| status(e) == Some(501)) {
             self.inline_refused.store(true, Ordering::Relaxed);
             // The retry layer counted the refused request.
             super::attempts::sent();
             (sent, answer) = send(false).await?;
         }
-        // § end yqchtxhbj.b
+        // § end m7564v31h.b
         let out = sent.map_err(|e| fault("list", prefix, &e))?;
         let mut keys = Vec::new();
         self.keep(&out, &mut keys)?;
@@ -594,7 +594,7 @@ impl Store for S3Store {
     }
 
     fn open(&self) -> BoxFuture<'_, Result<()>> {
-        // § x79k6r9e5@q57zj
+        // § ckxxjdr5z@455sq
         Box::pin(async { Ok(()) })
     }
 

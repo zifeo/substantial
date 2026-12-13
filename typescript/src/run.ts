@@ -378,7 +378,7 @@ export class Run<O = unknown> {
     const timedOut = () => new WaitTimeout(`run ${this.chain} did not end within ${timeout}`);
     // Cuts the whole wait at the deadline: the read or listing in flight is abandoned, and no
     // other starts.
-    // § hnjtggsx7@nphp1
+    // § hnjtggsx7@84xc9
     const cut = new AbortController();
     const expired = new Promise<never>((_, reject) => {
       cut.signal.addEventListener("abort", () => reject(cut.signal.reason), { once: true });
@@ -438,7 +438,7 @@ export class Run<O = unknown> {
       if (store.capabilities.wait) {
         // The first listing waits for nothing: it takes the etag the next one waits on, and the
         // read after it sees any commit that landed before it.
-        // § one hnjtggsx7.a@kmeee
+        // § one hnjtggsx7.a@wc4m1
         const listed = changed(store, resultKey, etag, AbortSignal.any([settled.signal, signal]));
         ends.push(
           listed.then((next) => {

@@ -333,8 +333,8 @@ message Origin {
   uint64 events = 4;
 }
 
-// A message's due entry, queues/<workflow>/due/19700101t000000000z~<chain>~m<ord>-<id>, and a
-// message a head holds (Inboxed).
+// A message's due entry, queues/<workflow>/due/19700101t000000000z~<chain>~m<ord>-<id>, ~c for
+// substantial.cancel, and a message a head holds (Inboxed).
 message Message {
   string id = 1;
   string name = 2;

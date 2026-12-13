@@ -73,6 +73,7 @@ impl Worker {
             id: hex::encode(rand::random::<[u8; 8]>()),
             seed: os_seed(),
             metering,
+            restart: true,
         }
         .start()?;
         Ok(Self(Kind::Real(running)))
@@ -81,7 +82,7 @@ impl Worker {
     /// What a start, send or cancel of this process wakes.
     pub(crate) fn wakes(&self) -> Arc<dyn Wakes> {
         match &self.0 {
-            Kind::Real(r) => r.agent.clone(),
+            Kind::Real(r) => r.relay.clone(),
             #[cfg(feature = "testing")]
             Kind::Env(w) => w.clone(),
         }
@@ -158,17 +159,18 @@ impl Worker {
         }
     }
 
-    /// The id it writes in its leases, random per worker, which `Run::holder` names.
+    /// The id its current loop writes in its leases, random per loop and new at each restart,
+    /// which `Run::holder` names.
     pub fn id(&self) -> String {
         match &self.0 {
-            // § e7ebw8rxp@4qps4
-            Kind::Real(r) => r.id.clone(),
+            // § e7ebw8rxp@9rm8w
+            Kind::Real(r) => r.id(),
             #[cfg(feature = "testing")]
             Kind::Env(w) => w.id(),
         }
     }
 
-    /// The error that killed its loop, else `None`: what a readiness probe reads.
+    /// The error that killed its loop for good, else `None`: what a readiness probe reads.
     pub fn error(&self) -> Option<Error> {
         match &self.0 {
             Kind::Real(r) => r.error(),

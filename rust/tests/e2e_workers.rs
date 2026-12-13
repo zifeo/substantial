@@ -279,3 +279,61 @@ async fn two_workers_racing_for_a_commit() {
         b.shutdown().await.unwrap();
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_full_worker_sees_a_cancel_from_another_process_within_max_idle() {
+    let sub = Substantial::create("memory://e2e-workers-full-cancel")
+        .await
+        .unwrap();
+    let other = Substantial::open("memory://e2e-workers-full-cancel")
+        .await
+        .unwrap();
+    let started = Arc::new(Notify::new());
+    let dropped = Arc::new(Mutex::new(Vec::new()));
+    let (s, d) = (started.clone(), dropped.clone());
+    let long = Workflow::without_input("long", move |c| {
+        let (s, d) = (s.clone(), d.clone());
+        async move {
+            c.step("long", move || {
+                let (s, d) = (s.clone(), d.clone());
+                async move {
+                    let interrupted = Interrupted(d);
+                    s.notify_one();
+                    tokio::time::sleep(LONG).await;
+                    std::mem::forget(interrupted);
+                    Ok::<_, Error>(())
+                }
+            })
+            .await
+        }
+    });
+    let max_idle = Duration::from_secs(1);
+    let worker = sub
+        .worker(&long)
+        .preset(substantial::Preset::Script)
+        .set("concurrency", 1)
+        .set("max_idle", "1s")
+        .start()
+        .unwrap();
+    let run = sub.start(&long, ()).await.unwrap();
+    started.notified().await;
+    // Another process: its cancel wakes no worker of this one, which lists the queue to learn it.
+    let cancelled = Instant::now();
+    other.run(&long, run.chain()).cancel("stop").await.unwrap();
+    eventually("the step is interrupted", async || {
+        !dropped.lock().unwrap().is_empty()
+    })
+    .await;
+    let within = cancelled.elapsed();
+    // § vmk2ydwta.e@0bh20
+    assert!(within < max_idle + Duration::from_millis(500), "{within:?}");
+    match run.result().timeout(LONG).await {
+        Err(Error::RunFailed {
+            status: RunStatus::Cancelled,
+            ..
+        }) => {}
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(*dropped.lock().unwrap(), ["interrupted"]);
+    worker.shutdown().await.unwrap();
+}

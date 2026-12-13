@@ -164,7 +164,7 @@ export const S3_VERSIONED_URL = "SUBSTANTIAL_S3_VERSIONED_URL";
 
 /** A fresh namespace under the one `variable` names, as a URL of `scheme`. */
 export async function s3Url(
-  scheme: "s3" | "h3" = "s3",
+  scheme: "s3" | "b3" = "s3",
   variable = "SUBSTANTIAL_S3_URL",
 ): Promise<string> {
   const match = /^(s3|s3\+http):\/\/([^?]+)\?(.+)$/.exec(await reach(variable));

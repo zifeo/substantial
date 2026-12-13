@@ -70,9 +70,9 @@ export interface ReplayHost {
   readonly metering: Metering;
 }
 
-/** Tells the observer; one that raises stops the worker with its error. */
+/** Tells the observer; one that raises kills the worker's loop with its error. */
 function tell(host: ReplayHost, emit: Emit, event: Observed): void {
-  // § yp7fv5sa7.b@cwzjx
+  // § yp7fv5sa7.d@hsn4g
   try {
     host.metering.tell(event);
   } catch (error) {
@@ -80,10 +80,12 @@ function tell(host: ReplayHost, emit: Emit, event: Observed): void {
   }
 }
 
-/** What the agent loop tells a replay: the answer to its commit or its claim, or to stop. */
+/** What the agent loop tells a replay: the answer to its commit or its claim, the messages that
+ * reached its run meanwhile, or to stop. */
 export class Channel {
   readonly stopping: Future = new Future();
   readonly #committed = new Inbox<agent.AgentCommand_Committed>();
+  readonly #arrived = new Inbox<run.InboxMessage[]>();
   readonly claim: Future = new Future();
   /** A paused run's wakeup. */
   readonly #resumed = new Inbox<agent.AgentCommand_Resume>();
@@ -115,6 +117,19 @@ export class Channel {
   /** Done once a `committed` arrives. */
   arrival(): Future {
     return this.#committed.signal();
+  }
+
+  arrived(messages: run.InboxMessage[]): void {
+    this.#arrived.push(messages);
+  }
+
+  takeArrived(): run.InboxMessage[] | undefined {
+    return this.#arrived.take();
+  }
+
+  /** Done once an `arrived` comes. */
+  arriving(): Future {
+    return this.#arrived.signal();
   }
 
   resume(r: agent.AgentCommand_Resume): void {
@@ -252,7 +267,7 @@ function ending(end: MessageInitShape<typeof run.EndSchema>["end"]): Outcome {
 }
 
 function endOf(workflow: AnyWorkflow, settled: Settled): Outcome {
-  // § dxgjekysz@vchm2
+  // § dxgjekysz@4jbcf
   if (!settled.ok) {
     const e = settled.error;
     if (e instanceof Cancelled) return ending({ case: "cancelled", value: { reason: e.reason } });
@@ -345,7 +360,15 @@ function warnEnd(runId: string, c: run.Commit): void {
   }
 }
 
-/** Hands a commit to the agent; whether the replay goes on. */
+/** Hands the cancels of every `arrived` to the run machine. */
+function handArrived(shared: Shared, channel: Channel): void {
+  for (let m = channel.takeArrived(); m !== undefined; m = channel.takeArrived()) {
+    shared.interrupted(m);
+  }
+}
+
+/** Hands a commit to the agent, and the messages that arrive meanwhile to the run machine at
+ * once; whether the replay goes on. */
 async function commit(
   shared: Shared,
   chain: string,
@@ -358,6 +381,7 @@ async function commit(
   emit({ kind: "commit", chain, commit: c });
   for (;;) {
     if (channel.stopped) return undefined;
+    handArrived(shared, channel);
     const answer = channel.takeCommitted();
     if (answer !== undefined) {
       if (!answer.won) return undefined;
@@ -371,7 +395,7 @@ async function commit(
       }
       return answer;
     }
-    await clock.wait([channel.arrival(), channel.stopping], undefined);
+    await clock.wait([channel.arrival(), channel.arriving(), channel.stopping], undefined);
   }
 }
 
@@ -423,7 +447,7 @@ function spawnAttempt(
   return clock.spawn(async (): Promise<Ended> => {
     // § yp7fv5sa7.a@wtw6q
     const started = clock.elapsed();
-    // Unless it reaches its outcome: abandoned by a shutdown, a lost claim or a stop.
+    // Unless it reaches its outcome: abandoned by a cancel, a shutdown, a lost claim or a stop.
     let ended: Attempt["outcome"] = "abandoned";
     try {
       const { name, body, key, heartbeatMs } = step;
@@ -460,12 +484,13 @@ async function drive(
     stepTimeout,
     workflow.heartbeatTimeout,
   );
-  const attempts = new Set<Future<Ended>>();
+  /** The attempts in flight by call, each with what abandons it alone. */
+  const attempts = new Map<bigint, { future: Future<Ended>; abandon: AbortController }>();
   // Aborted as the replay ends: an attempt still in flight is abandoned.
   const abandoned = new AbortController();
   /** Stops the code and its attempts as for a dropped replay, and reports the run blocked. */
   const block = async (raised: Failure): Promise<agent.ReplayEnd> => {
-    // § dxgjekysz.e@t9rbg
+    // § dxgjekysz.e@wne99
     const hinted = raised.type === "NonDeterminism" && !raised.message.endsWith(NEW_VERSION);
     const failure = hinted ? { ...raised, message: `${raised.message}; ${NEW_VERSION}` } : raised;
     abandoned.abort(abandonedReplay());
@@ -475,7 +500,7 @@ async function drive(
       clock.checked(data.run, `${failure.type}: ${failure.message}`);
       await clock.wait([], undefined);
     }
-    // § yp7fv5sa7.c@d5mbr
+    // § yp7fv5sa7.c@q5csa
     console.warn(`run ${data.run} blocked: ${failure.type}: ${failure.message}`);
     tell(host, emit, new Blocked(workflow.name, data.run, failure));
     // § end yp7fv5sa7.c
@@ -486,7 +511,7 @@ async function drive(
   try {
     let code: Code = spawn(shared, workflow);
     for (;;) {
-      // § k3zma9hjs@pjkxp
+      // § k3zma9hjs@z1szs
       let blocked: Failure | undefined;
       [code, blocked] = failCode(shared, code);
       if (code !== undefined) {
@@ -502,7 +527,7 @@ async function drive(
       // commits: the code is abandoned and its attempts in flight stopped, never reported.
       if (shared.diverged !== undefined || shared.tooLarge) {
         code = undefined;
-        // § v4n6ja42e.a@dgj1s
+        // § v4n6ja42e.a@ssv0z
         abandoned.abort(abandonedReplay());
         attempts.clear();
         // § end v4n6ja42e.a
@@ -514,11 +539,12 @@ async function drive(
       if (channel.hasCommitted()) throw new ProtocolError("committed without a commit");
       shared.evaluateWaits();
       if (shared.codeFailure !== undefined) continue;
-      for (const a of attempts) {
-        if (!a.done) continue;
-        attempts.delete(a);
-        shared.stepEnded(...a.result());
+      for (const [call, a] of attempts) {
+        if (!a.future.done) continue;
+        attempts.delete(call);
+        shared.stepEnded(...a.future.result());
       }
+      handArrived(shared, channel);
       let answer: run.Next | undefined;
       let failed: unknown;
       try {
@@ -526,7 +552,7 @@ async function drive(
       } catch (e) {
         failed = e;
       }
-      // § awhhtbr5n.b@va7ds
+      // § awhhtbr5n.b@r62bx
       if (clock.checksOnly()) {
         const next = answer?.next;
         const diverged =
@@ -549,9 +575,17 @@ async function drive(
       if (answer === undefined) throw failed;
       const next = answer.next;
       switch (next.case) {
-        case "resolve":
+        case "resolve": {
+          const running = attempts.get(next.value.call);
+          if (running !== undefined) {
+            // Only a cancel resolves the call of an attempt in flight.
+            // § v4n6ja42e.d@f3csa
+            attempts.delete(next.value.call);
+            running.abandon.abort(abandonedReplay());
+          }
           shared.resolve(next.value);
           break;
+        }
         case "deliver":
           shared.deliver(next.value);
           break;
@@ -563,7 +597,10 @@ async function drive(
           const step = shared.steps.get(e.call);
           if (step === undefined)
             throw new ProtocolError(`execute of call ${e.call} without a step`);
-          attempts.add(spawnAttempt(clock, host, emit, workflow, step, e, abandoned.signal));
+          const abandon = new AbortController();
+          const signal = AbortSignal.any([abandoned.signal, abandon.signal]);
+          const future = spawnAttempt(clock, host, emit, workflow, step, e, signal);
+          attempts.set(e.call, { future, abandon });
           break;
         }
         case "commit": {
@@ -573,7 +610,7 @@ async function drive(
           for (const near of next.value.nearLimits) {
             const { limit, used, max } = near;
             console.warn(`run ${data.run} near its ${limit} limit: ${used} of ${max}`);
-            // § yp7fv5sa7.c@z91zk
+            // § yp7fv5sa7.c@jwn4d
             tell(
               host,
               emit,
@@ -584,7 +621,11 @@ async function drive(
         }
         case "claim":
           emit({ kind: "claim", chain });
-          await clock.wait([channel.claim, channel.stopping], undefined);
+          for (;;) {
+            handArrived(shared, channel);
+            if (channel.claim.done || channel.stopped) break;
+            await clock.wait([channel.claim, channel.arriving(), channel.stopping], undefined);
+          }
           if (channel.stopped) return dropped();
           machine.claimed();
           break;
@@ -593,7 +634,9 @@ async function drive(
         case "waitSteps": {
           if (attempts.size === 0) throw new ProtocolError("wait_steps with no step in flight");
           const until = next.value.until;
-          await clock.wait([...attempts, channel.stopping], until && Number(until.ms));
+          const running = [...attempts.values()].map((a) => a.future);
+          const wakes = [...running, channel.arriving(), channel.stopping];
+          await clock.wait(wakes, until && Number(until.ms));
           break;
         }
         case "store": {
@@ -609,9 +652,9 @@ async function drive(
         }
         case "idle": {
           const idle = create(agent.ReplayEndSchema, { end: { case: "idle", value: next.value } });
-          // § one qj5m7n52w@c6t9k
+          // § one qj5m7n52w@0wd5q
           if (!report.lingers) return idle;
-          // § nq3jsk76s@xhw2x
+          // § nq3jsk76s@d6rwm
           report.ended(idle, true);
           await clock.wait([channel.resumption(), channel.stopping], undefined);
           const resumed = channel.takeResumed();
@@ -619,6 +662,9 @@ async function drive(
           report.resumed(resumed.dueAt);
           machine.resume(resumed.resume);
           report.lingers = false;
+          // A resume may leave out a cancel that arrived while paused; a message handed twice is
+          // skipped by the run machine.
+          handArrived(shared, channel);
           // § end nq3jsk76s
           break;
         }
@@ -627,7 +673,7 @@ async function drive(
       }
     }
   } finally {
-    // § one v4n6ja42e.a@rg9c4
+    // § one v4n6ja42e.a@bn7v1
     abandoned.abort(abandonedReplay());
     shared.closed = true;
     machine.close();

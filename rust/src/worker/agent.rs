@@ -3,8 +3,8 @@
 
 use std::collections::BTreeMap;
 use std::panic::AssertUnwindSafe;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use futures::FutureExt;
@@ -61,6 +61,9 @@ pub(crate) struct Agent {
     machine: Arc<AgentMachine>,
     /// Until the loop returns, after which no reservation is answered.
     looping: AtomicBool,
+    /// Once its loop answered a scan or began a replay, after which a death of the loop restarts
+    /// it.
+    served: AtomicBool,
 }
 
 impl Agent {
@@ -118,13 +121,64 @@ impl Agent {
     }
 }
 
-impl Wakes for Agent {
+/// The agent of a worker's current loop, which a restart replaces, with the shutdown and the
+/// drain asked of the worker, which must reach the loop that runs.
+pub(crate) struct Relay(Mutex<Current>);
+
+struct Current {
+    agent: Arc<Agent>,
+    id: String,
+    shutdown: bool,
+    drain: Option<i64>,
+}
+
+impl Relay {
+    fn lock(&self) -> MutexGuard<'_, Current> {
+        self.0.lock().expect("never panics while locked")
+    }
+
+    fn agent(&self) -> Arc<Agent> {
+        self.lock().agent.clone()
+    }
+
+    fn id(&self) -> String {
+        self.lock().id.clone()
+    }
+
+    fn shutdown(&self, grace: Duration) {
+        let mut current = self.lock();
+        current.shutdown = true;
+        current.agent.shutdown(grace);
+    }
+
+    fn drain(&self, until: i64) {
+        let mut current = self.lock();
+        current.drain = Some(until);
+        current.agent.drain(until);
+    }
+
+    /// Puts the agent of a new loop under `id` in place of the dead one's, whose id it returns;
+    /// none once a shutdown was asked.
+    fn replace(&self, agent: &Arc<Agent>, id: String) -> Option<String> {
+        let mut current = self.lock();
+        if current.shutdown {
+            return None;
+        }
+        if let Some(until) = current.drain {
+            agent.drain(until);
+        }
+        current.agent = agent.clone();
+        Some(std::mem::replace(&mut current.id, id))
+    }
+}
+
+impl Wakes for Relay {
     fn wake(&self) {
-        Agent::wake(self);
+        self.agent().wake();
     }
 
     fn wake_workflow(&self, workflow: &str) {
-        Agent::wake_workflow(self, workflow);
+        self.agent().wake_workflow(workflow);
     }
 
     fn reserve(
@@ -134,23 +188,23 @@ impl Wakes for Agent {
         version: Option<u32>,
         now: layout::Time,
     ) -> Result<Option<layout::Lease>> {
-        Agent::reserve(self, run, workflow, version, now)
+        self.agent().reserve(run, workflow, version, now)
     }
 
+    // A start that the dead loop reserved tells the new one, which ignores a run it did not
+    // reserve: the lease of the dead loop's id lapses, and the run is taken over as after a crash.
     fn started(&self, run: &str, head: Vec<u8>, etag: String) {
-        Agent::started(self, run, head, etag);
+        self.agent().started(run, head, etag);
     }
 
     fn unreserve(&self, run: &str) {
-        Agent::unreserve(self, run);
+        self.agent().unreserve(run);
     }
 }
 
-/// An agent loop on its task.
+/// A worker's agent loops on their task: one, and one more at each restart.
 pub(crate) struct Running {
-    pub(crate) agent: Arc<Agent>,
-    /// The id it writes in its leases.
-    pub(crate) id: String,
+    pub(crate) relay: Arc<Relay>,
     pub(crate) task: Task<Result<()>>,
     /// The worker's `shutdown_grace`.
     pub(super) grace: Duration,
@@ -158,17 +212,27 @@ pub(crate) struct Running {
 }
 
 impl Running {
+    #[cfg(feature = "testing")]
+    pub(crate) fn agent(&self) -> Arc<Agent> {
+        self.relay.agent()
+    }
+
+    /// The id its current loop writes in its leases.
+    pub(crate) fn id(&self) -> String {
+        self.relay.id()
+    }
+
     pub(crate) async fn shutdown(&self, grace: Duration) -> Result<()> {
-        self.agent.shutdown(grace);
+        self.relay.shutdown(grace);
         self.task.returned().await;
         self.ended()
     }
 
     /// Asks the agent to drain within `within` of now, without waiting for it.
     pub(crate) fn drain(&self, within: Duration) -> i64 {
-        // § cjtegwkna@ghcry
+        // § cjtegwkna@t16z6
         let until = self.clock.now().ms + i64::try_from(millis(within)).expect("ms fit in i64");
-        self.agent.drain(until);
+        self.relay.drain(until);
         until
     }
 
@@ -197,9 +261,9 @@ impl Running {
 /// else would stop.
 impl Drop for Running {
     fn drop(&mut self) {
-        // § dh7y75pvn.c@mfwrv
+        // § dh7y75pvn.c@cekz2
         if !self.task.is_finished() {
-            self.agent.shutdown(self.grace);
+            self.relay.shutdown(self.grace);
         }
     }
 }
@@ -216,6 +280,8 @@ pub(crate) struct Launch<'a> {
     pub(crate) seed: Vec<u8>,
     /// The `Substantial`'s prices and observer; `store` is observed already.
     pub(crate) metering: Metering,
+    /// Whether a loop that dies once it served is followed by a new one.
+    pub(crate) restart: bool,
 }
 
 impl Launch<'_> {
@@ -248,12 +314,94 @@ impl Launch<'_> {
             )));
         }
         // § end q6qn4p3r6.b
+        let build = Build {
+            store: self.store.clone(),
+            workflows: self.workflows.clone(),
+            settings: self.settings.clone(),
+            clock: self.clock.clone(),
+            metering: self.metering,
+        };
+        let mut looped = build.agent_loop(&self.id, self.seed)?;
+        let relay = Arc::new(Relay(Mutex::new(Current {
+            agent: looped.agent.clone(),
+            id: self.id.clone(),
+            shutdown: false,
+            drain: None,
+        })));
+        // § cfdckf61n.c@w5tg7
+        let mut retentions: Vec<u32> = self.workflows.retentions().collect();
+        retentions.push(self.settings.retention);
+        // A `create` or `open` a crash stops halfway leaves its probe keys, `probe/<id>/`, which
+        // only their expiry of 1 day removes.
+        retentions.push(1);
+        let (store, died, restart) = (self.store, self.died.clone(), self.restart);
+        let supervised = relay.clone();
+        let looped = async move {
+            // Before it serves anything: a run written with a retention no rule expires would
+            // never be removed.
+            store.check_expiry(&retentions).await?;
+            // § end cfdckf61n.c
+            loop {
+                let agent = looped.agent.clone();
+                let Err(e) = AssertUnwindSafe(looped.run())
+                    .catch_unwind()
+                    .await
+                    .unwrap_or_else(|panic| Err(Error::Protocol(panicked(&*panic))))
+                else {
+                    return Ok(());
+                };
+                if !restart || !agent.served.load(Ordering::SeqCst) {
+                    // § pgv9r1j12.d@c9dhj
+                    return Err(e);
+                }
+                match build.restart(&supervised, &died, &e)? {
+                    Some(next) => looped = next,
+                    None => return Err(e),
+                }
+            }
+        };
+        // Told once the task has its value, so that the waits it fails see a worker not alive.
+        let (dead, died) = (relay.clone(), self.died);
+        let ended = move |ended: &Result<()>| {
+            if let Err(e) = ended {
+                death(&died, &dead.id(), e);
+            }
+        };
+        let task = self
+            .clock
+            .spawn_then(format_args!("worker {}", self.id), looped, ended);
+        Ok(Running {
+            relay,
+            task,
+            grace: self.settings.shutdown_grace,
+            clock: self.clock,
+        })
+    }
+}
+
+fn death(died: &OnDeath, id: &str, e: &Error) {
+    // § pgv9r1j12@0xhy7
+    tracing::error!(worker = id, "worker died: {e}");
+    died(e);
+}
+
+/// What builds an agent loop: the first, and one at each restart.
+struct Build {
+    store: Arc<dyn Store>,
+    workflows: Workflows,
+    settings: Settings,
+    clock: Clock,
+    metering: Metering,
+}
+
+impl Build {
+    fn agent_loop(&self, id: &str, seed: Vec<u8>) -> Result<AgentLoop> {
         let config = agent_config(
-            &self.id,
-            self.workflows,
+            id,
+            &self.workflows,
             self.store.capabilities().wait,
-            self.settings,
-            self.seed,
+            &self.settings,
+            seed,
             self.metering.prices.as_ref(),
         );
         let core = Core::new()?;
@@ -272,6 +420,7 @@ impl Launch<'_> {
             wake_pending: AtomicBool::new(false),
             machine: machine.clone(),
             looping: AtomicBool::new(false),
+            served: AtomicBool::new(false),
         });
         let host = Host {
             core,
@@ -285,51 +434,29 @@ impl Launch<'_> {
             self.settings.step_timeout,
             agent.events.clone(),
         );
-        // § cfdckf61n.c@e70km
-        let mut retentions: Vec<u32> = self.workflows.retentions().collect();
-        retentions.push(self.settings.retention);
-        // A `create` or `open` a crash stops halfway leaves its probe keys, `probe/<id>/`, which
-        // only their expiry of 1 day removes.
-        retentions.push(1);
-        let store = self.store.clone();
-        let looped = AgentLoop {
+        Ok(AgentLoop {
             machine,
-            store: self.store,
+            store: self.store.clone(),
             replays,
             clock: self.clock.clone(),
-            agent: agent.clone(),
-            metering: self.metering,
-        };
-        let (id, died) = (self.id.clone(), self.died);
-        let looped = async move {
-            // Before it serves anything: a run written with a retention no rule expires would
-            // never be removed.
-            store.check_expiry(&retentions).await?;
-            // § end cfdckf61n.c
-            AssertUnwindSafe(looped.run())
-                .catch_unwind()
-                .await
-                .unwrap_or_else(|panic| Err(Error::Protocol(panicked(&*panic))))
-        };
-        // Told once the task has its value, so that the waits it fails see a worker not alive.
-        let ended = move |ended: &Result<()>| {
-            // § pgv9r1j12@f2wbj
-            if let Err(e) = ended {
-                tracing::error!(worker = id, "worker died: {e}");
-                died(e);
-            }
-        };
-        let task = self
-            .clock
-            .spawn_then(format_args!("worker {}", self.id), looped, ended);
-        let id = self.id;
-        Ok(Running {
             agent,
-            id,
-            task,
-            grace: self.settings.shutdown_grace,
-            clock: self.clock,
+            metering: self.metering.clone(),
         })
+    }
+
+    /// A new loop in place of the dead one, under a new id, as a step_blocking thread of the dead
+    /// loop may still run; none once a shutdown was asked.
+    fn restart(&self, relay: &Relay, died: &OnDeath, e: &Error) -> Result<Option<AgentLoop>> {
+        // § pgv9r1j12.c@t9v3b
+        let id = hex::encode(rand::random::<[u8; 8]>());
+        let looped = self
+            .agent_loop(&id, os_seed())
+            .inspect_err(|_| death(died, &relay.id(), e))?;
+        let Some(dead) = relay.replace(&looped.agent, id) else {
+            return Ok(None);
+        };
+        death(died, &dead, e);
+        Ok(Some(looped))
     }
 }
 
@@ -461,7 +588,7 @@ impl AgentLoop {
         loop {
             match self.machine.next(self.clock.now())? {
                 Command::Store(b::agent_command::Store { id, op }) => {
-                    // § pgv9r1j12.b@qkpwj
+                    // § pgv9r1j12.b@8et2j
                     let (store, events) = (self.store.clone(), events.clone());
                     let op =
                         op.ok_or_else(|| Error::Protocol("store command without op".into()))?;
@@ -477,6 +604,7 @@ impl AgentLoop {
                     let input = input
                         .ok_or_else(|| Error::Protocol(format!("replay of {run} without input")))?;
                     self.replays.spawn(run, input, due_at);
+                    self.agent.served.store(true, Ordering::SeqCst);
                 }
                 Command::Committed(c) => self.replays.tell(
                     &c.run,
@@ -488,6 +616,7 @@ impl AgentLoop {
                         linger: c.linger,
                     },
                 ),
+                Command::Arrived(a) => self.replays.arrived(&a.run, a.inbox),
                 Command::Resume(r) => {
                     let resume = r
                         .resume
@@ -501,13 +630,15 @@ impl AgentLoop {
                         workflow: s.workflow,
                         due: s.due,
                     });
+                    // After the observer: one that raises at every scan would restart the loop forever.
                     self.metering.tell(|| scan).map_err(Error::Protocol)?;
+                    self.agent.served.store(true, Ordering::SeqCst);
                 }
                 Command::StopReplay(run) => self.replays.tell(&run, ToReplay::Stop),
                 Command::Claimed(run) => self.replays.tell(&run, ToReplay::Claimed),
                 Command::Skewed(skewed) => {
                     let (segment_at, now) = (time(skewed.segment_at), time(skewed.now));
-                    // § yp7fv5sa7.c@gthxj
+                    // § yp7fv5sa7.c@veckm
                     tracing::error!(
                         run = skewed.run,
                         current = skewed.current,
@@ -539,7 +670,7 @@ impl AgentLoop {
                     }
                     let Some(event) = events.pop() else {
                         if past_grace.is_some_and(|ends| self.clock.elapsed() >= ends) {
-                            // § dh7y75pvn.b@pasdk
+                            // § dh7y75pvn.b@n3975
                             self.replays.stop_all();
                             grace_ends = Some(self.clock.elapsed() + grace);
                         }
@@ -561,7 +692,7 @@ impl AgentLoop {
                         }
                         Event::WakeWorkflow(workflow) => self.machine.wake_workflow(workflow)?,
                         Event::Shutdown(g) if grace_ends.is_none() => {
-                            // § dh7y75pvn@bgwk3
+                            // § dh7y75pvn@5rdkj
                             grace = i64::try_from(millis(g)).expect("a grace fits in i64 ms");
                             grace_ends = Some(self.clock.elapsed() + grace);
                             self.machine.shutdown()?;

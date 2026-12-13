@@ -280,9 +280,9 @@ async def test_a_worker_on_a_waiting_store_lists_with_waits() -> None:
                 # The worker's own: the client's `result` waits on the run's key too.
                 if prefix.startswith("queues/"):
                     waits.append(wait)
-                # A stand-in for an h3 server: answers after a short wait whatever changed.
+                # A stand-in for a b3 server: answers after a short wait whatever changed.
                 await asyncio.sleep(0.05)
-            # As an h3 server's, the etag covers the ETags of the keys listed: a rewrite changes it.
+            # As a b3 server's, the etag covers the ETags of the keys listed: a rewrite changes it.
             found = [await self.get(key) for key in listing.keys]
             etags = [(key, o and o.etag) for key, o in zip(listing.keys, found, strict=True)]
             if prefix.startswith("queues/"):
@@ -326,11 +326,55 @@ async def test_a_worker_that_dies_logs_at_once_and_fails_the_waits(
             async with asyncio.timeout(2):
                 with pytest.raises(Trap, match="injected"):
                     await pending
-            # What a readiness probe reads.
+            # Its loop served, so a new one starts, which dies before it serves and stays dead.
             assert not worker.alive and isinstance(worker.error, Trap)
-            stopped = [r for r in caplog.records if r.levelno == logging.ERROR]
-            assert [r.getMessage() for r in stopped] == [stopped[0].getMessage()]
-            assert stopped[0].getMessage().endswith("stopped: injected")
+            stopped = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+            assert len(stopped) == 2 and stopped[0] != stopped[1], stopped
+            assert all(m.endswith("stopped: injected") for m in stopped), stopped
+
+
+async def test_a_worker_whose_loop_dies_after_it_served_starts_a_new_one(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    @workflow
+    async def noted(c: Context) -> str:
+        return await c.receive("note")
+
+    @workflow
+    async def later(c: Context) -> int:
+        return 1
+
+    dying = False
+    original = AgentMachine.next
+
+    def next_(self: AgentMachine, now: object) -> object:
+        nonlocal dying
+        if dying:
+            dying = False
+            raise Trap("injected")
+        return original(self, now)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(AgentMachine, "next", next_)
+    sub = await Substantial.create("memory://worker-restarts")
+    fast = {"claim_ttl": timedelta(milliseconds=200), "claim_skew": timedelta(0)}
+    async with script(sub, [noted, later], **fast) as worker:
+        run = await sub.start(noted)
+        pending = asyncio.create_task(run.result(timeout=LONG))
+        await asyncio.sleep(0.1)
+        dead = worker.id
+        dying = True
+        async with asyncio.timeout(2):
+            with pytest.raises(Trap, match="injected"):
+                await pending
+        # What a readiness probe reads.
+        assert worker.alive and worker.error is None
+        assert worker.id != dead
+        stopped = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+        assert stopped == [f"worker {dead} stopped: injected"], stopped
+        async with asyncio.timeout(5):
+            assert await (await sub.start(later)).result(timeout=LONG) == 1
+            await run.send("note", "taken over")
+            assert await run.result(timeout=LONG) == "taken over"
 
 
 @workflow

@@ -1,6 +1,6 @@
 [package]
 name = "substantial"
-version = "0.5.2"
+version = "0.6.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -13,8 +13,11 @@ description = "Brokerless durable execution: the Rust host of the Substantial co
 exclude = ["examples/cross.rs"]
 
 [features]
+default = ["s3"]
 # `substantial::testing`: a namespace in memory on a virtual clock, for tests.
 testing = []
+# S3 stores: `s3://`, `s3+http://`, `b3://` and `b3+http://`, on the AWS SDK.
+s3 = ["dep:aws-sdk-s3", "dep:aws-credential-types", "dep:base64"]
 # Redis and Valkey stores: `redis://`, `redis+sentinel://`, `redis+cluster://` and their TLS forms.
 redis = ["dep:redis", "dep:crc16", "dep:sha1"]
 # `substantial::wasm`, the Wasm runner: Wasm workflows, compiled to WebAssembly components,
@@ -24,17 +27,17 @@ wasm-runner = ["wasmtime/component-model", "wasmtime/async"]
 [dependencies]
 serde = { version = "1.0.60", features = ["derive"] }
 serde_json = "1"
-substantial-macros = { version = "0.5.2", path = "macros" }
+substantial-macros = { version = "0.6.0", path = "macros" }
 
 # Built for wasm32, the crate is the API of a Wasm workflow, which the Wasm runner loads.
 [target.'cfg(target_family = "wasm")'.dependencies]
-substantial-wasm-sdk = { version = "0.5.2", path = "wasm-sdk" }
+substantial-wasm-sdk = { version = "0.6.0", path = "wasm-sdk" }
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 anyhow = "1.0.49"
-aws-credential-types = "1"
-aws-sdk-s3 = { version = "1.120", default-features = false, features = ["default-https-client", "http-1x", "rt-tokio"] }
-base64 = "0.23"
+aws-credential-types = { version = "1", optional = true }
+aws-sdk-s3 = { version = "1.120", optional = true, default-features = false, features = ["default-https-client", "http-1x", "rt-tokio"] }
+base64 = { version = "0.23", optional = true }
 bytes = "1"
 chrono = { version = "0.4.34", default-features = false, features = ["std"] }
 chrono-tz = "0.10.4"
@@ -105,6 +108,22 @@ crate-type = ["cdylib"]
 name = "wasm_verb"
 harness = false
 required-features = ["wasm-runner"]
+
+[[test]]
+name = "ambient"
+required-features = ["s3"]
+
+[[test]]
+name = "b3"
+required-features = ["s3"]
+
+[[test]]
+name = "s3"
+required-features = ["s3"]
+
+[[test]]
+name = "s3_env"
+required-features = ["s3"]
 
 [[test]]
 name = "redis"

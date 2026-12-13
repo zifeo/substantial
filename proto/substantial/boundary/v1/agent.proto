@@ -137,8 +137,9 @@ message AgentCommand {
   }
   message Replay {
     // The chain the replay is of, which every request and command about it names (commit,
-    // replay_ended, claim, committed, stop_replay, claimed, skewed); input.run is the chain's current
-    // run, which a continuation replaced in place gives a new Replay of the same chain.
+    // replay_ended, claim, committed, arrived, stop_replay, claimed, skewed); input.run is the
+    // chain's current run, which a continuation replaced in place gives a new Replay of the same
+    // chain.
     string run = 1;
     RunInput input = 2;
     // The earliest due entry the replay serves, or the earliest send time of the messages it is
@@ -178,6 +179,19 @@ message AgentCommand {
     // The chain's current run, the one the skew hit.
     string current = 4;
   }
+  // A cancel that reached the run while its replay runs: the host hands the messages to the run
+  // machine (RunRequest.interrupted) at once, whatever it waits on. It asks next again at once only
+  // if it was waiting on steps (Next.wait_steps); waiting on the agent (a commit or a claim) or on a
+  // store operation of the run machine (Next.store), it asks next after that answer, as it would
+  // have, never while a Next.store is unanswered. The run machine then raises Cancelled at the calls
+  // the code waits on, a step whose attempt is in flight included, but an undo: the host abandons
+  // each attempt whose call resolves while it runs, as past its timeout, and need not report its
+  // outcome, which the run machine drops.
+  message Arrived {
+    // The chain, as every command about a replay names it.
+    string run = 1;
+    repeated InboxMessage inbox = 2;
+  }
   // A scan listed the due entries of a workflow: how many of those it listed were due.
   message Scanned {
     string workflow = 1;
@@ -198,6 +212,7 @@ message AgentCommand {
     // A lingering run let go: the host drops its paused code, run machine and executor, and reports
     // nothing.
     string release = 11;
+    Arrived arrived = 12;
   }
 }
 

@@ -2,8 +2,9 @@
 
 mod common;
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
 use common::{LONG, Recording, blocked, eventually, namespaces, outcome, script};
@@ -195,39 +196,61 @@ async fn a_run_cancels_itself() {
     }
 }
 
+/// Sets the instant it is dropped at: held across an `.await`, it tells when a future was
+/// dropped there.
+struct DroppedAt(Arc<Mutex<Option<Instant>>>);
+
+impl Drop for DroppedAt {
+    fn drop(&mut self) {
+        *self.0.lock().unwrap() = Some(Instant::now());
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn an_attempt_running_when_a_cancel_lands_is_recorded_and_returned() {
+async fn an_attempt_running_when_a_cancel_lands_is_abandoned_and_its_call_raises_cancelled() {
     let started = Arc::new(tokio::sync::Semaphore::new(0));
-    let release = Arc::new(tokio::sync::Semaphore::new(0));
-    let (s, r) = (started.clone(), release.clone());
+    let dropped = Arc::new(Mutex::new(None));
+    let finished = Arc::new(AtomicBool::new(false));
+    let raised = Arc::new(Mutex::new(Vec::new()));
+    let (s, d, f, r) = (
+        started.clone(),
+        dropped.clone(),
+        finished.clone(),
+        raised.clone(),
+    );
     let held = Workflow::without_input("held", move |c| {
-        let (s, r) = (s.clone(), r.clone());
+        let (s, d, f, r) = (s.clone(), d.clone(), f.clone(), r.clone());
         async move {
-            let value: u32 = c
-                .step("held", move || {
-                    let (s, r) = (s.clone(), r.clone());
-                    async move {
-                        s.add_permits(1);
-                        r.acquire().await.expect("never closed").forget();
-                        Ok::<_, Error>(42)
-                    }
-                })
-                .await?;
-            c.publish("got", value)?;
-            c.receive::<()>("never").await?;
-            Ok(value)
+            let step = c.step("held", move || {
+                let (s, d, f) = (s.clone(), d.clone(), f.clone());
+                async move {
+                    s.add_permits(1);
+                    let _dropped = DroppedAt(d);
+                    tokio::time::sleep(LONG).await;
+                    f.store(true, Ordering::SeqCst);
+                    Ok::<_, Error>(42)
+                }
+            });
+            match step.await {
+                Err(Error::Cancelled(reason)) => {
+                    r.lock().unwrap().push(reason.clone());
+                    Err(Error::Cancelled(reason))
+                }
+                other => other,
+            }
         }
     });
     for ns in namespaces() {
+        *dropped.lock().unwrap() = None;
+        raised.lock().unwrap().clear();
         let sub = internal::create(ns.store).await.unwrap();
         let worker = script(&sub, &held).start().unwrap();
         let run = sub.start(&held, ()).await.unwrap();
-        // § vmk2ydwta.d@fhb37
         // A permit is consumed, not dropped: a dropped one goes back, and the next store's
         // run would then be cancelled before its attempt starts.
         started.acquire().await.unwrap().forget();
+        let cancelled = Instant::now();
         run.cancel("stop").await.unwrap();
-        release.add_permits(1);
         match run.result().timeout(LONG).await {
             Err(Error::RunFailed {
                 status: RunStatus::Cancelled,
@@ -235,9 +258,26 @@ async fn an_attempt_running_when_a_cancel_lands_is_recorded_and_returned() {
             }) => {}
             other => panic!("{}: {other:?}", ns.name),
         }
-        let got: Option<u32> = run.read("got").await.unwrap();
-        assert_eq!(got, Some(42), "{}: the outcome reached the code", ns.name);
-        // § end vmk2ydwta.d
+        // § vmk2ydwta.f@jp9bk
+        let interrupted = dropped
+            .lock()
+            .unwrap()
+            .expect("the attempt's future is dropped");
+        // Within the worker's max_idle of 50 ms, with room for the store's latency: the step
+        // would run for LONG otherwise.
+        let within = interrupted.duration_since(cancelled);
+        assert!(within < Duration::from_secs(1), "{}: {within:?}", ns.name);
+        assert!(!finished.load(Ordering::SeqCst), "{}", ns.name);
+        assert_eq!(*raised.lock().unwrap(), ["stop"], "{}", ns.name);
+        let history = run.history().await.unwrap();
+        let kinds: Vec<&str> = history.iter().map(|e| e.kind.as_str()).collect();
+        assert_eq!(
+            kinds,
+            ["message", "cancelled"],
+            "{}: no step recorded",
+            ns.name
+        );
+        // § end vmk2ydwta.f
         worker.shutdown().await.unwrap();
     }
 }

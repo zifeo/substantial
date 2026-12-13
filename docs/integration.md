@@ -60,7 +60,7 @@ class Config:
         )
 
     def open(self) -> Any:
-        s3 = self.url.split(":", 1)[0] in {"s3", "h3", "s3+http", "h3+http"}
+        s3 = self.url.split(":", 1)[0] in {"s3", "b3", "s3+http", "b3+http"}
         credentials = "env" if s3 else None
         return s.Substantial.create(self.url, credentials=credentials)
 
@@ -80,7 +80,7 @@ uvicorn webhooks:app --factory --timeout-graceful-shutdown 10
 - **The worker.** `async with sub.worker(...)` starts it with the app and stops it with the app, in the server's process. Use it rather than `serve()`, which installs SIGTERM and SIGINT handlers of its own where the server owns them. The worker runs on the server's event loop: a blocking call in an `async` step stalls the HTTP requests too, so write blocking code as a plain `def` step, which runs in a thread (I-6).
 - **Concurrency.** `concurrency` is how many runs one worker replays at once, 16 in the `service` preset (I-18). It bounds replays, not steps: a run that gathers four steps runs four at once. Across pods it adds up, 3 pods at 16 replaying up to 48 runs. Nothing bounds the calls to one API across pods: route them through an actor ([Several pods](#several-pods)) or give the API client a budget of its own.
 - **The nightly run.** Every pod configures its schedule at startup under one id: the first starts the run and sends the config, the others find it applied and do nothing (I-31).
-- **Health.** `worker.alive` is whether the worker's loop runs, `worker.error` the error that killed it, else `None` (I-18). A worker that died stays dead: liveness fails on its error so that Kubernetes restarts the pod, and readiness fails whenever the worker does not run.
+- **Health.** `worker.alive` is whether the worker's loop runs, `worker.error` the error that killed it, else `None` (I-18). A worker whose loop dies after it served starts again by itself; one that dies before, such as on a `ConfigError` at start, stays dead: liveness fails on its error so that Kubernetes restarts the pod, and readiness fails whenever the worker does not run.
 
 ### Shutdown and Kubernetes
 
@@ -103,7 +103,7 @@ A pod that dies, by SIGKILL, out of memory or with its node:
 | `RunEnded`, `RunNotFound` | `send` to a chain that ended, or that no `start` made or whose retention passed (I-17) | what the route means: 409, 404; the example's actors never end, so its routes never meet them |
 | `WaitTimeout` | `run.result(timeout=)` | 202, and the caller polls |
 | `RunFailed` | `run.result()` of a run that failed or was cancelled, with `error.type` and `error.message`, and `cause`, the failure of the step that failed it, if one did (I-20) | the route's own failure |
-| the worker's error | the `result()` waits in progress of a pod whose worker died (I-18) | 500, and liveness restarts the pod |
+| the worker's error | the `result()` waits in progress of a pod whose worker died (I-18) | 500; the worker starts again, or liveness restarts the pod if it stays dead |
 | `InvalidArgument` | an id or a key outside `[a-z0-9._-]{1,100}` (I-17) | 400 |
 
 Workflow code that catches every error to fail on purpose, `except Exception` and then `raise s.Fail(...)` (TypeScript `catch`, Rust a match of the error), fails the run only for its own errors. A divergence, a deploy that no longer makes the calls a run's history recorded, blocks the run whatever the code does with it, caught or not: once the code is told, every later call of that replay fails the same way, its end and a `Fail` included, so nothing is recorded, and the run goes on once the change is rolled back or given a new version (I-5, I-20).
@@ -117,7 +117,7 @@ In TypeScript a worker runs from `sub.worker(...)`: create it when the server st
 When `await sub.start(workflow, input, id=...)` returns:
 
 - **Durable.** The run's head and its wakeup, a due entry, are created in the store ([architecture](architecture.md#clients)). On S3 these are two conditional `PutObject`s that S3 acknowledged, and the store contract requires an acknowledged create to survive a crash of the store and to be in every later listing (I-26): every pod finds the run, whatever happens to this one. On Redis with Sentinel or a cluster, the failover tests kill the primary during a stream of creates and check that no acknowledged create is lost and that creates are acknowledged again after the promotion ([Redis](redis.md)).
-- **Seen.** This pod's worker lists at once, and takes the run unless it is full or another pod leased it first. The other pods find it at their next scan, within `max_idle`: 30 s in `service` on `s3://`, at once on `h3://`, whose listings wait (I-18).
+- **Seen.** This pod's worker lists at once, and takes the run unless it is full or another pod leased it first. The other pods find it at their next scan, within `max_idle`: 30 s in `service` on `s3://`, at once on `b3://`, whose listings wait (I-18).
 - **Deduplicated.** A `start` with the same id, workflow, version, input and budget returns that run, and completes a start that stopped halfway; another workflow, version, input or budget raises `RunExists` (I-17). The input is compared as canonical JSON (RFC 8785), whichever host started it. A run is kept for its `retention` after it ends, 30 days by default, and a start of its id returns it all that time; once the store removed it, its id starts a new run: a redelivery later than the retention runs again, so give the workflow a `retention`, in whole days, past the provider's retry window. Starting a failed run again returns the failed run; `run.retry()` runs it again from its failed step, its recorded steps kept (I-17).
 - **Kept from its own end.** Each run counts its retention from its own end, a parent as a child: a parent is removed after its own retention even while a child it started with `abandon` still runs. That child's end, or a cancel, reaching the parent's id once removed, or a run that took the id since, is ignored without harm: a run consumes the end only of a child it started, and a parent's cancel reaches only a live child that names it. The same code started again under the parent's id, starting the same child, adopts it and gets its end, even when the child ended meanwhile (I-11, I-16).
 

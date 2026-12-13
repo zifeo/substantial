@@ -24,6 +24,7 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - run: cargo clippy -p substantial --no-default-features --all-targets -- -D warnings
       - run: cargo clippy -p substantial-wasm-sdk --target wasm32-unknown-unknown --all-targets -- -D warnings
       # The crate for wasm32 and its Wasm workflows: its other examples are native programs.
       - run: cargo clippy -p substantial --target wasm32-unknown-unknown --lib --example bounds --example edges --example failures --example receive_with_timeout --example same_source --example sleep_then_step --example verbs -- -D warnings
@@ -64,6 +65,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: docker compose -f dev/compose.yaml up -d --wait
       - run: cargo test --workspace --all-features
+      # The memory and directory stores alone, without the AWS SDK.
+      - run: cargo test -p substantial --no-default-features
       - name: Show the logs of the stores
         if: failure()
         run: docker compose -f dev/compose.yaml logs --timestamps

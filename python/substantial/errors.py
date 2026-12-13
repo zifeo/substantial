@@ -47,7 +47,7 @@ def _object(type_: str, details: Any) -> dict[str, Any] | None:
     raise ProtocolError(f"{type_} with details {details!r}, not an object")
 
 
-# § rabbgjpb2@tqks2
+# § rabbgjpb2@9jwn4
 class SubstantialError(Exception):
     """The base of every error Substantial raises, control flow excepted."""
 
@@ -140,6 +140,13 @@ class ContinuedAsNew(Control):
         # Into the highest version of its workflow the worker serves, for a loop that upgrades.
         self.highest = highest
         # § end b7wsejcvb.a
+
+
+class Abandoned(Control):
+    # § b7wsejcvb.c@fzddt
+    """Raised by `s.heartbeat()` in a step attempt the worker abandoned, by a cancel, its timeout,
+    its worker's shutdown grace or its replay dropped: the step should end, its outcome is
+    dropped."""
 
 
 class UndoFailed(SubstantialError):

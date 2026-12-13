@@ -1,6 +1,6 @@
 # Redis stores: operations and costs
 
-A Redis store performs the operations of every table of [the architecture](architecture.md), the core deciding them as on S3; its listings wait, as on `h3://`. Its rules are in I-26 of [the interfaces](interfaces.md). What each operation costs in commands and round trips:
+A Redis store performs the operations of every table of [the architecture](architecture.md), the core deciding them as on S3; its listings wait, as on `b3://`. Its rules are in I-26 of [the interfaces](interfaces.md). What each operation costs in commands and round trips:
 
 | Operation | Commands | Round trips |
 |---|---|---|

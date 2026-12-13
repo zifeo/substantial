@@ -12,11 +12,11 @@ A store is its URL, and the URL with `credentials` is all that defines it (I-16)
 
 - (b) Every part the URL table shows is required, and an unknown query parameter raises `ConfigError`.
 
-- (c) `credentials` is required by `s3://` and `h3://`, and refused by `memory://` and `file:` with `ConfigError`.
+- (c) `credentials` is required by `s3://` and `b3://`, and refused by `memory://` and `file:` with `ConfigError`.
 
 - (d) `memory://<ns>` names one namespace shared by every `Substantial` of the process that opens that name.
 
-- (e) Each component of an `s3://` or `h3://` namespace, as the URL writes it, matches `[A-Za-z0-9._-]+`, `.` and `..` excepted, and any other raises `ConfigError`.
+- (e) Each component of an `s3://` or `b3://` namespace, as the URL writes it, matches `[A-Za-z0-9._-]+`, `.` and `..` excepted, and any other raises `ConfigError`.
 
 Temporary keys from a role or a web identity expire. Refreshing before expiry rather than after a refused request keeps requests from failing at every rotation (I-16, the credentials provider). The margin is in the reference.
 
@@ -78,13 +78,13 @@ A tombstone only refuses a stale write until the key is created again or its dir
 
 - (c) ~~On `h3://` a waiting listing sends `x-substantial-wait-seconds` and the previous etag, and an answer without `x-substantial-listing-etag` is a store failure.~~
 
-- (d) On `h3://` a waiting listing sends `x-herald-wait-seconds` and the previous etag in `x-herald-wait-etag`, and an answer without `x-herald-listing-etag` is a store failure.
+- (d) On `b3://` a waiting listing sends `x-bunker-wait-seconds` and the previous etag in `x-bunker-wait-etag`, and an answer without `x-bunker-listing-etag` is a store failure.
 
-A listing followed by a get of each key it lists costs a round trip per key, and each get reads a state the listing did not see. An h3 server answers a listing that asks for them with the bodies of its objects of at most the asked size, read from the state of its page, each with the version the entry names, so the ETag the entry lists is the one a GetObject of it answers and a later cas can name it. It leaves an entry without a body when the object is larger, its caller may not read it, its version is gone, or the answer's budget is spent, so a reader still gets each key it found no body for. The asked size is the largest a server inlines, 64 KiB: a smaller one would only send more gets. A server whose settings predate the extension answers 501, and one that does not know it answers the listing alone, without its count.
+A listing followed by a get of each key it lists costs a round trip per key, and each get reads a state the listing did not see. A b3 server answers a listing that asks for them with the bodies of its objects of at most the asked size, read from the state of its page, each with the version the entry names, so the ETag the entry lists is the one a GetObject of it answers and a later cas can name it. It leaves an entry without a body when the object is larger, its caller may not read it, its version is gone, or the answer's budget is spent, so a reader still gets each key it found no body for. The asked size is the largest a server inlines, 64 KiB: a smaller one would only send more gets. A server whose settings predate the extension answers 501, and one that does not know it answers the listing alone, without its count.
 
-**§ <a id="yqchtxhbj">yqchtxhbj</a> On `h3://` a waiting listing that asks for its keys' values sends `x-herald-inline-bytes: 65536`, signed, and takes each body its page carries as the value of its entry's key, with the ETag the entry lists.**
+**§ <a id="m7564v31h">m7564v31h</a><a id="yqchtxhbj"></a> On `b3://` a waiting listing that asks for its keys' values sends `x-bunker-inline-bytes: 65536`, signed, and takes each body its page carries as the value of its entry's key, with the ETag the entry lists.**
 
-- (a) An answer without `x-herald-inline-count` carries no value, and one whose count differs from the bodies its document holds is a store failure.
+- (a) An answer without `x-bunker-inline-count` carries no value, and one whose count differs from the bodies its document holds is a store failure.
 
 - (b) A 501 to a listing that asks for values is sent again without asking, and the store asks no more while it is open.
 
@@ -98,7 +98,7 @@ A head is rewritten at every commit, and only if it is still the value its write
 
 A run's history lives in the store alone, so an object deleted or overwritten by a mistake, an operator, a tool or a store that ignores a condition would lose a run. Bucket versioning kept the previous version of every object for that. The head layout needs none: earlier runs live in their archives, an ambiguous write is resolved by comparing bytes, and the probe of `create` and `open` refuses a store that ignores a condition. Versioning is the only undo of an operator's mistake, and it keeps a version per commit, so it is the operator's choice, with the lifecycle rules of I-16 bounding what it keeps.
 
-**§ <a id="x79k6r9e5">x79k6r9e5</a> An S3 store, `s3://` as `h3://`, works the same on a bucket whose versioning is enabled, suspended or never enabled, and its adapter reads no versioning.**
+**§ <a id="ckxxjdr5z">ckxxjdr5z</a><a id="x79k6r9e5"></a> An S3 store, `s3://` as `b3://`, works the same on a bucket whose versioning is enabled, suspended or never enabled, and its adapter reads no versioning.**
 
 S3 removes a key only through a lifecycle rule of its bucket, and a key tagged with a retention no rule expires would be kept forever, its id refused to a new start forever. A worker cannot write the rules, which are the operator's, so it refuses to start rather than run what never expires.
 

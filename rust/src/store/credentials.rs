@@ -1,7 +1,10 @@
 use std::future::Future;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+#[cfg(feature = "s3")]
+use std::sync::Mutex;
 use std::time::SystemTime;
 
+#[cfg(feature = "s3")]
 use aws_credential_types::provider::{ProvideCredentials, error::CredentialsError, future};
 use chrono::{DateTime, TimeDelta, Utc};
 use futures::future::BoxFuture;
@@ -50,6 +53,7 @@ pub struct Keys {
 /// A function returning [`Keys`], called at open and again before any request made less than
 /// 5 minutes before the last keys' `expires_at`.
 #[derive(Clone)]
+#[cfg_attr(not(feature = "s3"), allow(dead_code))]
 pub struct Provider(Arc<ProviderFn>);
 
 /// The Redis password a provider returns; without `expires_at`, it is never asked for again.
@@ -150,12 +154,14 @@ impl std::fmt::Debug for Provider {
     }
 }
 
+#[cfg(feature = "s3")]
 /// How an S3 store signs: keys given once, or keys a provider refreshes.
 pub(crate) enum S3Auth {
     Static(aws_sdk_s3::config::Credentials),
     Refreshed(Arc<Refresh>),
 }
 
+#[cfg(feature = "s3")]
 fn sdk_keys(
     access_key_id: String,
     secret_access_key: String,
@@ -172,16 +178,19 @@ fn sdk_keys(
 
 impl Credentials {
     pub(crate) fn refuse(&self, url: &str) -> Result<()> {
-        // § e9ern38bz.c@faxk7
+        // § e9ern38bz.c@ne45j
         match self {
             Credentials::None => Ok(()),
             _ => Err(Error::ConfigError(format!("{url:?} takes no credentials"))),
         }
     }
+}
 
+#[cfg(feature = "s3")]
+impl Credentials {
     pub(crate) fn s3(&self) -> Result<S3Auth> {
         match self {
-            // § e9ern38bz.c@121bt
+            // § e9ern38bz.c@gwd1z
             Credentials::None => Err(Error::ConfigError(
                 "an S3 store needs credentials, Env, explicit or a provider".into(),
             )),
@@ -193,7 +202,7 @@ impl Credentials {
                 ))
             }
             Credentials::Env => {
-                // § kesrnhfsp.b@exhaw
+                // § kesrnhfsp.b@yg8mk
                 let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
                 let required = |name: &str| {
                     var(name).ok_or_else(|| Error::ConfigError(format!("{name} is not set")))
@@ -315,6 +324,7 @@ impl PasswordRefresh {
 // § one kesrnhfsp@7r9ew
 const REFRESH_BEFORE: TimeDelta = TimeDelta::minutes(5);
 
+#[cfg(feature = "s3")]
 /// The keys of a provider, refreshed before a request when they near their expiry.
 pub(crate) struct Refresh {
     provider: Provider,
@@ -323,15 +333,17 @@ pub(crate) struct Refresh {
     held: Mutex<Option<(aws_sdk_s3::config::Credentials, Option<DateTime<Utc>>)>>,
 }
 
+#[cfg(feature = "s3")]
 impl std::fmt::Debug for Refresh {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("Refresh")
     }
 }
 
+#[cfg(feature = "s3")]
 impl Refresh {
     fn usable(&self) -> bool {
-        // § kesrnhfsp@vfmxy
+        // § kesrnhfsp@h6wpm
         match &*self.held.lock().expect("never poisoned") {
             None => false,
             Some((_, None)) => true,
@@ -343,7 +355,7 @@ impl Refresh {
 
     /// Calls the provider unless the keys held are usable; its error is the request's.
     pub(crate) async fn fresh(&self) -> std::result::Result<(), String> {
-        // § kesrnhfsp.a@9gxfk
+        // § kesrnhfsp.a@efb3a
         if self.usable() {
             return Ok(());
         }
@@ -364,10 +376,12 @@ impl Refresh {
     }
 }
 
+#[cfg(feature = "s3")]
 /// What the SDK signs with: the keys `fresh` left, read at each request.
 #[derive(Debug)]
 pub(crate) struct Signing(pub(crate) Arc<Refresh>);
 
+#[cfg(feature = "s3")]
 impl ProvideCredentials for Signing {
     fn provide_credentials<'a>(&'a self) -> future::ProvideCredentials<'a>
     where

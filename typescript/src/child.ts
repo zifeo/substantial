@@ -144,7 +144,7 @@ export function start<I, O>(
   input: I | undefined,
   options: ChildOptions,
 ): Promise<Child<O>> {
-  // § bxb0ygj7m@zwy9c
+  // § bxb0ygj7m@vpf2h
   if (!(workflow instanceof Workflow)) {
     throw new InvalidArgument(`start takes a workflow, not ${workflow}`);
   }

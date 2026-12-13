@@ -292,17 +292,18 @@ async fn a_worker_that_dies_logs_and_fails_the_waits() {
         Err(Error::Protocol(m)) => assert_eq!(m, "the worker panicked: a bug"),
         other => panic!("{other:?}"),
     }
-    // What a readiness probe reads.
-    assert!(!worker.is_alive());
+    // Restarted once it served, its new loop dies before it serves, and stays dead: what a
+    // readiness probe reads.
+    common::eventually("the restarted loop dead", async || !worker.is_alive()).await;
     assert!(matches!(worker.error(), Some(Error::Protocol(_))));
-    let died: Vec<Line> = lines()
+    let died: Vec<String> = lines()
         .into_iter()
         .filter(|(_, level, message)| *level == Level::ERROR && message.starts_with("worker died"))
+        .map(|(.., message)| message)
         .collect();
-    assert_eq!(died.len(), 1, "{died:?}");
     assert_eq!(
-        died[0].2,
-        "worker died: unexpected core response: the worker panicked: a bug"
+        died,
+        ["worker died: unexpected core response: the worker panicked: a bug"; 2]
     );
     assert!(matches!(worker.shutdown().await, Err(Error::Protocol(_))));
 }

@@ -140,6 +140,11 @@ class _Replays:
             return
         self.running[c.run][0].committed.put_nowait(c)
 
+    def arrived(self, a: agent.AgentCommand.Arrived) -> None:
+        """Messages for a replay in progress; dropped once it is gone, as it may be already."""
+        if a.run in self.running:
+            self.running[a.run][0].arrived.put_nowait(a)
+
     def claimed(self, chain: str) -> None:
         if chain not in self.running:
             log.warning("claimed for chain %s, which has no replay", chain)
@@ -203,11 +208,17 @@ class Worker:
         # The machine of the running loop.
         self._machine: AgentMachine | None = None
         self._wake_pending = False
+        # Whether the running loop answered a scan or began a replay.
+        self._served = False
+        self._stopping = False
+        self._drain_until: int | None = None
+        # The inbox of the loop that reserved each run, which alone knows the reservation.
+        self._reserved: dict[str, Inbox[tuple[Any, ...]]] = {}
 
     @property
     def id(self) -> str:
-        """The id it writes in its leases, random per worker, which `run.holder()` names."""
-        # § one e7ebw8rxp@y3wg0
+        """The id its loop writes in its leases, new at each restart, which `run.holder()` names."""
+        # § one e7ebw8rxp@qgwe6
         return self._id
 
     @property
@@ -241,21 +252,51 @@ class Worker:
             if lingers and self._settings.lingering == 0:
                 raise ConfigError(f"workflow {name!r} lingers, and lingering is 0")
         # § end q6qn4p3r6.b
+        core, machine = self._agent()
+        self._task = self._clock.spawn(self._loop(core, machine), f"worker {self._id}")
+        self._task.add_done_callback(self._stopped)
+        return self._task
+
+    def _agent(self) -> tuple[Core, AgentMachine]:
         core = Core.new()
         waits = self._store.capabilities.wait
         prices = self._metering.prices
         config = agent_config(self._id, self._workflows, self._settings, waits, prices, self._seed)
         try:
-            machine = AgentMachine(core, config)
+            return core, AgentMachine(core, config)
         except CoreError as e:
             # The config is the worker's: one the core refuses, such as prices in a currency
             # outside ISO 4217, is a ConfigError where the worker starts.
             if e.kind == "INVALID":
                 raise ConfigError(e.message) from None
             raise
-        self._task = self._clock.spawn(self._run(core, machine), f"worker {self._id}")
-        self._task.add_done_callback(self._stopped)
-        return self._task
+
+    # A worker of a testing environment stays dead, as in the other hosts' environments.
+    _restarts = True
+
+    def _restart_id(self) -> str:
+        return secrets.token_hex(8)
+
+    async def _loop(self, core: Core, machine: AgentMachine) -> None:
+        first = True
+        while True:
+            self._served = False
+            try:
+                return await self._run(core, machine, first)
+            except Exception as error:
+                if not self._served or self._stopping or not self._restarts:
+                    # § pgv9r1j12.d@h5jc6
+                    raise
+                # § pgv9r1j12.c@21bnt
+                log.error("worker %s stopped: %s", self._id, error, exc_info=error)
+                self._died(error)
+                # A step of the dead loop may still run in its thread, under the dead loop's id.
+                self._id = self._restart_id()
+                self._events, self._wake_pending = Inbox(), False
+                if self._drain_until is not None:
+                    self._events.put_nowait(("drain", self._drain_until))
+                core, machine = self._agent()
+                first = False
 
     def _stopped(self, task: asyncio.Task) -> None:
         """Makes a worker that dies loud at once: its error is logged and fails the waits of
@@ -284,21 +325,28 @@ class Worker:
         once: in a `testing.Env`, the loop runs only while the environment settles."""
         if self._machine is None:
             return None
-        return self._machine.reserve(run_id, workflow, version, self._clock.now())
+        lease = self._machine.reserve(run_id, workflow, version, self._clock.now())
+        if lease is not None:
+            self._reserved[run_id] = self._events
+        return lease
 
     def _started(self, run_id: str, head: bytes, etag: str) -> None:
         """The head a reserved start created, and the etag its create answered."""
-        self._events.put_nowait(("started", run_id, head, etag))
+        self._reserved.pop(run_id).put_nowait(("started", run_id, head, etag))
 
     def _unreserve(self, run_id: str) -> None:
         """A reserved start that created no head."""
-        self._events.put_nowait(("unreserve", run_id))
+        self._reserved.pop(run_id).put_nowait(("unreserve", run_id))
+
+    def _ask_shutdown(self) -> None:
+        self._stopping = True
+        self._events.put_nowait(("shutdown",))
 
     async def shutdown(self) -> None:
         """Starts no new replay and lets the steps in flight end within `shutdown_grace`."""
         if self._task is None:
             raise RuntimeError(f"worker {self._id} was never started")
-        self._events.put_nowait(("shutdown",))
+        self._ask_shutdown()
         await self._task
 
     async def drain(self, *, within: timedelta) -> None:
@@ -306,13 +354,14 @@ class Worker:
         of a crashed worker whose claim expires by then, then stops as `shutdown` does once
         nothing is due by then and nothing is in flight; raises the worker's error if it died.
         Starts the worker if it was not."""
-        # § cjtegwkna@yqxc4
+        # § cjtegwkna@fyf2q
         if not isinstance(within, timedelta) or within < timedelta(0):
             raise InvalidArgument(f"within is a timedelta, not negative, not {within!r}")
         task = self._task if self._task is not None else self._start()
-        self._events.put_nowait(("drain", self._clock.now().ms + millis(within)))
+        self._drain_until = self._clock.now().ms + millis(within)
+        self._events.put_nowait(("drain", self._drain_until))
         # § end cjtegwkna
-        # § cjtegwkna.a@8yjbn
+        # § cjtegwkna.a@8swmq
         try:
             await asyncio.shield(task)
         except asyncio.CancelledError:
@@ -322,12 +371,12 @@ class Worker:
 
     async def serve(self) -> None:
         """Runs until a SIGTERM or a Ctrl-C (SIGINT), or until cancelled, then shuts down."""
-        # § dh7y75pvn.a@3p04x
+        # § dh7y75pvn.a@mdf6a
         task = self._start()
         loop = asyncio.get_running_loop()
-        # § one k6m3smdpk@j61x2
+        # § one k6m3smdpk@gp4bt
         for sig in (signal.SIGTERM, signal.SIGINT):
-            loop.add_signal_handler(sig, self._events.put_nowait, ("shutdown",))
+            loop.add_signal_handler(sig, self._ask_shutdown)
         try:
             await asyncio.shield(task)
         except asyncio.CancelledError:
@@ -354,7 +403,7 @@ class Worker:
         )
         # § end yp7fv5sa7.c
 
-    async def _run(self, core: Core, machine: AgentMachine) -> None:
+    async def _run(self, core: Core, machine: AgentMachine, first: bool) -> None:
         clock, events = self._clock, self._events
         replays = _Replays(
             core,
@@ -378,13 +427,14 @@ class Worker:
         try:
             # A start reserves only while the loop runs: in a `testing.Env`, while it settles.
             self._machine = machine
-            # § cfdckf61n.c@e6bw1
-            retentions = [r for r in self._workflows.retentions.values() if r is not None]
-            # Before it serves anything: a run written with a retention no rule expires would
-            # never be removed. A `create` or `open` a crash stops halfway leaves its probe keys,
-            # `probe/<id>/`, which only their expiry of 1 day removes.
-            await self._store.check_expiry([*retentions, self._settings.retention, 1])
-            # § end cfdckf61n.c
+            if first:
+                # § cfdckf61n.c@qq77n
+                retentions = [r for r in self._workflows.retentions.values() if r is not None]
+                # Before it serves anything: a run written with a retention no rule expires
+                # would never be removed. A `create` or `open` a crash stops halfway leaves its
+                # probe keys, `probe/<id>/`, which only their expiry of 1 day removes.
+                await self._store.check_expiry([*retentions, self._settings.retention, 1])
+                # § end cfdckf61n.c
             while True:
                 command = machine.next(clock.now())
                 which = command.WhichOneof("command")
@@ -395,8 +445,11 @@ class Worker:
                 elif which == "replay":
                     r = command.replay
                     replays.spawn(r.run, r.input, r.due_at if r.HasField("due_at") else None)
+                    self._served = True
                 elif which == "committed":
                     replays.committed(command.committed)
+                elif which == "arrived":
+                    replays.arrived(command.arrived)
                 elif which == "resume":
                     replays.resume(command.resume)
                 elif which == "release":
@@ -406,6 +459,7 @@ class Worker:
                 elif which == "scanned":
                     scanned = command.scanned
                     self._metering.tell(Scan(workflow=scanned.workflow, due=scanned.due))
+                    self._served = True
                 elif which == "skewed":
                     self._skewed(command.skewed)
                 elif which == "stop_replay":
@@ -420,7 +474,7 @@ class Worker:
                         await clock.wait({events.signal()}, at)
                     if events.empty():
                         if past_grace and clock.elapsed() >= grace_ends:  # type: ignore[operator]
-                            # § dh7y75pvn.b@ya53h
+                            # § dh7y75pvn.b@8k5es
                             replays.stop_all()
                             grace_ends = clock.elapsed() + grace
                         continue
@@ -450,7 +504,7 @@ class Worker:
                     elif kind == "drain":
                         machine.drain(layout.Time(ms=event[1]))
                     elif kind == "shutdown" and grace_ends is None:
-                        # § dh7y75pvn@x69xy
+                        # § dh7y75pvn@ck57f
                         grace = millis(self._settings.shutdown_grace)
                         grace_ends = clock.elapsed() + grace
                         machine.shutdown()

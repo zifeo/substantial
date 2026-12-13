@@ -1,4 +1,4 @@
-// What the S3 adapter does beyond the shared contract; all but URL parsing and the fake h3 server
+// What the S3 adapter does beyond the shared contract; all but URL parsing and the fake b3 server
 // on the RustFS `SUBSTANTIAL_S3_URL` names (see `dev/compose.yaml`).
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
@@ -16,11 +16,11 @@ import {
 import { openStore } from "../src/stores/open.ts";
 import { parseS3Url } from "../src/stores/s3.ts";
 import { StoreFailure } from "../src/stores/store.ts";
-import { FakeH3, signedHeaders } from "./fake_h3.ts";
+import { FakeB3, signedHeaders } from "./fake_b3.ts";
 import { kind, LONG, s3Url, script, tempDir, value } from "./helpers.ts";
 
 test("URLs need every part", () => {
-  assert.deepEqual(parseS3Url("h3+http://127.0.0.1:9/b/ns/sub?region=r"), {
+  assert.deepEqual(parseS3Url("b3+http://127.0.0.1:9/b/ns/sub?region=r"), {
     endpoint: "http://127.0.0.1:9",
     host: "127.0.0.1:9",
     bucket: "b",
@@ -33,7 +33,7 @@ test("URLs need every part", () => {
   assert.equal(aws.wait, false);
   assert.equal(parseS3Url("s3+http://[::1]:9000/b/ns?region=r").endpoint, "http://[::1]:9000");
   assert.equal(parseS3Url("s3://h:443/b/ns?region=r").host, "h", "the default port is implied");
-  assert.equal(parseS3Url("h3://h/b/ns?region=r").wait, true);
+  assert.equal(parseS3Url("b3://h/b/ns?region=r").wait, true);
   assert.equal(parseS3Url(`s3://h/b/ns?region=${"r".repeat(63)}`).region, "r".repeat(63));
   assert.equal(parseS3Url("s3://h/b/a.b-c_D/e9?region=r").namespace, "a.b-c_D/e9");
   const refused = [
@@ -64,21 +64,21 @@ test("URLs need every part", () => {
     "s3+https://h/b/ns?region=r",
     "gs://h/b/ns?region=r",
     "s3://s3express-use1-az4.us-east-1.amazonaws.com/b--use1-az4--x-s3/ns?region=us-east-1",
-    "h3://h/b--x-s3/ns?region=r",
+    "b3://h/b--x-s3/ns?region=r",
     "s3://h/b/my ns?region=r",
     "s3://h/b/caf%C3%A9?region=r",
     "s3://h/b/a/../c?region=r",
     "s3://h/b/./c?region=r",
     "s3://h/b/c/.?region=r",
-    "h3://h/b/a b?region=r",
+    "b3://h/b/a b?region=r",
   ];
   for (const url of refused) assert.throws(() => parseS3Url(url), ConfigError, url);
 });
 
 test("each operation is one request", async () => {
-  const h3 = await FakeH3.start();
+  const b3 = await FakeB3.start();
   const credentials = new Credentials({ accessKeyId: "fake", secretAccessKey: "fake-secret" });
-  const store = await openStore(h3.url("ns"), credentials);
+  const store = await openStore(b3.url("ns"), credentials);
   try {
     const a = new TextEncoder().encode("a");
     assert.equal(kind(await store.create("q/a", a, undefined)), "created");
@@ -88,10 +88,10 @@ test("each operation is one request", async () => {
     assert.deepEqual((await store.list("q/", { maxKeys: 10 })).keys, ["q/a"]);
     await store.list("q/", { maxKeys: 10, wait: { seconds: 0 } });
     await store.delete("q/a");
-    assert.deepEqual(h3.methods, ["PUT", "PUT", "GET", "GET", "GET", "GET", "DELETE"]);
+    assert.deepEqual(b3.methods, ["PUT", "PUT", "GET", "GET", "GET", "GET", "DELETE"]);
   } finally {
     await store.close();
-    await h3.close();
+    await b3.close();
   }
 });
 
@@ -170,9 +170,9 @@ for (const ambient of AMBIENT) {
     writeFileSync(config, "[default]\ns3 =\n  use_accelerate_endpoint = true\n");
     const before = process.env[name];
     process.env[name] = setting === "accelerate" ? config : setting;
-    const h3 = await FakeH3.start();
+    const b3 = await FakeB3.start();
     const credentials = new Credentials({ accessKeyId: "fake", secretAccessKey: "fake-secret" });
-    const store = await openStore(h3.url("ambient"), credentials);
+    const store = await openStore(b3.url("ambient"), credentials);
     try {
       assert.equal(
         kind(await store.create("q/a", new TextEncoder().encode("a"), undefined)),
@@ -181,7 +181,7 @@ for (const ambient of AMBIENT) {
       assert.deepEqual(await value(store, "q/a"), new TextEncoder().encode("a"));
     } finally {
       await store.close();
-      await h3.close();
+      await b3.close();
       if (before === undefined) delete process.env[name];
       else process.env[name] = before;
     }
@@ -194,22 +194,22 @@ test("the AWS environment and files name no app in the user agent", async () => 
   const ambient = { AWS_CONFIG_FILE: config, AWS_PROFILE: "default", AWS_SDK_UA_APP_ID: "fromenv" };
   const before = Object.fromEntries(Object.keys(ambient).map((name) => [name, process.env[name]]));
   Object.assign(process.env, ambient);
-  const h3 = await FakeH3.start();
+  const b3 = await FakeB3.start();
   const credentials = new Credentials({ accessKeyId: "fake", secretAccessKey: "fake-secret" });
-  const store = await openStore(h3.url("ambient"), credentials);
+  const store = await openStore(b3.url("ambient"), credentials);
   try {
     await store.create("q/a", new TextEncoder().encode("a"), undefined);
     await store.list("q/", { maxKeys: 10 });
-    const agents = h3.requests.map((headers) => headers["user-agent"] ?? "");
+    const agents = b3.requests.map((headers) => headers["user-agent"] ?? "");
     assert.ok(agents.length > 0);
-    // § e9ern38bz@tej1c
+    // § e9ern38bz@n6bv8
     assert.ok(
       agents.every((agent) => !agent.includes("app/")),
       String(agents),
     );
   } finally {
     await store.close();
-    await h3.close();
+    await b3.close();
     for (const [name, value] of Object.entries(before)) {
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
@@ -271,52 +271,52 @@ test("listings go past one page", async () => {
   await store.close();
 });
 
-test("h3 needs the listing etag of a waiting listing", async () => {
-  const store = await openStore(await s3Url("h3"), "env");
+test("b3 needs the listing etag of a waiting listing", async () => {
+  const store = await openStore(await s3Url("b3"), "env");
   assert.equal(store.capabilities.wait, true);
   await store.create("q/a", new TextEncoder().encode("a"), undefined);
   assert.deepEqual((await store.list("q/", { maxKeys: 10 })).keys, ["q/a"]);
   await assert.rejects(
     store.list("q/", { maxKeys: 10, wait: { seconds: 1 } }),
-    /x-herald-listing-etag/,
+    /x-bunker-listing-etag/,
   );
   await store.close();
 });
 
 test("waiting listings send and answer the wait headers", async () => {
-  const h3 = await FakeH3.start();
+  const b3 = await FakeB3.start();
   const credentials = new Credentials({ accessKeyId: "fake", secretAccessKey: "fake-secret" });
-  const store = await openStore(h3.url("ns"), credentials);
-  const s3 = await openStore(h3.url("ns").replace("h3+http", "s3+http"), credentials);
+  const store = await openStore(b3.url("ns"), credentials);
+  const s3 = await openStore(b3.url("ns").replace("b3+http", "s3+http"), credentials);
   try {
     await store.create("q/a&b", new TextEncoder().encode("x"), undefined);
     const first = await store.list("q/", { maxKeys: 10, wait: { seconds: 5 } });
     assert.deepEqual(first.keys, ["q/a&b"]);
     assert.ok(first.etag);
-    assert.equal(h3.listed.at(-1)?.headers["x-herald-wait-etag"], undefined);
+    assert.equal(b3.listed.at(-1)?.headers["x-bunker-wait-etag"], undefined);
     const listing = await store.list("q/", { maxKeys: 10, wait: { seconds: 0, etag: "e1" } });
     assert.deepEqual(listing, first);
-    const headers = h3.listed.at(-1)?.headers ?? {};
+    const headers = b3.listed.at(-1)?.headers ?? {};
     assert.deepEqual(
-      [headers["x-herald-wait-seconds"], headers["x-herald-wait-etag"]],
+      [headers["x-bunker-wait-seconds"], headers["x-bunker-wait-etag"]],
       ["0", "e1"],
     );
-    for (const name of ["x-herald-wait-seconds", "x-herald-wait-etag"]) {
+    for (const name of ["x-bunker-wait-seconds", "x-bunker-wait-etag"]) {
       assert.ok(signedHeaders(headers).includes(name), name);
     }
-    const sent = h3.requests.length;
+    const sent = b3.requests.length;
     for (const wait of [{ seconds: 21 }, { seconds: 5, etag: "e\n1" }]) {
       await assert.rejects(store.list("q/", { maxKeys: 10, wait }), StoreFailure);
     }
     await assert.rejects(store.list("q/", { maxKeys: 1001, wait: { seconds: 5 } }), StoreFailure);
-    assert.equal(h3.requests.length, sent, "refused before any request");
+    assert.equal(b3.requests.length, sent, "refused before any request");
     await assert.rejects(s3.list("q/", { maxKeys: 10, wait: { seconds: 5 } }), StoreFailure);
     await store.close();
     await assert.rejects(store.get("k"), /closed/, "a closed store refuses every operation");
   } finally {
     await store.close();
     await s3.close();
-    await h3.close();
+    await b3.close();
   }
 });
 

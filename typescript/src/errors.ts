@@ -22,7 +22,7 @@ export function makeFailure(
   return { type, message, retryable, details: details as Record<string, unknown> };
 }
 
-// § rabbgjpb2@mcgwm
+// § rabbgjpb2@nka0y
 /** The base of every error Substantial raises, control flow excepted. */
 export class SubstantialError extends Error {
   constructor(message: string) {
@@ -206,6 +206,15 @@ export function runFailedCause(type: string, details: unknown): Failure | undefi
 
 export class NonDeterminism extends SubstantialError {}
 export class NotInWorkflow extends SubstantialError {}
+/** `heartbeat()` in a step attempt the worker abandoned: a cancel resolved its call, its timeout
+ * or its worker's `shutdownGrace` passed, or its replay ended. The attempt's outcome is dropped:
+ * let the step unwind. */
+export class Abandoned extends Control {
+  constructor() {
+    // § b7wsejcvb.c@928ty
+    super("the step attempt was abandoned");
+  }
+}
 export class RunExists extends SubstantialError {
   constructor(id: string) {
     super(`id ${id} is taken by another workflow, version or input`);

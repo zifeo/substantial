@@ -167,6 +167,11 @@ impl<T: Send + 'static> Task<T> {
         self.abort.abort();
     }
 
+    /// What aborts it, kept apart from the task.
+    pub(crate) fn aborter(&self) -> AbortHandle {
+        self.abort.clone()
+    }
+
     /// Waits on the real clock until it returned.
     pub(crate) async fn returned(&self) {
         Clock::Real.wait(&[self.done()], None).await;

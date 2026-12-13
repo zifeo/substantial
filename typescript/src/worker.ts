@@ -72,7 +72,7 @@ export function agentConfig(
     workflows: workflows.served().map(({ retention, linger, ...served }) => ({
       ...served,
       ...(retention === undefined ? {} : { retention: retentionOf(retention) }),
-      // § one q6qn4p3r6.a@4cx61
+      // § one q6qn4p3r6.a@sp6jf
       lingerMs: BigInt((linger ?? s.linger).ms),
     })),
     concurrency: s.concurrency,
@@ -115,9 +115,9 @@ function hex(bytes: Uint8Array): string {
 
 /** What a worker tells the namespace that made it. */
 export interface WorkerHooks {
-  /** Its loop ended, whether it shut down or died. */
+  /** It stopped for good: it shut down, or its loop died and was not restarted. */
   stopped(): void;
-  /** Its loop died with `error`. */
+  /** A loop of it died with `error`, whether restarted or not. */
   died(error: unknown): void;
 }
 
@@ -218,10 +218,12 @@ export class Worker {
   readonly #settings: Settings;
   readonly #hooks: WorkerHooks;
   readonly #metering: Metering;
+  readonly #reincarnate: (() => Incarnation) | undefined;
   #events = new Inbox<Event>();
   #loop: Promise<void> = Promise.resolve();
   #running = false;
   #failure: { error: unknown } | undefined;
+  #leaving = false;
   #wakePending = false;
   #clock: Clock = REAL;
   /** The machine of the running loop. */
@@ -230,8 +232,10 @@ export class Worker {
   /** The horizon of a drain asked for, which a life Chaos starts in place of another drains to. */
   #drainUntil: number | undefined;
 
+  /** `reincarnate` gives the life a loop that dies is restarted as; none, it stays dead. */
   constructor(
     incarnation: Incarnation,
+    reincarnate: (() => Incarnation) | undefined,
     workflows: Workflows,
     settings: Settings,
     hooks: WorkerHooks,
@@ -241,15 +245,16 @@ export class Worker {
     this.#settings = settings;
     this.#hooks = hooks;
     this.#metering = metering;
-    this.#start(incarnation);
+    this.#reincarnate = reincarnate;
+    this.#start(incarnation, true);
   }
 
   static {
     wakeWorker = (worker) => worker.#wake();
-    // § one c46hgkfse@6jf49
+    // § one c46hgkfse@y3fjx
     wakeWorkerOn = (worker, workflow) => worker.#events.push({ kind: "wakeWorkflow", workflow });
-    restartWorker = (worker, incarnation) => worker.#start(incarnation);
-    leaveWorker = (worker, graceMs) => worker.#events.push({ kind: "shutdown", graceMs });
+    restartWorker = (worker, incarnation) => worker.#start(incarnation, true);
+    leaveWorker = (worker, graceMs) => worker.#leave(graceMs);
     workerPending = (worker) => !worker.#events.empty;
     drainWorker = (worker, within) => worker.#drain(within);
     endedWorker = (worker) => worker.#ended();
@@ -262,11 +267,11 @@ export class Worker {
     unreserveOn = (worker, run) => worker.#events.push({ kind: "unreserve", run });
   }
 
-  #start(incarnation: Incarnation): void {
+  #start(incarnation: Incarnation, checkExpiry: boolean): void {
     const { core, store, clock, id } = incarnation;
     const waits = store.capabilities.wait;
     const s = this.#settings;
-    // § q6qn4p3r6.b@ebq90
+    // § q6qn4p3r6.b@hq65d
     for (const { name, linger } of this.#workflows.served()) {
       if ((linger ?? s.linger).ms > 0 && s.lingering === 0) {
         throw new ConfigError(`workflow ${JSON.stringify(name)} lingers, and lingering is 0`);
@@ -301,8 +306,9 @@ export class Worker {
     this.#running = true;
     const host = { store, stepTimeout: s.stepTimeout, metering: this.#metering };
     const replays = new Replays(core, this.#workflows, events, host, clock);
+    const life = { served: false };
     const loop = clock.spawn(
-      () => this.#run(machine, replays, first, clock, store, events),
+      () => this.#run(machine, replays, first, clock, store, events, checkExpiry, life),
       `${LOOP}${id}`,
     );
     this.#loop = loop.settled.then(() => {
@@ -311,16 +317,29 @@ export class Worker {
       try {
         loop.result();
       } catch (error) {
-        // § pgv9r1j12@qttet
-        this.#failure = { error };
+        // § pgv9r1j12@yxt84
         console.error(`substantial: worker ${id} died:`, error);
         this.#hooks.died(error);
+        if (life.served && !this.#leaving && this.#reincarnate !== undefined) {
+          // § pgv9r1j12.c@0m1k3
+          try {
+            this.#start(this.#reincarnate(), false);
+            return;
+          } catch (e) {
+            console.error(`substantial: worker ${id} could not restart:`, e);
+            this.#hooks.died(e);
+            this.#failure = { error: e };
+          }
+        } else {
+          // § pgv9r1j12.d@hnf2b
+          this.#failure = { error };
+        }
       }
       this.#hooks.stopped();
     });
   }
 
-  /** The id it writes in its leases, random per worker, which `run.holder()` names. */
+  /** The id its loop writes in its leases, new at each restart, which `run.holder()` names. */
   get id(): string {
     // § one e7ebw8rxp@8atx6
     return this.#id;
@@ -346,15 +365,24 @@ export class Worker {
   }
 
   async #ended(): Promise<void> {
-    await this.#loop;
-    // § one cjtegwkna.a@5bk8s
+    // A restart replaces the loop awaited.
+    for (let loop = this.#loop; ; loop = this.#loop) {
+      await loop;
+      if (loop === this.#loop) break;
+    }
+    // § one cjtegwkna.a@p2dbx
     if (this.#failure !== undefined) throw this.#failure.error;
   }
 
   /** Starts no new replay and lets the steps in flight end within `shutdownGrace`. */
   shutdown(): Promise<void> {
-    this.#events.push({ kind: "shutdown" });
+    this.#leave();
     return this.#ended();
+  }
+
+  #leave(graceMs?: number): void {
+    this.#leaving = true;
+    this.#events.push(graceMs === undefined ? { kind: "shutdown" } : { kind: "shutdown", graceMs });
   }
 
   /** Serves every run due now or within `within`, those its own work makes due, and those of a
@@ -377,9 +405,9 @@ export class Worker {
 
   /** Runs until a SIGTERM or a Ctrl-C (SIGINT), or until `shutdown()`, then shuts down. */
   async serve(): Promise<void> {
-    // § dh7y75pvn.a@84x6g
-    // § k6m3smdpk@rgcf3
-    const terminate = () => this.#events.push({ kind: "shutdown" });
+    // § dh7y75pvn.a@hyktz
+    // § k6m3smdpk@zh24g
+    const terminate = () => this.#leave();
     process.on("SIGTERM", terminate);
     // § end k6m3smdpk
     process.on("SIGINT", terminate);
@@ -398,6 +426,8 @@ export class Worker {
     clock: Clock,
     store: Store,
     events: Inbox<Event>,
+    checkExpiry: boolean,
+    life: { served: boolean },
   ): Promise<void> {
     let grace = 0;
     let graceEnds: number | undefined;
@@ -405,13 +435,15 @@ export class Worker {
     // settles.
     this.#machine = machine;
     try {
-      // § cfdckf61n.c@gnfqa
-      // Before it serves anything: a run written with a retention no rule expires would never be
-      // removed. A `create` or `open` a crash stops halfway leaves its probe keys, `probe/<id>/`,
-      // which only their expiry of 1 day removes.
-      const retentions = this.#workflows.served().flatMap(({ retention: r }) => r ?? []);
-      await store.checkExpiry([...retentions, this.#settings.retention, 1]);
-      // § end cfdckf61n.c
+      if (checkExpiry) {
+        // § cfdckf61n.c@e1g5a
+        // Before it serves anything: a run written with a retention no rule expires would never be
+        // removed. A `create` or `open` a crash stops halfway leaves its probe keys, `probe/<id>/`,
+        // which only their expiry of 1 day removes.
+        const retentions = this.#workflows.served().flatMap(({ retention: r }) => r ?? []);
+        await store.checkExpiry([...retentions, this.#settings.retention, 1]);
+        // § end cfdckf61n.c
+      }
       for (let command = first; ; command = machine.next(time(clock.now()))) {
         const c = command.command;
         switch (c.case) {
@@ -431,9 +463,13 @@ export class Worker {
           case "replay":
             if (c.value.input === undefined) throw new ProtocolError("replay without input");
             replays.spawn(c.value.run, c.value.input, c.value.dueAt);
+            life.served = true;
             break;
           case "committed":
             replays.committed(c.value);
+            break;
+          case "arrived":
+            replays.arrived(c.value);
             break;
           case "resume":
             replays.resume(c.value);
@@ -445,7 +481,9 @@ export class Worker {
             replays.claimed(c.value);
             break;
           case "scanned":
+            // After its observer heard of it: one that throws at each scan would restart it forever.
             this.#metering.tell(new Scan(c.value.workflow, c.value.due));
+            life.served = true;
             break;
           case "skewed": {
             const { run: left, current, segmentAt, now } = c.value;
@@ -459,7 +497,7 @@ export class Worker {
                 "by more than claim_skew",
             );
             // The agent released the run already: telling is all there is to do.
-            // § yp7fv5sa7.c@yjbdj
+            // § yp7fv5sa7.c@bkf6w
             this.#metering.tell(new Skewed(left, current, at, clockNow));
             break;
           }
@@ -476,7 +514,7 @@ export class Worker {
             const event = events.take();
             if (event === undefined) {
               if (graceEnds !== undefined && pastGrace && clock.elapsed() >= graceEnds) {
-                // § dh7y75pvn.b@613gy
+                // § dh7y75pvn.b@nd0fw
                 replays.stopAll();
                 graceEnds = clock.elapsed() + grace;
               }
@@ -516,7 +554,7 @@ export class Worker {
                 break;
               case "shutdown":
                 if (graceEnds === undefined) {
-                  // § dh7y75pvn@v8z73
+                  // § dh7y75pvn@j3zkh
                   grace = event.graceMs ?? this.#settings.shutdownGrace.ms;
                   graceEnds = clock.elapsed() + grace;
                   machine.shutdown();

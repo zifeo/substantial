@@ -183,7 +183,7 @@ test("a worker checks the rule of the probe keys at start", async () => {
   const run = await sub.start(example);
   assert.equal(await run.result({ timeout: LONG }), 1);
   await worker.shutdown();
-  // § cfdckf61n.c@ppe55
+  // § cfdckf61n.c@8e7at
   assert.equal(store.checked.length, 1, JSON.stringify(store.checked));
   const [days] = store.checked;
   assert.ok(days?.includes(30) && days.includes(1), JSON.stringify(days));
@@ -254,10 +254,10 @@ test("a worker on a waiting store lists with waits", async () => {
       if (wait !== undefined) {
         // The worker's own: the client's `result` waits on the run's key too.
         if (prefix.startsWith("queues/")) waits.push(wait);
-        // A stand-in for an h3 server: answers after a short wait whatever changed.
+        // A stand-in for a b3 server: answers after a short wait whatever changed.
         await sleep(50);
       }
-      // As an h3 server's, the etag covers the ETags of the keys listed: a rewrite changes it.
+      // As a b3 server's, the etag covers the ETags of the keys listed: a rewrite changes it.
       const etags = [];
       for (const key of listing.keys) etags.push([key, (await this.get(key))?.etag]);
       if (prefix.startsWith("queues/")) answered.add(JSON.stringify(etags));
@@ -304,11 +304,56 @@ test("a worker that dies fails the waits pending on its namespace", async () => 
     const began = performance.now();
     await assert.rejects(pending, (e) => e === trap);
     assert.ok(performance.now() - began < 2000, "failed at once, not at the timeout");
-    assert.ok(errors.some(([what, e]) => /worker \w+ died:/.test(String(what)) && e === trap));
+    // Its loop restarts once it served, then dies for good before it serves again.
+    await eventually("a worker dead for good", () => worker.error !== undefined);
+    const deaths = errors.filter(
+      ([what, e]) => /worker \w+ died:/.test(String(what)) && e === trap,
+    );
+    assert.equal(deaths.length, 2);
     // What a readiness probe reads.
     assert.ok(!worker.alive);
     assert.equal(worker.error, trap);
     await assert.rejects(worker.shutdown(), (e) => e === trap);
+  } finally {
+    AgentMachine.prototype.feed = feed;
+    console.error = error;
+  }
+});
+
+test("a worker whose loop dies once it served restarts under a new id", async () => {
+  const { AgentMachine } = await import("../src/machines.ts");
+  const feed = AgentMachine.prototype.feed;
+  const trap = new Error("injected trap");
+  const error = console.error;
+  console.error = () => {};
+  try {
+    const waiting = workflow("restarts-waiting", async (c) => {
+      await c.step("first", () => null);
+      return await c.receive<number>("go");
+    });
+    const sub = await Substantial.create("memory://worker-restarts");
+    const worker = script(sub, [waiting, example], {
+      claimTtl: milliseconds(200),
+      claimSkew: milliseconds(0),
+      linger: seconds(30),
+    });
+    const run = await sub.start(waiting);
+    const pending = run.result({ timeout: LONG });
+    await eventually("a suspended run", async () => (await run.status()) === "suspended");
+    const dead = worker.id;
+    assert.equal(await run.holder(), dead, "the run lingers under the lease of the dying loop");
+    AgentMachine.prototype.feed = () => {
+      AgentMachine.prototype.feed = feed;
+      throw trap;
+    };
+    await assert.rejects(pending, (e) => e === trap);
+    assert.notEqual(worker.id, dead);
+    assert.ok(worker.alive);
+    assert.equal(worker.error, undefined);
+    assert.equal(await (await sub.start(example)).result({ timeout: LONG }), 1);
+    await run.send("go", 7);
+    assert.equal(await run.result({ timeout: LONG }), 7);
+    await worker.shutdown();
   } finally {
     AgentMachine.prototype.feed = feed;
     console.error = error;
@@ -353,6 +398,7 @@ test("a result wait abandoned when its worker dies stops listing", async () => {
       throw new Error("injected trap");
     };
     await assert.rejects(pending, /injected trap/);
+    await eventually("a worker dead for good", () => worker.error !== undefined);
     const after = store.resultWaits.length;
     await sleep(200);
     assert.equal(store.resultWaits.length, after, "no listing after the wait was abandoned");
@@ -438,7 +484,7 @@ test("result cuts its wait at the timeout", async () => {
   const run = await sub.start(example);
   store.slow = true;
   const began = performance.now();
-  // § hnjtggsx7@j9ytj
+  // § hnjtggsx7@wj7pe
   await assert.rejects(run.result({ timeout: milliseconds(50) }), WaitTimeout);
   const deadline = began + 50;
   assert.ok(performance.now() - began < 200, `${performance.now() - began} ms`);
@@ -473,7 +519,7 @@ test("result stops the retries of its read at the timeout", async () => {
   const run = await sub.start(example);
   store.transient = true;
   const began = performance.now();
-  // § hnjtggsx7@fq26j
+  // § hnjtggsx7@7zdnx
   await assert.rejects(run.result({ timeout: milliseconds(50) }), WaitTimeout);
   const deadline = began + 50;
   assert.ok(
@@ -512,6 +558,7 @@ function aheadBy(by: number): Host {
     worker: (module, s, workflows, settings, hooks, metering) =>
       new Worker(
         { core: module.instantiate(), store: s, clock: new Ahead(by), id: "ahead" },
+        undefined,
         workflows,
         settings,
         hooks,

@@ -102,6 +102,13 @@ pub enum Error {
     /// Control flow of `continue_as_new` and `iterate`: returned from the workflow, never handled.
     #[error("continued as new")]
     ContinuedAsNew(Continuation),
+    // § b7wsejcvb.c@bwxd6
+    /// `s::heartbeat()` in a step attempt the worker abandoned: past its timeout or its
+    /// worker's `shutdown_grace`, its call resolved by a cancel, or its replay dropped. Its outcome
+    /// is dropped, so the step may as well return.
+    #[error("the step attempt was abandoned")]
+    Abandoned,
+    // § end b7wsejcvb.c
     // § end b7wsejcvb
     #[error("non-determinism: {0}")]
     NonDeterminism(String),
@@ -241,6 +248,7 @@ impl Error {
                 limit: *limit,
             },
             Error::NotInWorkflow => Error::NotInWorkflow,
+            Error::Abandoned => Error::Abandoned,
             Error::NotCompressible(m) => Error::NotCompressible(m.clone()),
             Error::StoreError(m) => Error::StoreError(m.clone()),
             Error::LayoutError(m) => Error::LayoutError(m.clone()),

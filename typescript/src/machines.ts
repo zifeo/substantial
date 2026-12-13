@@ -145,6 +145,12 @@ export class RunMachine extends Machine<run.RunRequest, run.RunResponse> {
     this.expect(create(run.RunRequestSchema, { request: { case: "arrived", value } }), "done");
   }
 
+  /** The messages of `AgentCommand.arrived`, cancels that reached the run while its replay runs. */
+  interrupted(messages: run.InboxMessage[]): void {
+    const value = create(run.RunRequest_InterruptedSchema, { messages });
+    this.expect(create(run.RunRequestSchema, { request: { case: "interrupted", value } }), "done");
+  }
+
   next(now: layout.Time): run.Next {
     return this.expect(
       create(run.RunRequestSchema, { request: { case: "next", value: now } }),

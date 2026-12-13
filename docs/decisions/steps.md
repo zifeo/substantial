@@ -56,6 +56,8 @@ A step that may run for long, an export or a batch, needs a timeout past its slo
 
 - (b) An undo has its step's heartbeat timeout.
 
+- (c) `s.heartbeat()` called in an attempt the worker abandoned raises `Abandoned`, and in Rust returns it as an error.
+
 ## Abandoned attempts
 
 An attempt is abandoned past its timeout, past its worker's `shutdown_grace` ([dh7y75pvn](workers.md#dh7y75pvn)), or as its replay is dropped: by a lost commit, a takeover, a divergence, a stop or the worker's death. The runtimes differ in what they can stop: "JavaScript cannot stop a function", and "a thread cannot be interrupted either" (I-6).
@@ -68,9 +70,11 @@ An attempt is abandoned past its timeout, past its worker's `shutdown_grace` ([d
 
 - (c) A TypeScript body that does not pass on `s.stepSignal()` runs to its end, its outcome dropped.
 
+- (d) An attempt whose call a cancel resolves is abandoned as one past its timeout.
+
 A step attempt whose outcome was not committed, because its worker crashed, paused past its lease or shut down past its grace, runs again on the worker that takes the run, after its effect may already have happened (I-1, [Integration](../integration.md#what-start-and-send-guarantee), "Effects once").
 
-A cancel is not an abandonment: "a step attempt already running is not interrupted: its outcome is recorded and returned" (I-13, [vmk2ydwta.d](core/lifecycle.md#vmk2ydwta)).
+A cancel abandons the step attempt it finds running (I-13, [vmk2ydwta](core/lifecycle.md#vmk2ydwta)). A step the runtime cannot stop learns it at its next heartbeat, which raises rather than answers, so the step unwinds by itself.
 
 ## Values
 

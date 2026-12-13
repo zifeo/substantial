@@ -112,7 +112,7 @@ export type CredentialsArg =
 const REFRESH_MS = 5 * 60_000;
 
 export function refuse(url: string, credentials: CredentialsArg): void {
-  // § e9ern38bz.c@fgwhr
+  // § e9ern38bz.c@cbc68
   if (credentials !== undefined) {
     throw new ConfigError(`${url} takes no credentials`);
   }
@@ -127,7 +127,7 @@ function required(name: string): string {
 }
 
 function fixed(credentials: CredentialsArg): Credentials | undefined {
-  // § e9ern38bz.c@6pgqk
+  // § e9ern38bz.c@1km52
   if (credentials === undefined) {
     throw new ConfigError(
       'an S3 store needs credentials, "env", new Credentials(...) or a provider',

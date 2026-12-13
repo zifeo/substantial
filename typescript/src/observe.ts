@@ -238,7 +238,7 @@ class ObservingStore implements Store {
     try {
       this.#observe(new StoreOp(op, seconds, attempts, outcome, cost));
     } catch (e) {
-      // § yp7fv5sa7.b@30jp5
+      // § yp7fv5sa7.d@5js5x
       throw new ObserverRaised(e);
     }
   }

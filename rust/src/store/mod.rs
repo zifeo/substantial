@@ -1,13 +1,15 @@
 //! Store adapters and the store contract (I-26).
 
 pub(crate) mod attempts;
+#[cfg(feature = "s3")]
+mod b3;
 mod credentials;
 mod fs;
-pub(crate) mod h3;
 mod memory;
 mod names;
 mod redis;
 pub(crate) mod retry;
+#[cfg(feature = "s3")]
 mod s3;
 
 use std::collections::BTreeMap;
@@ -24,6 +26,7 @@ pub use memory::{Clock, MemoryStore};
 #[cfg(feature = "redis")]
 pub use redis::RedisStore;
 pub use redis::{RedisLocation, Topology};
+#[cfg(feature = "s3")]
 pub use s3::{S3Location, S3Store};
 
 use crate::error::{Error, Result};
@@ -83,6 +86,41 @@ pub struct ListWait {
     pub inline: bool,
 }
 
+/// The longest a waiting listing of `b3://` or Redis is held.
+pub(crate) const MAX_WAIT_SECONDS: u32 = 20;
+
+/// What a listing of a key alone answered: its etag, and the key's value when the answer carried
+/// it.
+pub(crate) struct Changed {
+    pub(crate) etag: String,
+    pub(crate) value: Option<Object>,
+}
+
+/// The etag of a listing of `key` alone, waited on until it differs from `etag` or for
+/// `MAX_WAIT_SECONDS`, and answered at once without one, with the key's value when the store
+/// inlined it. A rewrite of the key changes the etag, so a wait on a chain's head sees each commit
+/// as it lands, in one request per `MAX_WAIT_SECONDS` meanwhile.
+pub(crate) async fn listing_changed(
+    store: &dyn Store,
+    key: &str,
+    etag: Option<String>,
+) -> Result<Changed, StoreFailure> {
+    let seconds = if etag.is_some() { MAX_WAIT_SECONDS } else { 0 };
+    let wait = ListWait {
+        etag,
+        seconds,
+        inline: true,
+    };
+    let mut page = store.list(key, None, 1, Some(wait)).await?;
+    let etag = page
+        .etag
+        .ok_or_else(|| StoreFailure::new("a waiting listing answered without a listing etag"))?;
+    Ok(Changed {
+        etag,
+        value: page.inline.remove(key),
+    })
+}
+
 /// The store failed after the adapter's own retries.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("store failure: {message}")]
@@ -106,7 +144,7 @@ pub type StoreFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, StoreFailure
 /// The futures are boxed so that a store can be chosen at run time (`Arc<dyn Store>`), which
 /// `async fn` in a trait does not allow.
 pub trait Store: Send + Sync {
-    // § karttrcdb@h8hhx
+    // § karttrcdb@en4v9
     fn capabilities(&self) -> Capabilities;
     /// Connects, failing with `ConfigError` on a store the adapter cannot use; the operations
     /// connect too when it was not called.
@@ -170,7 +208,7 @@ pub(crate) fn digest_etag(bytes: &[u8]) -> String {
 /// Opens the adapter a URL names (I-16); the scheme alone picks it, nothing is detected.
 // § x2qrbh9jk@3qdhs
 pub fn open(url: &str, credentials: &Credentials, retry: StoreRetry) -> Result<Arc<dyn Store>> {
-    // § e9ern38bz@8nb1n
+    // § e9ern38bz@mrn9g
     retry.validate()?;
     if let Some(ns) = url.strip_prefix("memory://") {
         refuse_query(url, ns)?;
@@ -188,10 +226,9 @@ pub fn open(url: &str, credentials: &Credentials, retry: StoreRetry) -> Result<A
         credentials.refuse(url)?;
         return Ok(Arc::new(FsStore::open(path, retry)?));
     }
-    let schemes = ["s3://", "s3+http://", "h3://", "h3+http://"];
+    let schemes = ["s3://", "s3+http://", "b3://", "b3+http://"];
     if schemes.iter().any(|scheme| url.starts_with(scheme)) {
-        let location = S3Location::parse(url)?;
-        return Ok(Arc::new(S3Store::open(location, credentials, retry)?));
+        return open_s3(url, credentials, retry);
     }
     if redis::SCHEMES
         .iter()
@@ -205,15 +242,29 @@ pub fn open(url: &str, credentials: &Credentials, retry: StoreRetry) -> Result<A
             "{scheme} stores are not available in this host yet; {SUPPORTED}"
         )));
     }
-    // § e9ern38bz.a@1j81p
+    // § e9ern38bz.a@f69cb
     Err(Error::ConfigError(format!(
         "unknown scheme in {url:?}; {SUPPORTED}"
     )))
     // § end e9ern38bz.a
 }
 
-const SUPPORTED: &str = "the supported schemes are memory://, file:, s3://, s3+http://, h3://, \
-     h3+http://, redis://, rediss://, redis+sentinel://, rediss+sentinel://, redis+cluster:// and \
+#[cfg(feature = "s3")]
+fn open_s3(url: &str, credentials: &Credentials, retry: StoreRetry) -> Result<Arc<dyn Store>> {
+    let location = S3Location::parse(url)?;
+    Ok(Arc::new(S3Store::open(location, credentials, retry)?))
+}
+
+#[cfg(not(feature = "s3"))]
+fn open_s3(url: &str, _: &Credentials, _: StoreRetry) -> Result<Arc<dyn Store>> {
+    Err(Error::ConfigError(format!(
+        "{url:?}: substantial was built without the s3 feature, which s3:// and b3:// stores \
+         need; it is a default feature"
+    )))
+}
+
+const SUPPORTED: &str = "the supported schemes are memory://, file:, s3://, s3+http://, b3://, \
+     b3+http://, redis://, rediss://, redis+sentinel://, rediss+sentinel://, redis+cluster:// and \
      rediss+cluster://";
 
 fn refuse_query(url: &str, rest: &str) -> Result<()> {

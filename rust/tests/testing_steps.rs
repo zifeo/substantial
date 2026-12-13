@@ -132,6 +132,54 @@ async fn a_cancel_landing_with_the_timer() {
 }
 
 #[tokio::test]
+async fn a_cancel_abandons_a_held_attempt() {
+    let (env, shop) = (env().await, Shop::default());
+    let worker = service(&env, retrying(&shop));
+    let hold = env.hold("charge");
+    let run = env.start(retrying(&shop), order("a-42")).await.unwrap();
+    env.settle().await.unwrap();
+    assert_eq!(hold.held(), 1);
+    run.cancel("changed my mind").await.unwrap();
+    env.settle().await.unwrap();
+    // § vmk2ydwta.f@75631
+    assert_eq!(hold.held(), 0, "the attempt is abandoned");
+    assert_eq!(run.status().await.unwrap(), RunStatus::Cancelled);
+    let history = run.history().await.unwrap();
+    let kinds: Vec<&str> = history.iter().map(|e| e.kind.as_str()).collect();
+    assert_eq!(kinds, ["message", "cancelled"], "no outcome recorded");
+    worker.shutdown().await.unwrap();
+    env.close().await;
+}
+
+#[tokio::test]
+async fn a_cancel_lets_an_undo_in_flight_run_to_its_end() {
+    let (env, shop) = (env().await, Shop::default());
+    let worker = service(&env, refunded(&shop));
+    let undone = env.hold("charge.undo");
+    let run = env.start(refunded(&shop), order("a")).await.unwrap();
+    env.settle().await.unwrap();
+    assert_eq!(undone.held(), 1);
+    run.cancel("changed my mind").await.unwrap();
+    env.settle().await.unwrap();
+    // § vmk2ydwta.f@2xv9f
+    assert_eq!(undone.held(), 1, "the undo is not abandoned");
+    undone.release();
+    env.settle().await.unwrap();
+    assert_eq!(shop.charges(), ["a", "refund pay-a"]);
+    let history = run.history().await.unwrap();
+    let undo = history
+        .iter()
+        .find(|e| e.kind == "step" && e.data.to_string().contains("charge.undo"));
+    assert!(
+        undo.is_some(),
+        "the undo's outcome is recorded: {history:?}"
+    );
+    assert_eq!(run.status().await.unwrap(), RunStatus::Cancelled);
+    worker.shutdown().await.unwrap();
+    env.close().await;
+}
+
+#[tokio::test]
 async fn a_message_to_a_run_that_just_ended() {
     let env = env().await;
     let worker = service(&env, remind(None));

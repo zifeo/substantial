@@ -4,7 +4,7 @@ import { create } from "@bufbuild/protobuf";
 import type { Clock } from "./clock.ts";
 import { MAX } from "./cost.ts";
 import { Duration } from "./durations.ts";
-import { InvalidArgument, messageOf, NotInWorkflow, typeName } from "./errors.ts";
+import { Abandoned, InvalidArgument, messageOf, NotInWorkflow, typeName } from "./errors.ts";
 import { checkStepName } from "./names.ts";
 import { capped, decodeValue, jsonText, jsonValue, layout, run } from "./proto.ts";
 import { current, makeCall, type Shared, type StepBody } from "./scheduler.ts";
@@ -27,9 +27,10 @@ export function stepKey(): string {
   return running.key;
 }
 
-/** The signal of the attempt running, aborted once it is abandoned: its timeout passed, its
- * worker died, or its worker shut down past its grace. JavaScript cannot stop a body: pass it to
- * `fetch`, timers and SDK calls, else the body runs to its end, its outcome dropped. */
+/** The signal of the attempt running, aborted once it is abandoned: a cancel resolved its call,
+ * its timeout passed, its worker died, or its worker shut down past its grace. JavaScript cannot
+ * stop a body: pass it to `fetch`, timers and SDK calls, else the body runs to its end, its
+ * outcome dropped. */
 export function stepSignal(): AbortSignal {
   const running = attempts.getStore();
   if (running === undefined) throw new NotInWorkflow("stepSignal is called inside a step");
@@ -37,11 +38,17 @@ export function stepSignal(): AbortSignal {
 }
 
 /** Tells the worker that the step attempt running is alive: a step with a `heartbeatTimeout`
- * fails its attempt with a retryable `StepTimeout` once that long passed without one. */
+ * fails its attempt with a retryable `StepTimeout` once that long passed without one. Throws
+ * `Abandoned` once the worker abandoned the attempt, as `stepSignal()` is aborted, so that a body
+ * that cannot pass the signal on unwinds at its next heartbeat. */
 export function heartbeat(): void {
-  // § vvp37rp40.a@57vf3
+  // § vvp37rp40.a@psj1z
   const running = attempts.getStore();
   if (running === undefined) throw new NotInWorkflow("heartbeat is called inside a step");
+  if (running.signal.aborted) {
+    // § vvp37rp40.c@28ne1
+    throw new Abandoned();
+  }
   running.beat();
 }
 
@@ -126,7 +133,7 @@ export function callStep<T>(
   args: unknown[],
   options: DeclaredStepOptions<unknown[], unknown>,
 ): Promise<T> {
-  // § wv67rmrjm@hwvwf
+  // § wv67rmrjm@hdkww
   if (typeof name !== "string") throw new InvalidArgument(`a step name is a string, not ${name}`);
   if (typeof fn !== "function") throw new InvalidArgument(`a step runs a function, not ${fn}`);
   const { retry, timeout, heartbeatTimeout, decode, undo } = options;
@@ -141,17 +148,17 @@ export function callStep<T>(
     ...(policy === undefined ? {} : { retry: policy }),
   });
   const call = makeCall({ case: "step", value: { name, options: stepOptions } });
-  // § vjy5p3exq@djhbf
+  // § vjy5p3exq@x7xsd
   const decoded = (value: Parameters<typeof decodeValue>[0]) => {
     const json = decodeValue(value);
     return decode === undefined ? json : decode(json);
   };
   // § end vjy5p3exq
   const body: StepBody = () => fn(...args);
-  // § vvp37rp40@ygper
+  // § vvp37rp40@cjn7z
   const heartbeatMs = (heartbeatTimeout ?? shared.heartbeatTimeout)?.ms;
   // § end vvp37rp40
-  // § a5c1mfs8d@32ghn
+  // § a5c1mfs8d@zgme4
   const undoSpec =
     undo === undefined
       ? undefined
@@ -159,7 +166,7 @@ export function callStep<T>(
           body: (value: unknown) => () => undo(value, ...args),
           retry: policy,
           timeoutMs,
-          // § one vvp37rp40.b@h5f5k
+          // § one vvp37rp40.b@8thq3
           heartbeatMs,
         };
   // § end a5c1mfs8d
@@ -232,13 +239,13 @@ export async function attempt(
   // § cvnf47vy8@4ags5
   const charged = [...charges];
   if (outcome === "silent") {
-    // § vvp37rp40@arpk9
+    // § vvp37rp40@nt6xr
     const silent = failure("StepTimeout", `no heartbeat within ${heartbeatMs} ms`, true);
     return { outcome: silent, charges: charged, abandoned: false };
   }
   // § v4n6ja42e@brnpd
   if (outcome !== undefined) return { outcome, charges: charged, abandoned: false };
-  // § one aym52h8ch@qnt9h, epxcjcz4s@cnwsk
+  // § one aym52h8ch@ksafc, epxcjcz4s@qsbfz
   const timedOut = failure("StepTimeout", `attempt past ${timeoutMs} ms`, true);
   return { outcome: timedOut, charges: charged, abandoned: abandoned.aborted };
   // § end v4n6ja42e
@@ -248,12 +255,12 @@ async function outcomeOf(
   body: StepBody,
   running: { key: string; signal: AbortSignal; charges: layout.Amount[]; beat: () => void },
 ): Promise<run.Outcome> {
-  // § epxcjcz4s@xp9xh
+  // § epxcjcz4s@dse3p
   let value: unknown;
   try {
     value = await current.exit(() => attempts.run(running, async () => await body()));
   } catch (e) {
-    // § epxcjcz4s.a@5xh4e
+    // § epxcjcz4s.a@2e6qw
     return failure(typeName(e), messageOf(e), !(e instanceof Permanent));
   }
   let text: string;
@@ -266,7 +273,7 @@ async function outcomeOf(
   try {
     json = capped(new TextEncoder().encode(text), "the step's value");
   } catch (e) {
-    // § h8wg39cct.b@sztk1
+    // § h8wg39cct.b@fgap1
     return failure(typeName(e), messageOf(e), false);
   }
   return create(run.OutcomeSchema, { outcome: { case: "value", value: jsonValue(json) } });

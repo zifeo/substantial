@@ -264,6 +264,48 @@ async fn a_lost_commit_drops_the_replay() {
 }
 
 #[tokio::test]
+async fn a_cancel_arriving_during_a_commit_abandons_the_step_in_flight() {
+    let mut h = Harness::new(Workflow::without_input("long", |c| async move {
+        counting_step(&c, "a", &counter(), 1).await?;
+        // Runs for an hour unless abandoned.
+        let long = || async {
+            tokio::time::sleep(Duration::from_secs(3600)).await;
+            Ok::<_, Error>(())
+        };
+        c.step("b", long).await?;
+        Ok(1)
+    }));
+    h.arrive("m1-cancel", "substantial.cancel", "\"stop\"");
+    let replayed = h.replay(1_000).await;
+    assert!(
+        matches!(
+            &replayed.events()[..],
+            [Kind::Step(a), Kind::Message(_), Kind::Cancelled(c)] if a.name == "a" && c.reason == "stop"
+        ),
+        "{:?}",
+        replayed.events()
+    );
+}
+
+#[tokio::test]
+async fn a_cancel_arriving_while_paused_reaches_the_run_once_it_resumes() {
+    let mut h = Harness::new(Workflow::without_input("lingering", |c| async move {
+        c.sleep(Duration::from_secs(3600)).await?;
+        Ok(1)
+    }));
+    h.arrive_paused("m1-cancel", "substantial.cancel", "\"stop\"");
+    let replayed = h.replay(1_000).await;
+    assert!(
+        matches!(
+            &replayed.events()[..],
+            [Kind::Timer(_), Kind::Message(_), Kind::Cancelled(c)] if c.reason == "stop"
+        ),
+        "{:?}",
+        replayed.events()
+    );
+}
+
+#[tokio::test]
 async fn inputs_and_errors_of_the_code() {
     #[derive(serde::Deserialize)]
     struct Input {

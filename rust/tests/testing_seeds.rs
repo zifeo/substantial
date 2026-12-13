@@ -191,14 +191,16 @@ seeds!(
 
 #[tokio::test]
 async fn the_same_seed_replays_the_same_faults_and_ids() {
-    let first = chaotic(11, 0.2, 2).await;
+    // A seed that draws every kind of fault: the draws follow the core's store operations, so
+    // another core may need another seed.
+    let first = chaotic(0, 0.2, 2).await;
     let faults = first.0;
     assert!(
         faults.failed > 0 && faults.ambiguous > 0 && faults.crashed > 0,
         "{faults:?}"
     );
-    assert_eq!(first, chaotic(11, 0.2, 2).await);
-    let other = chaotic(12, 0.2, 2).await;
+    assert_eq!(first, chaotic(0, 0.2, 2).await);
+    let other = chaotic(1, 0.2, 2).await;
     assert_ne!((first.0, &first.1), (other.0, &other.1));
 }
 

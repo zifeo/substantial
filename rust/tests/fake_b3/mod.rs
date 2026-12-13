@@ -1,5 +1,5 @@
-//! A fake h3 server on 127.0.0.1: the S3 calls of the store contract on one in-memory bucket, its
-//! listings held on the wait headers and carrying the bodies `x-herald-inline-bytes` asks for, the
+//! A fake b3 server on 127.0.0.1: the S3 calls of the store contract on one in-memory bucket, its
+//! listings held on the wait headers and carrying the bodies `x-bunker-inline-bytes` asks for, the
 //! headers of every listing recorded, and lifecycle rules that expire the keys tagged with each
 //! retention the tests use.
 
@@ -25,7 +25,7 @@ use tokio::net::TcpListener;
 use tokio::sync::watch;
 use tokio::time::Instant;
 
-const BUCKET: &str = "h3";
+const BUCKET: &str = "b3";
 
 /// A listing as the fake received it.
 #[derive(Clone, Debug)]
@@ -52,11 +52,11 @@ pub enum Inline {
     Unknown,
     /// With the bodies, and a count one more than them.
     Miscounted,
-    /// With the bodies, an empty one written `<HeraldBody/>`.
+    /// With the bodies, an empty one written `<BunkerBody/>`.
     SelfClosing,
 }
 
-pub struct FakeH3 {
+pub struct FakeB3 {
     addr: SocketAddr,
     state: Arc<State>,
 }
@@ -83,7 +83,7 @@ const EXPIRIES: [u32; 2] = [1, 30];
 
 type Answer = Response<Full<Bytes>>;
 
-impl FakeH3 {
+impl FakeB3 {
     pub async fn start() -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -111,7 +111,7 @@ impl FakeH3 {
 
     pub fn url(&self, namespace: &str) -> String {
         format!(
-            "h3+http://{}/{BUCKET}/{namespace}?region=us-east-1",
+            "b3+http://{}/{BUCKET}/{namespace}?region=us-east-1",
             self.addr
         )
     }
@@ -228,11 +228,11 @@ impl State {
         let prefix = query.get("prefix").cloned().unwrap_or_default();
         let after = query.get("start-after").cloned().unwrap_or_default();
         let max_keys: usize = query.get("max-keys").map_or(1000, |m| m.parse().unwrap());
-        let seconds = header(headers, "x-herald-wait-seconds").map(|s| s.parse::<u64>().unwrap());
-        let wait_etag = header(headers, "x-herald-wait-etag");
-        let asked = header(headers, "x-herald-inline-bytes").map(|n| n.parse::<usize>().unwrap());
+        let seconds = header(headers, "x-bunker-wait-seconds").map(|s| s.parse::<u64>().unwrap());
+        let wait_etag = header(headers, "x-bunker-wait-etag");
+        let asked = header(headers, "x-bunker-inline-bytes").map(|n| n.parse::<usize>().unwrap());
         if asked.is_some() {
-            assert!(signed_headers(headers).contains(&"x-herald-inline-bytes".to_owned()));
+            assert!(signed_headers(headers).contains(&"x-bunker-inline-bytes".to_owned()));
         }
         let mode = self.inline.load(Ordering::SeqCst);
         let inline = match mode {
@@ -252,10 +252,10 @@ impl State {
         let mut held = false;
         let (entries, truncated, etag) = loop {
             changes.borrow_and_update();
-            // The page and its bodies from one state, as an `h3://` server's.
+            // The page and its bodies from one state, as an `b3://` server's.
             let (entries, truncated) = self.page(&prefix, &after, max_keys);
             let keys: Vec<&String> = entries.iter().map(|(k, _)| k).collect();
-            // Over the keys and their objects' ETags, as an `h3://` server's: a rewrite of a key listed
+            // Over the keys and their objects' ETags, as an `b3://` server's: a rewrite of a key listed
             // changes it.
             let etags: Vec<String> = entries.iter().map(|(_, b)| etag_of(b)).collect();
             let mut hasher = DefaultHasher::new();
@@ -314,10 +314,10 @@ impl State {
             );
             if let Some(body) = body {
                 let body = base64::engine::general_purpose::STANDARD.encode(body);
-                xml += "<HeraldVersionId>1</HeraldVersionId>";
+                xml += "<BunkerVersionId>1</BunkerVersionId>";
                 xml += &match body.is_empty() && self_closing {
-                    true => "<HeraldBody/>".to_owned(),
-                    false => format!("<HeraldBody>{body}</HeraldBody>"),
+                    true => "<BunkerBody/>".to_owned(),
+                    false => format!("<BunkerBody>{body}</BunkerBody>"),
                 };
             }
             xml += "</Contents>";
@@ -329,11 +329,11 @@ impl State {
                 .to_string()
                 .parse()
                 .unwrap();
-            answer.headers_mut().insert("x-herald-inline-count", count);
+            answer.headers_mut().insert("x-bunker-inline-count", count);
         }
         if seconds.is_some() && !self.omit_etag.load(Ordering::SeqCst) {
             let value = etag.parse().unwrap();
-            answer.headers_mut().insert("x-herald-listing-etag", value);
+            answer.headers_mut().insert("x-bunker-listing-etag", value);
         }
         answer
     }

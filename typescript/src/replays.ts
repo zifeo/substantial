@@ -63,6 +63,12 @@ export class Replays {
     channel?.committed(c);
   }
 
+  /** Messages that reached a chain in replay; dropped once its replay is gone, which needs them
+   * no more. */
+  arrived(a: agent.AgentCommand_Arrived): void {
+    this.running.get(a.run)?.arrived(a.inbox);
+  }
+
   claimed(chain: string): void {
     const channel = this.running.get(chain);
     if (channel === undefined)

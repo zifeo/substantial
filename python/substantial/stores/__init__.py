@@ -62,7 +62,7 @@ def _namespace(url: str, rest: str) -> str:
 # § x2qrbh9jk@8j9kj
 def open_store(url: str, credentials: CredentialsArg) -> Store:
     """Opens the adapter a URL names (I-16); the scheme alone picks it, nothing is detected."""
-    # § e9ern38bz@1n1wt
+    # § e9ern38bz@wyn41
     if not isinstance(url, str):
         raise ConfigError(f"a store is a URL, not {url!r}")
     if url.startswith("memory://"):
@@ -76,7 +76,7 @@ def open_store(url: str, credentials: CredentialsArg) -> Store:
             raise ConfigError(f"{url!r}: give an absolute or relative path, ~ is not expanded")
         refuse(url, credentials)
         return FsStore(path)
-    if url.startswith(("s3://", "s3+http://", "h3://", "h3+http://")):
+    if url.startswith(("s3://", "s3+http://", "b3://", "b3+http://")):
         location = S3Location.parse(url)
         try:
             from substantial.stores.s3_store import S3Store
@@ -102,12 +102,12 @@ def open_store(url: str, credentials: CredentialsArg) -> Store:
     for scheme in ("sqlite:", "postgres://", "mysql://"):
         if url.startswith(scheme):
             raise ConfigError(f"{scheme} stores are not available in this host yet; {_SUPPORTED}")
-    # § one e9ern38bz.a@n4mf0
+    # § one e9ern38bz.a@amtsa
     raise ConfigError(f"unknown scheme in {url!r}; {_SUPPORTED}")
 
 
 _SUPPORTED = (
-    "the supported schemes are memory://, file:, s3://, s3+http://, h3://, h3+http://, "
+    "the supported schemes are memory://, file:, s3://, s3+http://, b3://, b3+http://, "
     "redis://, rediss://, redis+sentinel://, rediss+sentinel://, redis+cluster:// and "
     "rediss+cluster://"
 )

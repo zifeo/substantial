@@ -56,12 +56,14 @@ def dropped() -> agent.ReplayEnd:
 
 
 class Channel:
-    """What the agent loop tells a replay: the answer to its commit or its claim, or to stop."""
+    """What the agent loop tells a replay: the answer to its commit or its claim, messages that
+    arrived while it runs, or to stop."""
 
     def __init__(self) -> None:
         self.stop: asyncio.Future[None] = asyncio.get_running_loop().create_future()
         self.committed: Inbox[agent.AgentCommand.Committed] = Inbox()
         self.claimed: Inbox[str] = Inbox()
+        self.arrived: Inbox[agent.AgentCommand.Arrived] = Inbox()
         # A paused run's wakeup, and the earliest due entry it serves.
         self.resumed: Inbox[tuple[run.RunResume, layout.Time | None]] = Inbox()
 
@@ -91,8 +93,8 @@ class Replay:
         self.metering = metering
 
     def tell(self, event: observe.Observed) -> None:
-        """Tells the observer; one that raises stops the worker with its error."""
-        # § yp7fv5sa7.b@1qavn
+        """Tells the observer; one that raises kills the worker's loop with its error."""
+        # § yp7fv5sa7.d@q13kc
         try:
             self.metering.tell(event)
         except Exception as e:
@@ -191,18 +193,19 @@ async def _drive(
         millis(step_timeout),
         None if heartbeat is None else millis(heartbeat),
     )
-    attempts: set[asyncio.Task] = set()
+    # The attempts in flight, by call.
+    attempts: dict[int, asyncio.Task] = {}
     try:
         c = Context(shared)
         context = contextvars.Context()
         context.run(CURRENT.set, c)
-        # § g4kv2kj51@fx4k2
+        # § g4kv2kj51@k44q8
         code: asyncio.Task | None = executor.spawn(workflow.run(c, input_json), context)
         # § end g4kv2kj51
         # An error of the code that is no end: the replay is blocked with it.
         blocked: Failure | None = None
         while True:
-            # § k3zma9hjs@312jz
+            # § k3zma9hjs@dea7g
             blocked = _fail_code(shared, blocked)
             if code is not None and blocked is None:
                 await executor.run()
@@ -220,8 +223,8 @@ async def _drive(
                 if code is not None:
                     code.cancel()
                     code = None
-                # § v4n6ja42e.a@vsk3p
-                for task in attempts:
+                # § v4n6ja42e.a@5p1fm
+                for task in attempts.values():
                     task.cancel()
                 attempts.clear()
                 # § end v4n6ja42e.a
@@ -236,15 +239,15 @@ async def _drive(
                 return dropped()
             if not channel.committed.empty():
                 raise ProtocolError("committed without a commit")
-            # § k3zma9hjs.a@pbcsf
+            # § k3zma9hjs.a@jh0x7
             shared.evaluate_waits()
             if shared.code_failure is not None:
                 continue
             # § end k3zma9hjs.a
-            for task in [t for t in attempts if t.done()]:
-                attempts.discard(task)
-                shared.step_ended(*task.result())
-            # § awhhtbr5n.b@268ws
+            for call in [k for k, task in attempts.items() if task.done()]:
+                shared.step_ended(*attempts.pop(call).result())
+            _hand_arrived(shared, channel)
+            # § awhhtbr5n.b@wh1rr
             try:
                 nxt = shared.next()
             except NonDeterminism as e:
@@ -261,12 +264,16 @@ async def _drive(
             # § end awhhtbr5n.b
             if which == "resolve":
                 shared.resolve(nxt.resolve)
+                # § v4n6ja42e.d@7xrjw
+                resolved = attempts.pop(nxt.resolve.call, None)
+                if resolved is not None:
+                    resolved.cancel()
             elif which == "deliver":
                 shared.deliver(nxt.deliver)
             elif which == "child_ended":
                 shared.ended.add(nxt.child_ended)
             elif which == "execute":
-                attempts.add(_spawn_attempt(r, workflow, shared, nxt.execute))
+                attempts[nxt.execute.call] = _spawn_attempt(r, workflow, shared, nxt.execute)
             elif which == "commit":
                 acked = await _commit(r, chain, workflow, shared, nxt.commit, channel)
                 if acked is None:
@@ -276,16 +283,15 @@ async def _drive(
                 return _block(r, workflow, shared, Failure.from_proto(nxt.blocked))
             elif which == "claim":
                 r.emit(("claim", chain))
-                await clock.wait({channel.claimed.signal(), channel.stop}, None)
-                if channel.stop.done():
+                if await _answer(shared, channel, channel.claimed) is None:
                     return dropped()
-                channel.claimed.get_nowait()
                 machine.claimed()
             elif which == "wait_steps":
                 if not attempts:
                     raise ProtocolError("wait_steps with no step in flight")
                 timer = nxt.wait_steps.until if nxt.wait_steps.HasField("until") else None
-                await clock.wait({*attempts, channel.stop}, timer)
+                waits = {*attempts.values(), channel.stop, channel.arrived.signal()}
+                await clock.wait(waits, timer)
             elif which == "store":
                 read = clock.spawn(_read(r, nxt.store), f"read of {data.run}")
                 await clock.wait({read, channel.stop}, None)
@@ -301,7 +307,7 @@ async def _drive(
             elif which == "idle" and not report.lingers:
                 return agent.ReplayEnd(idle=nxt.idle)
             elif which == "idle":
-                # § nq3jsk76s@vhg97
+                # § nq3jsk76s@21tng
                 report.ended(agent.ReplayEnd(idle=nxt.idle), True)
                 await clock.wait({channel.resumed.signal(), channel.stop}, None)
                 if channel.stop.done():
@@ -314,11 +320,11 @@ async def _drive(
             else:
                 raise ProtocolError(f"empty next: {nxt}")
     finally:
-        # § one v4n6ja42e.a@x6jjq
-        for task in attempts:
+        # § one v4n6ja42e.a@5zp5w
+        for task in attempts.values():
             task.cancel()
         shared.closed = True
-        # § qj5m7n52w.a@ex95e
+        # § qj5m7n52w.a@3k8gw
         try:
             await executor.close()
         finally:
@@ -375,17 +381,14 @@ async def _commit(
     """Hands a commit to the agent; its answer when the replay goes on."""
     n = commit.segment.n if commit.HasField("segment") else None
     r.emit(("commit", chain, commit))
-    await shared.clock.wait({channel.committed.signal(), channel.stop}, None)
-    if channel.stop.done():
-        return None
-    acked = channel.committed.get_nowait()
-    if not acked.won:
+    acked = await _answer(shared, channel, channel.committed)
+    if acked is None or not acked.won:
         return None
     if n is not None and n != acked.n:
         raise ProtocolError(f"commit of segment {n} acknowledged as {acked.n}")
     _log_end(shared.run, commit)
     for near in commit.near_limits:
-        # § yp7fv5sa7.c@prk5q
+        # § yp7fv5sa7.c@1fsn4
         log.warning(
             "run %s near its %s limit: %d of %d",
             shared.run,
@@ -401,6 +404,24 @@ async def _commit(
     elif acked.inbox:
         raise ProtocolError("messages arrived without the chain's cost")
     return acked
+
+
+async def _answer[T](shared: Shared, channel: Channel, answer: Inbox[T]) -> T | None:
+    """The agent's answer to the replay, `None` once it stops; the messages that arrive meanwhile
+    go to the run machine at once."""
+    while True:
+        await shared.clock.wait({answer.signal(), channel.arrived.signal(), channel.stop}, None)
+        _hand_arrived(shared, channel)
+        if channel.stop.done():
+            return None
+        if not answer.empty():
+            return answer.get_nowait()
+
+
+def _hand_arrived(shared: Shared, channel: Channel) -> None:
+    """Hands the run machine the cancels that arrived while the replay runs."""
+    while not channel.arrived.empty():
+        shared.interrupted(channel.arrived.get_nowait().inbox)
 
 
 def _log_end(run_id: str, commit: run.Commit) -> None:
@@ -433,7 +454,7 @@ def _spawn_attempt(
     timeout_ms = e.timeout_ms if e.HasField("timeout_ms") else None
 
     async def run_attempt() -> tuple[int, int, run.Outcome, list[layout.Amount]]:
-        # § yp7fv5sa7.a@33hj9
+        # § yp7fv5sa7.a@1t7yt
         started = shared.clock.seconds()
         # Unless it reaches its outcome: cancelled by a shutdown, a lost claim or a crash.
         ended = "abandoned"

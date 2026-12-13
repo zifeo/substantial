@@ -331,7 +331,7 @@ class Config:
         )
 
     def open(self) -> Any:
-        s3 = self.url.split(":", 1)[0] in {"s3", "h3", "s3+http", "h3+http"}
+        s3 = self.url.split(":", 1)[0] in {"s3", "b3", "s3+http", "b3+http"}
         credentials = "env" if s3 else None
         return s.Substantial.create(self.url, credentials=credentials)
 

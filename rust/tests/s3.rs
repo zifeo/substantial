@@ -17,7 +17,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 #[test]
 fn urls_need_every_part() {
-    let ok = S3Location::parse("h3+http://127.0.0.1:9/b/ns/sub?region=r").unwrap();
+    let ok = S3Location::parse("b3+http://127.0.0.1:9/b/ns/sub?region=r").unwrap();
     assert_eq!(
         ok,
         S3Location {
@@ -34,7 +34,7 @@ fn urls_need_every_part() {
     assert!(!aws.wait);
     let ipv6 = S3Location::parse("s3+http://[::1]:9000/b/ns?region=r").unwrap();
     assert_eq!(ipv6.endpoint, "http://[::1]:9000");
-    assert!(S3Location::parse("h3://h/b/ns?region=r").unwrap().wait);
+    assert!(S3Location::parse("b3://h/b/ns?region=r").unwrap().wait);
     for url in [
         "s3://h/b/ns",
         "s3://h/b/ns?region=",
@@ -61,7 +61,7 @@ fn urls_need_every_part() {
         "s3+https://h/b/ns?region=r",
         "gs://h/b/ns?region=r",
         "s3://s3express-use1-az4.us-east-1.amazonaws.com/b--use1-az4--x-s3/ns?region=us-east-1",
-        "h3://h/b--x-s3/ns?region=r",
+        "b3://h/b--x-s3/ns?region=r",
     ] {
         assert!(
             matches!(S3Location::parse(url), Err(Error::ConfigError(_))),
@@ -79,14 +79,14 @@ fn urls_need_every_part() {
 
 #[test]
 fn a_namespace_is_taken_as_written() {
-    // § e9ern38bz.e@ky54v
+    // § e9ern38bz.e@mmyem
     for url in [
         "s3://h/b/my ns?region=r",
         "s3://h/b/caf%C3%A9?region=r",
         "s3://h/b/a/../c?region=r",
         "s3://h/b/./c?region=r",
         "s3://h/b/c/.?region=r",
-        "h3://h/b/a b?region=r",
+        "b3://h/b/a b?region=r",
     ] {
         let Err(Error::ConfigError(m)) = S3Location::parse(url) else {
             panic!("{url} is refused")
@@ -184,8 +184,8 @@ async fn listings_go_past_one_page() {
 }
 
 #[tokio::test]
-async fn h3_on_a_plain_s3_server_fails_waiting_listings_for_want_of_an_etag() {
-    let url = s3_url("h3");
+async fn b3_on_a_plain_s3_server_fails_waiting_listings_for_want_of_an_etag() {
+    let url = s3_url("b3");
     let s = internal::open(&url, &s3_credentials(), retry()).unwrap();
     assert!(s.capabilities().wait);
     s.create("q/a", Bytes::from_static(b"a"), None)
@@ -199,7 +199,7 @@ async fn h3_on_a_plain_s3_server_fails_waiting_listings_for_want_of_an_etag() {
     });
     let failure = s.list("q/", None, 10, wait).await.unwrap_err();
     assert!(
-        failure.message.contains("x-herald-listing-etag"),
+        failure.message.contains("x-bunker-listing-etag"),
         "{failure}"
     );
 }

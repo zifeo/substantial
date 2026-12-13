@@ -478,6 +478,7 @@ fn error_kind(e: &Error) -> &'static str {
         Error::Unchecked(_) => "Unchecked",
         Error::ValueTooLarge { .. } => "ValueTooLarge",
         Error::NotInWorkflow => "NotInWorkflow",
+        Error::Abandoned => "Abandoned",
         Error::NotCompressible(_) => "NotCompressible",
         Error::Json(_) => "Json",
         Error::Core { .. }
