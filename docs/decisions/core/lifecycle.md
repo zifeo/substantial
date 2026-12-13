@@ -90,9 +90,9 @@ A cancellation is visible to the code, which may catch it and still run steps or
 
 - (d) ~~A step attempt already running when the cancel lands runs to its end: its outcome is recorded and returned to the code.~~
 
-A step left to run after a cancel keeps its worker busy for a result no one wants, such as a long transcription on a GPU, so a cancel interrupts it, an extension of the calls a cancel already resolves rather than a change of them. A cancel's due entry is tagged apart from other messages, so a worker learns of it from the listings it already makes, a full worker's included.
+A step left to run after a cancel keeps its worker busy for a result no one wants, such as a long transcription on a GPU, so a cancel interrupts it, an extension of the calls a cancel already resolves rather than a change of them. A cancel's due entry is tagged apart from other messages, so a worker learns of it from the listings it already makes, a full worker's included. A worker at its `concurrency` lists only the first page of due entries, so a cancel behind a longer backlog reaches its run when the run's step ends or a slot frees.
 
-- (e) A cancel reaches a run whose replay is in progress at its worker's next listing of the run's workflow, within `max_idle`, or at the run's next commit if that comes first; a worker at its `concurrency` lists only the first page of due entries, so with more than a page of them ahead of the cancel, the cancel reaches the run when its step ends or a slot frees.
+- (e) A cancel reaches a run whose replay is in progress at its worker's next listing of the run's workflow, within `max_idle`, or at its next commit if sooner, unless more than a page of due entries sorts ahead of it on a worker at its `concurrency`.
 
 - (f) A step attempt running when a cancel reaches its replay is abandoned, its outcome never recorded, and its call raises `Cancelled`; an undo in flight runs to its end.
 

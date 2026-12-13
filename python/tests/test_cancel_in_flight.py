@@ -141,7 +141,7 @@ async def test_a_cancel_interrupts_an_async_step_within_max_idle() -> None:
         assert "cancelled: no longer needed" in seen, "the step call raised Cancelled"
         assert "step" not in [e.kind for e in await run.history()], "no outcome recorded"
         # § end vmk2ydwta.f
-        # § vmk2ydwta.e@1n82e
+        # § vmk2ydwta.e@d1z4z
         assert interrupted_at() - cancelled_at < IDLE.total_seconds() + SLACK
 
 
@@ -157,7 +157,7 @@ async def test_a_full_worker_sees_a_cancel_from_another_process_within_max_idle(
         await other.run(transcription, run.chain).cancel("no longer needed")
         with pytest.raises(s.RunFailed) as failed:
             await run.result(timeout=LONG)
-        # § vmk2ydwta.e@b2wg4
+        # § vmk2ydwta.e@qw4cc
         assert interrupted_at() - cancelled_at < IDLE.total_seconds() + SLACK
         assert failed.value.status == s.RunStatus.CANCELLED
         # § end vmk2ydwta.e

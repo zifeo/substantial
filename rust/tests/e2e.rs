@@ -479,7 +479,7 @@ async fn a_cancel_reaches_a_run_looping_on_steps() {
         // or at its next commit, with room for the store's latency.
         let last = *ticks.lock().unwrap().last().unwrap();
         let after = last.saturating_duration_since(cancelled);
-        // § vmk2ydwta.e@zxcgw
+        // § vmk2ydwta.e@b76w1
         assert!(after < Duration::from_secs(1), "{}: {after:?}", ns.name);
         worker.shutdown().await.unwrap();
     }

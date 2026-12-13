@@ -66,7 +66,7 @@ eachAdapter("a cancel abandons the step attempt it finds running", async (store)
   const took = (seen.aborted ?? Number.POSITIVE_INFINITY) - sent;
   // A full worker, at its concurrency of 1, lists at max_idle only, and the replay hands the
   // cancel on at once.
-  // § vmk2ydwta.e@fnr2n
+  // § vmk2ydwta.e@xsmyq
   assert.ok(took < maxIdle.ms + 500, `abandoned ${Math.round(took)} ms after the cancel`);
 });
 
@@ -83,7 +83,7 @@ test("a full worker sees a cancel from another process within max_idle", async (
   await other.run(wf, run.chain).cancel("from another process");
   const failed = await run.result({ timeout: LONG }).catch((e) => e);
   const took = (seen.aborted ?? Number.POSITIVE_INFINITY) - sent;
-  // § vmk2ydwta.e@apg0b
+  // § vmk2ydwta.e@xbk7b
   assert.ok(took < maxIdle.ms + 500, `abandoned ${Math.round(took)} ms after the cancel`);
   // § vmk2ydwta.f@8jvcv
   assert.ok(seen.raised instanceof Cancelled, String(seen.raised));

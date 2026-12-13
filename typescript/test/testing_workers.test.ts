@@ -246,7 +246,7 @@ test(
     await env.settle();
     assert.equal(hold.held, 1, "no listing yet");
     await env.advance(s.seconds(30));
-    // § vmk2ydwta.e@7scyr
+    // § vmk2ydwta.e@z29hz
     assert.equal(hold.held, 0, "at the next listing, within max_idle");
     // § vmk2ydwta.f@32vrn
     assert.ok(raised instanceof s.Cancelled, String(raised));

@@ -325,7 +325,7 @@ async fn a_full_worker_sees_a_cancel_from_another_process_within_max_idle() {
     })
     .await;
     let within = cancelled.elapsed();
-    // § vmk2ydwta.e@0bh20
+    // § vmk2ydwta.e@5aw6s
     assert!(within < max_idle + Duration::from_millis(500), "{within:?}");
     match run.result().timeout(LONG).await {
         Err(Error::RunFailed {
