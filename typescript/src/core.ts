@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { ModuleError, ProtocolError, Trap } from "./errors.ts";
 
 export const WASM_NAME = "substantial.wasm";
-// The repository keeps the only copy in wasm/, and the npm tarball and JSR ship it at that path:
+// The repository keeps the only copy in wasm/, and the npm tarball ships it at that path:
 // typescript/src and typescript/dist sit at the same depth.
 const WASM_URL = new URL("../../wasm/substantial.wasm", import.meta.url);
 const SUMS_URL = new URL("../../wasm/SHA256SUMS", import.meta.url);
@@ -20,7 +20,7 @@ export async function read(url: URL): Promise<Uint8Array> {
       // A path, not the URL: under Deno the global URL is not the one node:fs declares.
       return new Uint8Array(await readFile(fileURLToPath(url.href)));
     }
-    // A package served over HTTPS, as JSR modules are to Deno.
+    // A package served over HTTPS, as a registry module can be to Deno.
     const response = await fetch(url);
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}`);

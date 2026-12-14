@@ -1,6 +1,6 @@
 # Substantial 0.2 interfaces
 
-One API, three hosts. Examples are in Python first. Names are the same in every host, `snake_case` in Python and Rust, `camelCase` in TypeScript. JSON keys are `snake_case` in every host, so a value reads the same whichever language wrote it. The library is imported as `s` (`import substantial as s`, `import * as s from "@substantial/substantial"`, `use substantial as s;`): `s.` declares, `c.` acts. Sections are numbered `I-n`, and a number is never reused. What no host implements is listed in [Later](#later). Installing each host is in the [README](../README.md#install).
+One API, three hosts. Examples are in Python first. Names are the same in every host, `snake_case` in Python and Rust, `camelCase` in TypeScript. JSON keys are `snake_case` in every host, so a value reads the same whichever language wrote it. The library is imported as `s` (`import substantial as s`, `import * as s from "substantial"`, `use substantial as s;`): `s.` declares, `c.` acts. Sections are numbered `I-n`, and a number is never reused. What no host implements is listed in [Later](#later). Installing each host is in the [README](../README.md#install).
 
 - [I-1 How a workflow runs](#i-1-how-a-workflow-runs)
 - [I-2 Rules for workflow code](#i-2-rules-for-workflow-code)
@@ -110,7 +110,7 @@ asyncio.run(main())
 - `create` creates the namespace the first time and opens it after.
 
 ```ts
-import * as s from "@substantial/substantial";
+import * as s from "substantial";
 
 const roulette = s.step("roulette", () => {
   if (Math.random() < 1 / 6) throw new Error("shot!");
@@ -262,7 +262,7 @@ asyncio.run(main())
 - `b3://` names an S3-compatible store whose listings can wait, so that workers long-poll for due runs instead of listing every `max_idle` (I-16). On plain S3 the URL starts with `s3://`, and in development `file:` or `memory://` need no server.
 
 ```ts
-import * as s from "@substantial/substantial";
+import * as s from "substantial";
 
 const deleteArchive = async (archive: string, files: string[], tag: string) => { /* ... */ };
 const deleteUpload = async (url: string, archive: string, target: string) => { /* ... */ };

@@ -74,7 +74,7 @@ jobs:
           install_args: node
       - run: npm ci
       - run: npm pack
-      - run: npx jsr publish --dry-run
+      - run: npx publint
       - uses: actions/upload-artifact@v7
         with:
           name: npm-tarball
@@ -114,7 +114,6 @@ jobs:
         with:
           path: assets/
           merge-multiple: true
-      # The npm name is not ours yet: the tarball goes to the GitHub Release, never to npm.
       - name: Attach the npm tarball, wheel and sdist
         env:
           GH_TOKEN: ${{ github.token }}
@@ -176,35 +175,34 @@ jobs:
         with:
           skip-existing: true
 
-  jsr:
+  npm:
     needs:
       - github
     runs-on: ubuntu-latest
+    environment: npm
     permissions:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: jdx/mise-action@v5
+      - uses: actions/download-artifact@v8
         with:
-          version: ${{ env.MISE_VERSION }}
-          install_args: node
-      - run: npm ci
-      - name: Publish to JSR unless it has this version
+          name: npm-tarball
+          path: npm/
+      - name: Publish to npm unless it has this version
         run: |
           version="${GITHUB_REF_NAME#v}"
-          status="$(curl -s -o /dev/null -w '%{http_code}' "https://api.jsr.io/scopes/substantial/packages/substantial/versions/$version")"
+          status="$(curl -s -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/substantial/$version")"
           case "$status" in
-            200) echo "@substantial/substantial $version is already on JSR, skipping." ;;
-            404) npx jsr publish ;;
-            *) echo "JSR answered $status for $version." && exit 1 ;;
+            200) echo "substantial $version is already on npm, skipping." ;;
+            404) npm publish --provenance npm/substantial-*.tgz ;;
+            *) echo "npm answered $status for $version." && exit 1 ;;
           esac
 
   bump:
     needs:
       - crates-io
       - pypi
-      - jsr
+      - npm
     runs-on: ubuntu-latest
     permissions:
       contents: write
