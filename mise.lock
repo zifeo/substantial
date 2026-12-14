@@ -32,33 +32,33 @@ url_api = "https://api.github.com/repos/taiki-e/parse-changelog/releases/assets/
 provenance = "github-attestations"
 
 [[tools."github:zifeo/silcrow"]]
-version = "0.4.3"
+version = "0.4.4"
 backend = "github:zifeo/silcrow"
-specifiers = ["0.4.3"]
+specifiers = ["0.4.4"]
 
 [tools."github:zifeo/silcrow"."platforms.linux-arm64"]
-checksum = "sha256:2eee29f856469e1d1ed604ec3748066a79ed0c2a983e43c5b4397f1a31477a78"
+checksum = "sha256:993f29158a66d961f33b964e53888a316e0592c2331147de98f5a6fd720ab878"
 checksum_source = "mise-versions"
-url = "https://github.com/zifeo/silcrow/releases/download/v0.4.3/silcrow-v0.4.3-aarch64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/zifeo/silcrow/releases/assets/867608871"
+url = "https://github.com/zifeo/silcrow/releases/download/v0.4.4/silcrow-v0.4.4-aarch64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/zifeo/silcrow/releases/assets/876183027"
 
 [tools."github:zifeo/silcrow"."platforms.linux-x64"]
-checksum = "sha256:02b81f6c2e6fbb93d5ac7036a7599d3257463a1b573e4506ee08aabf9567f94d"
+checksum = "sha256:6779fe881f59632d890b9785eb141ccae094955f87f9d9a18ed1c745b6e52f98"
 checksum_source = "mise-versions"
-url = "https://github.com/zifeo/silcrow/releases/download/v0.4.3/silcrow-v0.4.3-x86_64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/zifeo/silcrow/releases/assets/867608266"
+url = "https://github.com/zifeo/silcrow/releases/download/v0.4.4/silcrow-v0.4.4-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/zifeo/silcrow/releases/assets/876182156"
 
 [tools."github:zifeo/silcrow"."platforms.macos-arm64"]
-checksum = "sha256:1714f0e810408dcaac3247c21dfa9665f14833eadef19f5e54f0ae8e8ee67da6"
+checksum = "sha256:928678a2408fc792b8ee15f68788f23c51a6f3d20cb697837d50bd3dab01580b"
 checksum_source = "mise-versions"
-url = "https://github.com/zifeo/silcrow/releases/download/v0.4.3/silcrow-v0.4.3-aarch64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/zifeo/silcrow/releases/assets/867643198"
+url = "https://github.com/zifeo/silcrow/releases/download/v0.4.4/silcrow-v0.4.4-aarch64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/zifeo/silcrow/releases/assets/876183901"
 
 [tools."github:zifeo/silcrow"."platforms.macos-x64"]
-checksum = "sha256:69e0bf8b08690c28947043b5272b79870b11474fb58e95043951a5c417998e28"
+checksum = "sha256:f14825fc9f77420da0990088d3216bf22c7ac880d5d27fb3300ee06a72816eeb"
 checksum_source = "mise-versions"
-url = "https://github.com/zifeo/silcrow/releases/download/v0.4.3/silcrow-v0.4.3-x86_64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/zifeo/silcrow/releases/assets/867628661"
+url = "https://github.com/zifeo/silcrow/releases/download/v0.4.4/silcrow-v0.4.4-x86_64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/zifeo/silcrow/releases/assets/876190202"
 
 [[tools.node]]
 version = "24.23.0"
