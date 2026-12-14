@@ -133,7 +133,7 @@ assert_eq!(run.result().await?, vec![1]);
 
 The same names in every host: `Env.open`, `client`, `worker`, `crash`, `pause`, `resume`, `drain`, `hold`, `held`, `release`, `outage`, `settle`, `advance`, `now`, `check`, `Chaos`, `faults`, `Stuck`, `Unchecked`, `replay`, `Replayed`. TypeScript takes options as objects (`env.hold("charge", { times: 2 })`, `new s.testing.Chaos({ seed: 7, rate: 0.05 })`). Rust takes them as builders and structs (`env.hold("charge").times(2)`, `s::testing::Chaos { seed: 7, rate: 0.05 }`), `Stuck` and `Unchecked` are variants of `s::Error`, and `crash`, `pause` and `resume` are methods of `s::Worker` under the feature `testing`.
 
-- In TypeScript `s.testing` comes with the library, `import * as s from "@substantial/substantial"`, and a test is an async function of any runner. Node 24 or later runs `.test.ts` files as they are: `node --test` runs this repository's (`npm test`). A `Date` holds whole milliseconds, as the clock does.
+- In TypeScript `s.testing` comes with the library, `import * as s from "substantial"`, and a test is an async function of any runner. Node 24 or later runs `.test.ts` files as they are: `node --test` runs this repository's (`npm test`). A `Date` holds whole milliseconds, as the clock does.
 - In Rust `s::testing` is behind the feature `testing`, and a test is a `#[tokio::test]`.
 
 - In TypeScript a worker runs from its creation, as `Substantial.worker` does, and `await using` only shuts it down. Leaving `await using` on an error cannot see the error, so it settles and shuts the worker down rather than crashing it; if that fails too, JavaScript throws a `SuppressedError` holding both.

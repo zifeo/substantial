@@ -136,7 +136,7 @@ jobs:
           npm pkg set type=module
           npm install "$RUNNER_TEMP"/substantial-*.tgz
           node first_workflow.ts "$RUNNER_TEMP/store"
-      - run: npx jsr publish --dry-run
+      - run: npx publint
       - name: Show the logs of the stores
         if: failure()
         run: docker compose -f dev/compose.yaml logs --timestamps

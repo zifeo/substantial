@@ -4,7 +4,7 @@
     python3 dev/set-version.py --check 0.2.0-beta.1
     python3 dev/set-version.py --bump
 
-The version is semver, as Cargo, npm and JSR want it. Hatchling normalises pyproject.toml's to
+The version is semver, as Cargo, npm and PyPI want it. Hatchling normalises pyproject.toml's to
 PEP 440 (0.2.0b1) at build time, but uv.lock records the normalised form, so it is written so.
 Plain regex edits, so neither cargo, uv nor npm is needed.
 """
@@ -30,7 +30,6 @@ LOCATIONS = [
     ("uv.lock", r'(\[\[package\]\]\nname = "substantial"\nversion = )', 1, True),
     ("package.json", r'(?m)^(  "version": )', 1, False),
     ("package-lock.json", r'("name": "substantial",\n\s*"version": )', 2, False),
-    ("jsr.json", r'(?m)^(  "version": )', 1, False),
 ]
 
 
