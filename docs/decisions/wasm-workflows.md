@@ -16,7 +16,7 @@ The world imports nothing of WASI. A Rust Wasm workflow compiles to `wasm32-unkn
 
 ### WASI preview 2, not 3
 
-WASI preview 3's async ABI lets a component call its host asynchronously, with `future` and `stream` types that would map Substantial's pending calls one to one, but Wasmtime 50, the runner's version, documents its support as very incomplete. So Wasm workflows use preview 2's synchronous ABI: a call blocks the workflow, and the runner answers it asynchronously, suspending the workflow's stack on a fiber until it is ready. The calls below keep the shape of preview 3's futures, so moving to it is a new version of the world, not a new model.
+WASI preview 3's async ABI lets a component call its host asynchronously, with `future` and `stream` types that would map Substantial's pending calls one to one, but Wasmtime 50, the runner's version at the time, documented its support as very incomplete. So Wasm workflows use preview 2's synchronous ABI: a call blocks the workflow, and the runner answers it asynchronously, suspending the workflow's stack on a fiber until it is ready. The calls below keep the shape of preview 3's futures, so moving to it is a new version of the world, not a new model.
 
 **§ <a id="gmrzmgpca">gmrzmgpca</a> A Wasm workflow calls the runner through the synchronous ABI of WASI preview 2, and a call the runner cannot answer yet suspends the workflow's stack until it can, without holding a thread.**
 

@@ -62,7 +62,7 @@ def _namespace(url: str, rest: str) -> str:
 # § x2qrbh9jk@8j9kj
 def open_store(url: str, credentials: CredentialsArg) -> Store:
     """Opens the adapter a URL names (I-16); the scheme alone picks it, nothing is detected."""
-    # § e9ern38bz@wyn41
+    # § e9ern38bz@w93j6
     if not isinstance(url, str):
         raise ConfigError(f"a store is a URL, not {url!r}")
     if url.startswith("memory://"):

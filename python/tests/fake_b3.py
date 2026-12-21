@@ -1,5 +1,5 @@
 """A fake b3 server on 127.0.0.1: the S3 calls of the store contract on one in-memory bucket, its
-listings held on the wait headers and carrying the bodies `x-bunker-inline-bytes` asks for,
+listings held on the wait headers and carrying the bodies `x-b3-inline-bytes` asks for,
 lifecycle rules that expire the keys tagged with each retention the tests use, every request and
 its headers recorded, and the answers of the next requests of a method replaceable."""
 
@@ -71,7 +71,7 @@ class FakeB3:
         # How a listing asking for bodies is answered: with those that fit in `inline_budget`,
         # 501 as a server whose settings state no budget, as a listing without the header, as a
         # server without the extension, with a count one more than the bodies, or with an empty
-        # body written `<BunkerBody/>`.
+        # body written `<B3Body/>`.
         self.inline: Literal["answered", "refused", "unknown", "miscounted", "self-closing"] = (
             "answered"
         )
@@ -181,11 +181,11 @@ class FakeB3:
         prefix = query.get("prefix", "")
         after = query.get("start-after", "")
         max_keys = int(query.get("max-keys", "1000"))
-        seconds = headers.get("x-bunker-wait-seconds")
-        wait_etag = headers.get("x-bunker-wait-etag")
-        asked = headers.get("x-bunker-inline-bytes")
+        seconds = headers.get("x-b3-wait-seconds")
+        wait_etag = headers.get("x-b3-wait-etag")
+        asked = headers.get("x-b3-inline-bytes")
         if asked is not None:
-            assert "x-bunker-inline-bytes" in headers["authorization"]
+            assert "x-b3-inline-bytes" in headers["authorization"]
             if self.inline == "refused":
                 return error(501, "NotImplemented")
         known = self.inline not in ("refused", "unknown")
@@ -221,9 +221,9 @@ class FakeB3:
                     left -= len(data)
                     inlined += 1
                     body = base64.b64encode(data).decode()
-                    contents += "<BunkerVersionId>1</BunkerVersionId>"
+                    contents += "<B3VersionId>1</B3VersionId>"
                     empty = not body and self.inline == "self-closing"
-                    contents += "<BunkerBody/>" if empty else f"<BunkerBody>{body}</BunkerBody>"
+                    contents += "<B3Body/>" if empty else f"<B3Body>{body}</B3Body>"
             contents += "</Contents>"
         self.listed.append(Listed(prefix, headers, held and wait_etag != etag, inlined, etag))
         xml = (
@@ -231,9 +231,9 @@ class FakeB3:
             f"<IsTruncated>{'true' if truncated else 'false'}</IsTruncated>{contents}"
             "</ListBucketResult>"
         )
-        extra = {} if seconds is None or self.omit_etag else {"x-bunker-listing-etag": etag}
+        extra = {} if seconds is None or self.omit_etag else {"x-b3-listing-etag": etag}
         if inline is not None:
-            extra["x-bunker-inline-count"] = str(inlined + (self.inline == "miscounted"))
+            extra["x-b3-inline-count"] = str(inlined + (self.inline == "miscounted"))
         return Answer(200, xml.encode(), extra)
 
     def _lifecycle(self) -> Answer:

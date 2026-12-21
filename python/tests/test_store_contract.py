@@ -223,17 +223,12 @@ async def deleted_key_comes_back(store: Store) -> bool:
     return back != "mismatch"
 
 
-async def test_rustfs_versioned_fails_the_probe_of_a_deleted_key() -> None:
-    """RustFS 1.0.1 on a versioned bucket compares `If-Match` with the newest version holding
-    data, past the delete marker, so a compare-and-set brings a deleted key back, where AWS
-    answers 404: it fails the probe, which refuses the store at open. The only use of the
-    versioned bucket. This fails once RustFS meets the contract."""
+async def test_a_versioned_bucket_keeps_a_deleted_key_deleted() -> None:
+    """A delete leaves a marker over the versions holding data, which a compare-and-set naming
+    one of them must not look past."""
     store = open_store(require_s3(variable=S3_VERSIONED_URL), "env")
     try:
-        assert await deleted_key_comes_back(store), (
-            "RustFS on a versioned bucket now refuses a compare-and-set naming a deleted key: it"
-            " meets the contract, so the versioned bucket can run the S3 tests again"
-        )
+        assert not await deleted_key_comes_back(store)
     finally:
         await store.close()
 

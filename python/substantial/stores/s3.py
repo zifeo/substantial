@@ -16,11 +16,11 @@ PAGE = 1000
 CONNECT_TIMEOUT = 5.0
 ATTEMPT_TIMEOUT = 60.0
 # § end gvqb04830.b
-WAIT_SECONDS = "x-bunker-wait-seconds"
-WAIT_ETAG = "x-bunker-wait-etag"
-LISTING_ETAG = "x-bunker-listing-etag"
-INLINE_BYTES = "x-bunker-inline-bytes"
-INLINE_COUNT = "x-bunker-inline-count"
+WAIT_SECONDS = "x-b3-wait-seconds"
+WAIT_ETAG = "x-b3-wait-etag"
+LISTING_ETAG = "x-b3-listing-etag"
+INLINE_BYTES = "x-b3-inline-bytes"
+INLINE_COUNT = "x-b3-inline-count"
 MAX_WAIT_SECONDS = 20
 # The largest object a b3 server inlines in a listing.
 MAX_INLINE_BYTES = 65_536
@@ -125,12 +125,12 @@ def wait_headers(wait: ListWait | None, max_keys: int, inline: bool) -> dict[str
     )
     if not graphic:
         raise Permanent(f"the listing etag {wait.etag!r} cannot be sent in {WAIT_ETAG}")
-    # § gvqb04830.d@6cpma
+    # § gvqb04830.d@c4bbt
     headers = {WAIT_SECONDS: str(wait.seconds)}
     if wait.etag is not None:
         headers[WAIT_ETAG] = wait.etag
     if inline:
-        # § m7564v31h@9cwam
+        # § x24qvbnpt@gpksd
         headers[INLINE_BYTES] = str(MAX_INLINE_BYTES)
     return headers
 

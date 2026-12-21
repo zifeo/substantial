@@ -32,13 +32,7 @@ import { type Store, StoreFailure } from "./stores/store.ts";
 import type { AnyWorkflow } from "./workflow.ts";
 
 export type RunStatus =
-  | "pending"
-  | "running"
-  | "suspended"
-  | "blocked"
-  | "completed"
-  | "failed"
-  | "cancelled";
+  "pending" | "running" | "suspended" | "blocked" | "completed" | "failed" | "cancelled";
 
 const ENDS = new Map<layout.Status, RunStatus>([
   [layout.Status.COMPLETED, "completed"],
@@ -193,8 +187,7 @@ export function sentOutcome(
 
 /** The chain's end, or its last run while it has none. */
 export type Ended =
-  | { done: false; run: string; resultKey: string }
-  | { done: true; value: unknown };
+  { done: false; run: string; resultKey: string } | { done: true; value: unknown };
 
 let endedOf: (run: Run, last: string | undefined) => Promise<Ended>;
 
@@ -378,7 +371,7 @@ export class Run<O = unknown> {
     const timedOut = () => new WaitTimeout(`run ${this.chain} did not end within ${timeout}`);
     // Cuts the whole wait at the deadline: the read or listing in flight is abandoned, and no
     // other starts.
-    // § hnjtggsx7@84xc9
+    // § hnjtggsx7@jw243
     const cut = new AbortController();
     const expired = new Promise<never>((_, reject) => {
       cut.signal.addEventListener("abort", () => reject(cut.signal.reason), { once: true });
@@ -438,7 +431,7 @@ export class Run<O = unknown> {
       if (store.capabilities.wait) {
         // The first listing waits for nothing: it takes the etag the next one waits on, and the
         // read after it sees any commit that landed before it.
-        // § one hnjtggsx7.a@wc4m1
+        // § one hnjtggsx7.a@1nb49
         const listed = changed(store, resultKey, etag, AbortSignal.any([settled.signal, signal]));
         ends.push(
           listed.then((next) => {

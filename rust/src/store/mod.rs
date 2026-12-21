@@ -144,7 +144,7 @@ pub type StoreFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, StoreFailure
 /// The futures are boxed so that a store can be chosen at run time (`Arc<dyn Store>`), which
 /// `async fn` in a trait does not allow.
 pub trait Store: Send + Sync {
-    // § karttrcdb@en4v9
+    // § karttrcdb@97n01
     fn capabilities(&self) -> Capabilities;
     /// Connects, failing with `ConfigError` on a store the adapter cannot use; the operations
     /// connect too when it was not called.

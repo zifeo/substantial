@@ -278,7 +278,7 @@ test("b3 needs the listing etag of a waiting listing", async () => {
   assert.deepEqual((await store.list("q/", { maxKeys: 10 })).keys, ["q/a"]);
   await assert.rejects(
     store.list("q/", { maxKeys: 10, wait: { seconds: 1 } }),
-    /x-bunker-listing-etag/,
+    /x-b3-listing-etag/,
   );
   await store.close();
 });
@@ -293,15 +293,12 @@ test("waiting listings send and answer the wait headers", async () => {
     const first = await store.list("q/", { maxKeys: 10, wait: { seconds: 5 } });
     assert.deepEqual(first.keys, ["q/a&b"]);
     assert.ok(first.etag);
-    assert.equal(b3.listed.at(-1)?.headers["x-bunker-wait-etag"], undefined);
+    assert.equal(b3.listed.at(-1)?.headers["x-b3-wait-etag"], undefined);
     const listing = await store.list("q/", { maxKeys: 10, wait: { seconds: 0, etag: "e1" } });
     assert.deepEqual(listing, first);
     const headers = b3.listed.at(-1)?.headers ?? {};
-    assert.deepEqual(
-      [headers["x-bunker-wait-seconds"], headers["x-bunker-wait-etag"]],
-      ["0", "e1"],
-    );
-    for (const name of ["x-bunker-wait-seconds", "x-bunker-wait-etag"]) {
+    assert.deepEqual([headers["x-b3-wait-seconds"], headers["x-b3-wait-etag"]], ["0", "e1"]);
+    for (const name of ["x-b3-wait-seconds", "x-b3-wait-etag"]) {
       assert.ok(signedHeaders(headers).includes(name), name);
     }
     const sent = b3.requests.length;

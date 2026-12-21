@@ -120,9 +120,9 @@ def _local(tag: str) -> str:
 def _inlined(contents: ET.Element, key: str) -> dict[str, Object]:
     """The body a listing's `<Contents>` carries, with the ETag it lists, which is the one a
     GetObject of that version answers: none when it carries none."""
-    # § m7564v31h@4ts94
+    # § x24qvbnpt@fsb9d
     fields = {_local(c.tag): c for c in contents}
-    body = fields.get("BunkerBody")
+    body = fields.get("B3Body")
     if body is None:
         return {}
     etag = getattr(fields.get("ETag"), "text", None)
@@ -243,8 +243,8 @@ class S3Store:
     created with `If-None-Match: *`. `b3://` is the same adapter, its listings declared able
     to wait; `s3+http://` and `b3+http://` reach the endpoint over plain HTTP.
 
-    On `b3://`, a listing given a `wait` sends it as `x-bunker-wait-seconds` and
-    `x-bunker-wait-etag`, and answers the `x-bunker-listing-etag` the store returns, and the
+    On `b3://`, a listing given a `wait` sends it as `x-b3-wait-seconds` and
+    `x-b3-wait-etag`, and answers the `x-b3-listing-etag` the store returns, and the
     bodies the answer carries when the wait asks for them with `inline`.
 
     Requests address the bucket in the path, sign their body's SHA-256 and carry no checksum
@@ -447,7 +447,7 @@ class S3Store:
     async def _list_once(
         self, prefix: str, start_after: str | None, max_keys: int, wait: ListWait | None
     ) -> Listing:
-        # § dfd6vt90h.c@jt9vb
+        # § dfd6vt90h.c@tvkrd
         keys: list[str] = []
         etag: str | None = None
         inlined: dict[str, Object] = {}
@@ -470,19 +470,19 @@ class S3Store:
                     what, "GET", None, query=query, headers=headers
                 )
             except _Refusal as r:
-                # § m7564v31h.b@yr4kn
+                # § x24qvbnpt.b@wx988
                 if not (inline and r.status == HTTPStatus.NOT_IMPLEMENTED):
                     raise _status_fault(r) from None
                 self._inline_refused, inline = True, False
                 # The retry layer counted the refused request.
                 sent()
                 headers = wait_headers(wait, max_keys, inline)
-                # § end m7564v31h.b
+                # § end x24qvbnpt.b
                 continue
             if wait is not None:
                 etag = answer_headers.get(LISTING_ETAG)
             # A server without the extension answers the listing alone.
-            # § one m7564v31h.a@f4jgc
+            # § one x24qvbnpt.a@5d6h7
             count = answer_headers.get(INLINE_COUNT) if inline else None
             try:
                 root = ET.fromstring(body)
@@ -502,7 +502,7 @@ class S3Store:
                 if count is not None:
                     inlined.update(_inlined(element, full.removeprefix(self._prefix)))
             if count is not None and str(len(inlined)) != count:
-                # § m7564v31h.a@6pked
+                # § x24qvbnpt.a@d5qf8
                 raise Permanent(
                     f"a listing answered {INLINE_COUNT} {count} with {len(inlined)} bodies"
                 )
@@ -513,7 +513,7 @@ class S3Store:
             sent()
             after = self._full(keys[-1])
         if wait is not None and not etag:
-            # § gvqb04830.d@jvqqg
+            # § gvqb04830.d@by5s4
             raise Permanent(f"a waiting listing of {prefix} answered without {LISTING_ETAG}")
         return Listing(keys=keys[:max_keys], etag=etag, inline=inlined)
 

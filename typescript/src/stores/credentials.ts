@@ -101,12 +101,7 @@ export type PasswordProvider = () => ProvidedPassword | Promise<ProvidedPassword
 
 /** `"env"` reads the standard variables; a store that takes none is given `undefined`. */
 export type CredentialsArg =
-  | Credentials
-  | Password
-  | "env"
-  | CredentialsProvider
-  | PasswordProvider
-  | undefined;
+  Credentials | Password | "env" | CredentialsProvider | PasswordProvider | undefined;
 
 // § one kesrnhfsp@2k099
 const REFRESH_MS = 5 * 60_000;

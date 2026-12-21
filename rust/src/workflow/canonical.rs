@@ -1,6 +1,6 @@
-//! Values of the code as JSON, and inputs as canonical JSON (RFC 8785). serde_json and
-//! serde_jcs write a NaN or an infinity inside a value as `null`; an integer past 2^53 - 1 is
-//! rounded by serde_jcs and by every JavaScript reader: both are refused here first.
+//! Values of the code as JSON, and inputs as canonical JSON (RFC 8785). serde_json writes a NaN
+//! or an infinity inside a value as `null`; an integer past 2^53 - 1 is rounded by every
+//! JavaScript reader: both are refused here first.
 
 use std::fmt;
 
@@ -29,9 +29,10 @@ pub(crate) fn argument_json<T: ?Sized + Serialize>(value: &T, what: &str) -> Res
 pub(crate) fn input_object(input: impl Serialize) -> Result<Vec<u8>> {
     let not_json =
         |e: &dyn fmt::Display| Error::InvalidArgument(format!("the input is not JSON: {e}"));
-    // § aaev3rs1q@8e0zr
+    // § aaev3rs1q@4sr24
     input.serialize(Check).map_err(|e| not_json(&e))?;
-    let bytes = serde_jcs::to_vec(&input).map_err(|e| not_json(&e))?;
+    // Strict: with `serde_json/arbitrary_precision`, `Check` sees an integer as a string.
+    let bytes = serde_jcs::strict::to_vec(&input).map_err(|e| not_json(&e))?;
     // § end aaev3rs1q
     match bytes.as_slice() {
         // § e1dc4dar4.a@j3yz5

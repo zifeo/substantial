@@ -7,7 +7,7 @@ on:
   pull_request:
 
 env:
-  MISE_VERSION: 2026.12.5
+  MISE_VERSION: 2026.12.10
 
 jobs:
   # Apart from the tests so that both run at once: each builds the workspace its own way.
@@ -109,6 +109,24 @@ jobs:
         run: |
           floor="$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["requires-python"].removeprefix(">="))')"
           uv run --managed-python --python "$floor" --resolution lowest-direct pytest
+      - name: Show the logs of the stores
+        if: failure()
+        run: docker compose -f dev/compose.yaml logs --timestamps
+
+  # The newest Python pyproject.toml declares in its classifiers, on the locked dependencies.
+  python-newest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: python uv
+      - run: docker compose -f dev/compose.yaml up -d --wait
+      - name: Run the tests on the newest Python
+        run: |
+          newest="$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["classifiers"][-1].rsplit(" ", 1)[-1])')"
+          uv run --managed-python --python "$newest" --locked pytest
       - name: Show the logs of the stores
         if: failure()
         run: docker compose -f dev/compose.yaml logs --timestamps

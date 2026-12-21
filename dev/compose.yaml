@@ -1,10 +1,9 @@
 # Every store the tests use, at the addresses dev/stores.env gives them:
 #
 # - RustFS on 127.0.0.1:39400, bucket `substantial-unversioned`, where every S3 test runs, and
-#   bucket `substantial` versioned, which RustFS 1.0.1 serves short of the store contract (a
-#   compare-and-set brings a deleted key back), kept to check that the probe refuses it; each with
-#   the lifecycle rules that expire the keys tagged `substantial-retention=1d` and `=30d` under
-#   `tests/`;
+#   bucket `substantial` versioned, kept to check that a compare-and-set does not bring a deleted
+#   key back from its versions; each with the lifecycle rules that expire the keys tagged
+#   `substantial-retention=1d` and `=30d` under `tests/`;
 # - Valkey standalone on 127.0.0.1:39501;
 # - Valkey with Sentinel: a primary and two replicas on 127.0.0.1:39511 to 39513, three sentinels
 #   on 39521 to 39523, master `substantial`;
@@ -24,7 +23,7 @@
 name: substantial
 
 x-sentinel-process: &sentinel-process
-  image: valkey/valkey:8.1
+  image: valkey/valkey:9.2
   network_mode: service:sentinel-net
   depends_on: [sentinel-net]
 
@@ -47,7 +46,7 @@ x-sentinel-node: &sentinel-node
     retries: 30
 
 x-cluster-node: &cluster-node
-  image: valkey/valkey:8.1
+  image: valkey/valkey:9.2
   network_mode: service:cluster-net
   depends_on: [cluster-net]
   healthcheck:
@@ -65,7 +64,7 @@ x-cluster-node: &cluster-node
 
 services:
   rustfs:
-    image: rustfs/rustfs:1.0.1
+    image: rustfs/rustfs:1.1.0
     container_name: substantial-rustfs
     ports:
       - "127.0.0.1:39400:9000"
@@ -80,7 +79,7 @@ services:
       retries: 30
 
   bucket:
-    image: rustfs/rustfs:1.0.1
+    image: rustfs/rustfs:1.1.0
     container_name: substantial-rustfs-bucket
     # It stays up, healthy once the buckets are ready: some Compose versions count a one-shot container exit, even 0, as a failure of up --wait.
     init: true
@@ -122,7 +121,7 @@ services:
         exec sleep infinity
 
   redis:
-    image: valkey/valkey:8.1
+    image: valkey/valkey:9.2
     container_name: substantial-redis-39501
     command:
       - valkey-server
@@ -142,7 +141,7 @@ services:
       retries: 30
 
   sentinel-net:
-    image: valkey/valkey:8.1
+    image: valkey/valkey:9.2
     container_name: substantial-sentinel-net
     init: true
     command: ["sleep", "infinity"]
@@ -187,7 +186,7 @@ services:
       PORT: "39523"
 
   cluster-net:
-    image: valkey/valkey:8.1
+    image: valkey/valkey:9.2
     container_name: substantial-cluster-net
     init: true
     command: ["sleep", "infinity"]
@@ -202,7 +201,7 @@ services:
   cluster-node-39536: {<<: *cluster-node, container_name: substantial-cluster-39536, environment: {PORT: "39536"}}
 
   cluster-create:
-    image: valkey/valkey:8.1
+    image: valkey/valkey:9.2
     container_name: substantial-cluster-create
     network_mode: service:cluster-net
     depends_on: [cluster-node-39531, cluster-node-39532, cluster-node-39533, cluster-node-39534, cluster-node-39535, cluster-node-39536]

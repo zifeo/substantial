@@ -18,11 +18,11 @@ use super::retry::Fault;
 use super::s3::PAGE;
 use super::{ListWait, MAX_WAIT_SECONDS, Object};
 
-const WAIT_SECONDS: &str = "x-bunker-wait-seconds";
-const WAIT_ETAG: &str = "x-bunker-wait-etag";
-const LISTING_ETAG: &str = "x-bunker-listing-etag";
-const INLINE_BYTES: &str = "x-bunker-inline-bytes";
-const INLINE_COUNT: &str = "x-bunker-inline-count";
+const WAIT_SECONDS: &str = "x-b3-wait-seconds";
+const WAIT_ETAG: &str = "x-b3-wait-etag";
+const LISTING_ETAG: &str = "x-b3-listing-etag";
+const INLINE_BYTES: &str = "x-b3-inline-bytes";
+const INLINE_COUNT: &str = "x-b3-inline-count";
 /// The largest object a b3 server inlines in a listing.
 const MAX_INLINE_BYTES: u32 = 65_536;
 
@@ -64,10 +64,10 @@ impl Answer {
         &self,
         out: &ListObjectsV2Output,
     ) -> Result<Vec<(String, Object)>, Fault> {
-        // § m7564v31h@p1cg2
+        // § x24qvbnpt@028q0
         let answered = self.0.lock().expect("never poisoned");
         // A server without the extension answers the listing alone.
-        // § one m7564v31h.a@2jd11
+        // § one x24qvbnpt.a@1bnah
         let Some(count) = &answered.inline_count else {
             return Ok(Vec::new());
         };
@@ -93,7 +93,7 @@ impl Answer {
             ));
         }
         if inlined.len().to_string() != *count {
-            // § m7564v31h.a@wf1xy
+            // § x24qvbnpt.a@8adf9
             return Err(Fault::Permanent(format!(
                 "a listing answered {INLINE_COUNT} {count} with {} bodies",
                 inlined.len()
@@ -108,8 +108,8 @@ impl Answer {
 /// entry and nothing else.
 fn bodies(document: &[u8], entries: usize) -> Result<Vec<Option<&[u8]>>, Fault> {
     const END: &[u8] = b"</Contents>";
-    const OPEN: &[u8] = b"<BunkerBody";
-    const CLOSE: &[u8] = b"</BunkerBody>";
+    const OPEN: &[u8] = b"<B3Body";
+    const CLOSE: &[u8] = b"</B3Body>";
     let find = |hay: &[u8], needle: &[u8]| hay.windows(needle.len()).position(|w| w == needle);
     let mut found = Vec::with_capacity(entries);
     let mut rest = document;
@@ -219,7 +219,7 @@ pub(super) fn wait(
                 headers.insert(WAIT_ETAG, etag.clone());
             }
             if inline {
-                // § m7564v31h@p6sbe
+                // § x24qvbnpt@0e7nb
                 headers.insert(INLINE_BYTES, MAX_INLINE_BYTES.to_string());
             }
         })

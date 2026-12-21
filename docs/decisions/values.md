@@ -56,7 +56,7 @@ Every wakeup reads and replays a run's whole history, so a history without bound
 
 ## Canonical inputs
 
-A start is deduplicated by comparing its input with the stored one byte for byte ([jbkv4v0we](core/lifecycle.md#jbkv4v0we)), so every host writes an input "as canonical JSON (RFC 8785), as the core compares a start's input byte for byte" (`python/substantial/child.py`). Then "keys in another order, `1.0` for `1`, or the same input from another host is the same input" (I-17). An encoder that silently changes a value would break that: serde_jcs, "as serde_json, writes a NaN or an infinity inside a value as `null`, and rounds an integer past 2^53 - 1 to the double JCS numbers are: both are refused here first" (`rust/src/workflow/canonical.rs`).
+A start is deduplicated by comparing its input with the stored one byte for byte ([jbkv4v0we](core/lifecycle.md#jbkv4v0we)), so every host writes an input "as canonical JSON (RFC 8785), as the core compares a start's input byte for byte" (`python/substantial/child.py`). Then "keys in another order, `1.0` for `1`, or the same input from another host is the same input" (I-17). An encoder that silently changes a value would break that: serde_json writes a NaN or an infinity inside a value as `null`, and an integer past 2^53 - 1 is rounded to the double JCS numbers are, so both are refused first (`rust/src/workflow/canonical.rs`).
 
 **§ <a id="aaev3rs1q">aaev3rs1q</a> Every host encodes an input as canonical JSON (RFC 8785), keys sorted and numbers written as the doubles they are, so the same input from any host or in any key order is the same input.**
 

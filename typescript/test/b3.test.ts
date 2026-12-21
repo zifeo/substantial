@@ -55,13 +55,13 @@ test("a listing carries the bodies it asks for", () =>
     await fiveKeys(store);
     const plain = await list(store, { seconds: 0 });
     assert.equal(plain.inline, undefined);
-    assert.equal(b3.listed.at(-1)?.headers["x-bunker-inline-bytes"], undefined);
+    assert.equal(b3.listed.at(-1)?.headers["x-b3-inline-bytes"], undefined);
     const listed = await list(store, inline(0));
     assert.deepEqual(listed.keys, plain.keys);
     assert.equal(listed.etag, plain.etag, "the same listing etag");
     const headers = b3.listed.at(-1)?.headers ?? {};
-    assert.equal(headers["x-bunker-inline-bytes"], "65536");
-    assert.ok(signedHeaders(headers).includes("x-bunker-inline-bytes"));
+    assert.equal(headers["x-b3-inline-bytes"], "65536");
+    assert.ok(signedHeaders(headers).includes("x-b3-inline-bytes"));
     // Each body with the ETag a get answers, which a cas then names; past 64 KiB, none.
     assert.deepEqual([...(listed.inline?.keys() ?? [])], ["q/a", "q/b", "q/d", "q/e"]);
     for (const [key, found] of listed.inline ?? []) {
@@ -92,10 +92,10 @@ test("a count that differs from the bodies is a store failure", () =>
   withB3(async (b3, store) => {
     await fiveKeys(store);
     b3.inline = "miscounted";
-    // § m7564v31h.a@sg1qy
+    // § x24qvbnpt.a@h8qrm
     await assert.rejects(
       list(store, inline(0)),
-      (e) => e instanceof StoreFailure && /x-bunker-inline-count/.test(e.message),
+      (e) => e instanceof StoreFailure && /x-b3-inline-count/.test(e.message),
     );
     assert.equal(b3.listed.length, 1, "not retried");
   }));
@@ -104,7 +104,7 @@ test("a server refusing bodies answers listings without them", () =>
   withB3(async (b3, store) => {
     await store.create("q/a", bytes("a"), undefined);
     b3.inline = "refused";
-    // § m7564v31h.b@kb6m8
+    // § x24qvbnpt.b@926yz
     const listed = await list(store, inline(0));
     assert.deepEqual(listed.keys, ["q/a"]);
     assert.ok(listed.etag !== undefined && listed.inline === undefined);
@@ -112,7 +112,7 @@ test("a server refusing bodies answers listings without them", () =>
     b3.inline = "answered";
     assert.equal((await list(store, inline(0))).inline, undefined);
     assert.equal(b3.listed.length, 2, "one listing sent again, one listing");
-    assert.ok(b3.listed.every((l) => l.headers["x-bunker-inline-bytes"] === undefined));
+    assert.ok(b3.listed.every((l) => l.headers["x-b3-inline-bytes"] === undefined));
   }));
 
 test("a server without bodies answers listings as before", () =>
@@ -149,7 +149,7 @@ test("a waiting listing abandoned by a result timeout is not told", async () => 
     await new Promise((resolve) => setTimeout(resolve, 200));
     const lists = told.filter((e): e is StoreOp => e instanceof StoreOp && e.op === "list");
     // Every listing the server received is told but the one the timeout abandoned.
-    // § yp7fv5sa7@4nrxg
+    // § yp7fv5sa7@t1dbz
     assert.equal(
       lists.reduce((n, e) => n + e.attempts, 0),
       b3.listed.length - 1,
@@ -189,7 +189,7 @@ test("a result wait reads each commit from its listing", async () => {
   const b3 = await FakeB3.start();
   try {
     const { got, listed } = await resultWait(b3, 0);
-    // § y025f8qen.f@eertw
+    // § y025f8qen.f@d1wna
     assert.equal(got, 1, `the first read alone, then ${listed} listings`);
     assert.ok(listed >= 2);
   } finally {
@@ -249,9 +249,9 @@ test("a result wait ended on the same etag reads nothing", async () => {
     await run.send("go", 7);
     assert.equal(await waiting, 7);
     const head = b3.listed.filter((l) => l.prefix.endsWith(`runs/${run.chain}`));
-    const changed = head.filter((l) => l.headers["x-bunker-wait-etag"] !== l.etag);
+    const changed = head.filter((l) => l.headers["x-b3-wait-etag"] !== l.etag);
     assert.ok(head.length - changed.length >= 2, "listings that ended unchanged");
-    // § y025f8qen.g@xeyj1
+    // § y025f8qen.g@c7dkp
     assert.equal(client.got.length - got, 1 + changed.length, "a read after each change alone");
   } finally {
     await sub.close();
@@ -265,15 +265,15 @@ test("an immediate answer carries the etag", () =>
     assert.equal(store.capabilities.wait, true);
     await store.create("q/a", bytes("a"), undefined);
     assert.equal((await list(store)).etag, undefined);
-    assert.equal(b3.listed.at(-1)?.headers["x-bunker-wait-seconds"], undefined);
+    assert.equal(b3.listed.at(-1)?.headers["x-b3-wait-seconds"], undefined);
     const began = performance.now();
     const first = await list(store, { seconds: 0 });
     assert.deepEqual(first.keys, ["q/a"]);
     assert.ok(first.etag);
     const headers = b3.listed.at(-1)?.headers ?? {};
-    assert.equal(headers["x-bunker-wait-seconds"], "0");
-    assert.equal(headers["x-bunker-wait-etag"], undefined);
-    assert.ok(signedHeaders(headers).includes("x-bunker-wait-seconds"));
+    assert.equal(headers["x-b3-wait-seconds"], "0");
+    assert.equal(headers["x-b3-wait-etag"], undefined);
+    assert.ok(signedHeaders(headers).includes("x-b3-wait-seconds"));
     assert.deepEqual(await list(store, { seconds: 0, etag: first.etag }), first);
     assert.ok(performance.now() - began < 1000);
   }));
@@ -293,9 +293,9 @@ test("a held wait is answered by a change", () =>
     assert.ok(woken.etag && woken.etag !== etag);
     const listed = b3.listed.at(-1);
     assert.ok(listed?.woken);
-    assert.equal(listed.headers["x-bunker-wait-seconds"], "10");
-    assert.equal(listed.headers["x-bunker-wait-etag"], etag);
-    for (const name of ["x-bunker-wait-etag", "x-bunker-wait-seconds"]) {
+    assert.equal(listed.headers["x-b3-wait-seconds"], "10");
+    assert.equal(listed.headers["x-b3-wait-etag"], etag);
+    for (const name of ["x-b3-wait-etag", "x-b3-wait-seconds"]) {
       assert.ok(signedHeaders(listed.headers).includes(name), name);
     }
   }));
@@ -317,7 +317,7 @@ test("a wait that ends unchanged keeps the etag", () =>
 test("a missing etag is a store failure, not retried", () =>
   withB3(async (b3, store) => {
     b3.omitEtag = true;
-    await assert.rejects(list(store, { seconds: 0 }), /x-bunker-listing-etag/);
+    await assert.rejects(list(store, { seconds: 0 }), /x-b3-listing-etag/);
     assert.equal(b3.listed.length, 1);
     await list(store);
   }));
@@ -491,7 +491,7 @@ test("a result is waited on its key through a continuation", async () => {
     const heads = b3.methods.filter((m) => m === "PUT").length;
     assert.ok(waits.length > 1, "a listing for the etag, then held ones");
     assert.ok(waits.length <= heads + 1, `${waits.length} listings for ${heads} writes`);
-    assert.ok(waits.every((l) => l.headers["x-bunker-wait-seconds"] !== undefined));
+    assert.ok(waits.every((l) => l.headers["x-b3-wait-seconds"] !== undefined));
     assert.ok(waits.some((l) => l.woken));
   } finally {
     await sub.close();
@@ -550,7 +550,7 @@ test("a bucket is used whatever its versioning", () =>
   withB3(async (b3) => {
     // The fake answers no versioning request: an adapter reading it would fail to open.
     const url = b3.url("unversioned");
-    // § ckxxjdr5z@frwkw
+    // § ckxxjdr5z@sc780
     await (await Substantial.create(url, { credentials })).close();
     await (await Substantial.open(url, { credentials })).close();
   }));

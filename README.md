@@ -182,7 +182,7 @@ uv add "substantial[redis]"   # with Redis stores, or: pip install "substantial[
 
 The `s3` extra adds aiohttp, which sends the requests of `s3://` stores, and botocore, which signs them; the `redis` extra adds redis-py, which Redis stores need.
 
-Rust 1.97 or later, with what the example uses:
+Rust 1.98 or later, with what the example uses:
 
 ```sh
 cargo add substantial

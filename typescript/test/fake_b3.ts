@@ -1,6 +1,6 @@
 // A fake b3 server on 127.0.0.1, ported from the Rust tests: the S3 calls of the store contract on
 // one in-memory bucket, its listings held on the wait headers and carrying the bodies
-// `x-bunker-inline-bytes` asks for, lifecycle rules that expire the keys tagged with each retention
+// `x-b3-inline-bytes` asks for, lifecycle rules that expire the keys tagged with each retention
 // the tests use, and every request recorded.
 import { createHash } from "node:crypto";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
@@ -31,7 +31,7 @@ export interface Listed {
 
 /** How a listing asking for bodies is answered: with those that fit in `inlineBudget`, 501 as a
  * server whose settings state no budget, as a listing without the header, as a server without the
- * extension, with a count one more than the bodies, or with an empty body written `<BunkerBody/>`. */
+ * extension, with a count one more than the bodies, or with an empty body written `<B3Body/>`. */
 export type Inline = "answered" | "refused" | "unknown" | "miscounted" | "self-closing";
 
 function xmlEscape(text: string): string {
@@ -194,11 +194,11 @@ export class FakeB3 {
     const prefix = query.get("prefix") ?? "";
     const after = query.get("start-after") ?? "";
     const maxKeys = Number(query.get("max-keys") ?? 1000);
-    const seconds = headers["x-bunker-wait-seconds"];
-    const waitEtag = headers["x-bunker-wait-etag"];
-    const asked = headers["x-bunker-inline-bytes"] as string | undefined;
+    const seconds = headers["x-b3-wait-seconds"];
+    const waitEtag = headers["x-b3-wait-etag"];
+    const asked = headers["x-b3-inline-bytes"] as string | undefined;
     if (asked !== undefined) {
-      if (!signedHeaders(headers).includes("x-bunker-inline-bytes")) throw new Error("unsigned");
+      if (!signedHeaders(headers).includes("x-b3-inline-bytes")) throw new Error("unsigned");
       if (this.inline === "refused") return [...error(501, "NotImplemented"), {}];
     }
     const known = this.inline !== "refused" && this.inline !== "unknown";
@@ -244,9 +244,9 @@ export class FakeB3 {
           left -= data.length;
           inlined += 1;
           const body = Buffer.from(data).toString("base64");
-          xml += "<BunkerVersionId>1</BunkerVersionId>";
+          xml += "<B3VersionId>1</B3VersionId>";
           const empty = body === "" && this.inline === "self-closing";
-          xml += empty ? "<BunkerBody/>" : `<BunkerBody>${body}</BunkerBody>`;
+          xml += empty ? "<B3Body/>" : `<B3Body>${body}</B3Body>`;
         }
       }
       xml += "</Contents>";
@@ -254,9 +254,9 @@ export class FakeB3 {
     xml += "</ListBucketResult>";
     this.listed.push({ prefix, headers, woken: held && waitEtag !== etag, inlined, etag });
     const answer: Record<string, string> = {};
-    if (seconds !== undefined && !this.omitEtag) answer["x-bunker-listing-etag"] = etag;
+    if (seconds !== undefined && !this.omitEtag) answer["x-b3-listing-etag"] = etag;
     if (inline !== undefined) {
-      answer["x-bunker-inline-count"] = String(inlined + (this.inline === "miscounted" ? 1 : 0));
+      answer["x-b3-inline-count"] = String(inlined + (this.inline === "miscounted" ? 1 : 0));
     }
     return [200, xml, answer];
   }

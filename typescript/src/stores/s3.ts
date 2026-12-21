@@ -27,11 +27,11 @@ export const PAGE = 1000;
 const CONNECT_MS = 5_000;
 const ATTEMPT_MS = 60_000;
 // § end gvqb04830.b
-export const WAIT_SECONDS = "x-bunker-wait-seconds";
-export const WAIT_ETAG = "x-bunker-wait-etag";
-export const LISTING_ETAG = "x-bunker-listing-etag";
-export const INLINE_BYTES = "x-bunker-inline-bytes";
-const INLINE_COUNT = "x-bunker-inline-count";
+export const WAIT_SECONDS = "x-b3-wait-seconds";
+export const WAIT_ETAG = "x-b3-wait-etag";
+export const LISTING_ETAG = "x-b3-listing-etag";
+export const INLINE_BYTES = "x-b3-inline-bytes";
+const INLINE_COUNT = "x-b3-inline-count";
 const MAX_WAIT_SECONDS = 20;
 /** The largest object a b3 server inlines in a listing. */
 const MAX_INLINE_BYTES = 65_536;
@@ -135,10 +135,10 @@ export function waitHeaders(
   if (wait.etag !== undefined && !/^[\x21-\x7e]+$/.test(wait.etag)) {
     throw new Refused(`the listing etag ${JSON.stringify(wait.etag)} cannot be sent`);
   }
-  // § gvqb04830.d@jnhb1
+  // § gvqb04830.d@qz4gx
   const headers: Record<string, string> = { [WAIT_SECONDS]: String(wait.seconds) };
   if (wait.etag !== undefined) headers[WAIT_ETAG] = wait.etag;
-  // § one m7564v31h@a3mea
+  // § one x24qvbnpt@bcbxt
   if (inline) headers[INLINE_BYTES] = String(MAX_INLINE_BYTES);
   return headers;
 }
@@ -264,14 +264,14 @@ function bodies(document: string, entries: number): (string | undefined)[] {
     throw new Refused(`a listing's document holds ${parts.length} entries, its page ${entries}`);
   }
   return parts.map((entry) => {
-    const open = entry.indexOf("<BunkerBody");
+    const open = entry.indexOf("<B3Body");
     if (open < 0) return undefined;
-    const tag = entry.slice(open + "<BunkerBody".length);
+    const tag = entry.slice(open + "<B3Body".length);
     const gt = tag.indexOf(">");
     if (gt < 0) throw new Refused("a listing's document holds an unclosed body");
     if (tag.slice(0, gt).endsWith("/")) return "";
     const body = tag.slice(gt + 1);
-    const close = body.indexOf("</BunkerBody>");
+    const close = body.indexOf("</B3Body>");
     if (close < 0) throw new Refused("a listing's document holds an unclosed body");
     return body.slice(0, close);
   });
@@ -496,7 +496,7 @@ export class S3Store implements Store {
   }
 
   async #listOnce(prefix: string, options: ListOptions): Promise<Listing> {
-    // § dfd6vt90h.c@cvtad
+    // § dfd6vt90h.c@anq2p
     const { startAfter, maxKeys, wait } = options;
     const keys: string[] = [];
     const inlined = new Map<string, StoreObject>();
@@ -521,7 +521,7 @@ export class S3Store implements Store {
             const result = await next(args);
             etag = (result as unknown as Answered).response.headers[LISTING_ETAG];
             // A server without the extension answers the listing alone.
-            // § one m7564v31h.a@4hw80
+            // § one x24qvbnpt.a@geeqh
             if (inline) count = (result as unknown as Answered).response.headers[INLINE_COUNT];
             return result;
           },
@@ -558,14 +558,14 @@ export class S3Store implements Store {
         );
       } catch (e) {
         const r = refusal(what, e);
-        // § m7564v31h.b@t7nqw
+        // § x24qvbnpt.b@n6ejp
         if (!(inline && r.status === 501)) throw statusFault(r);
         this.#inlineRefused = true;
         inline = false;
         // The retry layer counted the refused request.
         sent();
         headers = waitHeaders(wait, maxKeys, inline);
-        // § end m7564v31h.b
+        // § end x24qvbnpt.b
         continue;
       }
       const contents = page.Contents ?? [];
@@ -577,7 +577,7 @@ export class S3Store implements Store {
         }
         const key = full.slice(this.#prefix.length);
         keys.push(key);
-        // § m7564v31h@a7cnm
+        // § x24qvbnpt@d94rz
         const body = carried[i];
         if (body === undefined) continue;
         if (listed === undefined) {
@@ -589,7 +589,7 @@ export class S3Store implements Store {
         inlined.set(key, { data: new Uint8Array(Buffer.from(body, "base64")), etag: listed });
       }
       if (count !== undefined && count !== String(inlined.size)) {
-        // § m7564v31h.a@mqrc4
+        // § x24qvbnpt.a@90a2h
         throw new Refused(
           `a listing answered ${INLINE_COUNT} ${count} with ${inlined.size} bodies`,
         );
@@ -602,7 +602,7 @@ export class S3Store implements Store {
       after = this.#full(keys[keys.length - 1] as string);
     }
     if (wait !== undefined && !etag) {
-      // § gvqb04830.d@awfx8
+      // § gvqb04830.d@q8kns
       throw new Refused(`a waiting listing of ${prefix} answered without ${LISTING_ETAG}`);
     }
     return {
