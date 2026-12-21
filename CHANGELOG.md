@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 Release notes are also published on [GitHub Releases](https://github.com/zifeo/substantial/releases).
 
+## [0.6.1] - 2026-12-21
+
+Substantial 0.6.1 upgrades the dependencies of every host, supports Python up to 3.15, and ships the TypeScript host on npm.
+
+### Changed
+
+- The Rust crate is built on wasmtime 52, which needs Rust 1.98 or later, and on `serde_jcs` 1.0, and needs `aws-sdk-s3` 1.166, `aws-credential-types` 1.4 and `redis` 1.8.5 or later. A program that gives the Wasm runner its own wasmtime types needs wasmtime 52 too, or the one `substantial::wasm::wasmtime` re-exports.
+- The Python host supports Python 3.12 to 3.15.
+- The TypeScript host is published on npm as `substantial`, and no longer on JSR: install it with `npm install substantial` or `deno add npm:substantial`, and import from `substantial` instead of `@substantial/substantial`.
+
+[0.6.1]: https://github.com/zifeo/substantial/compare/v0.6.0...v0.6.1
+
 ## [0.6.0] - 2026-12-13
 
 Substantial 0.6.0 interrupts a step attempt when its run is cancelled, starts a worker again when its loop dies, and lets a Rust crate that only uses memory and directory stores leave the AWS SDK out of its build.

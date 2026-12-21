@@ -427,7 +427,7 @@ async def test_b3_needs_the_listing_etag_of_a_waiting_listing() -> None:
     assert store.capabilities.wait
     await store.create("q/a", b"a", expiry=None)
     assert (await store.list("q/", start_after=None, max_keys=10, wait=None)).keys == ["q/a"]
-    with pytest.raises(StoreFailure, match="x-bunker-listing-etag"):
+    with pytest.raises(StoreFailure, match="x-b3-listing-etag"):
         await store.list("q/", start_after=None, max_keys=10, wait=ListWait(seconds=1))
     await store.close()
 
@@ -439,16 +439,16 @@ async def test_waiting_listings_send_and_answer_the_wait_headers() -> None:
         first = await store.list("q/", start_after=None, max_keys=10, wait=ListWait(5))
         assert first.keys == ["q/a&b"]
         assert first.etag is not None
-        assert "x-bunker-wait-etag" not in b3.listed[-1].headers
+        assert "x-b3-wait-etag" not in b3.listed[-1].headers
         listing = await store.list("q/", start_after=None, max_keys=10, wait=ListWait(0, "e1"))
         assert listing == first
         headers = b3.listed[-1].headers
-        assert (headers["x-bunker-wait-seconds"], headers["x-bunker-wait-etag"]) == (
+        assert (headers["x-b3-wait-seconds"], headers["x-b3-wait-etag"]) == (
             "0",
             "e1",
         )
         signed = headers["authorization"].split("SignedHeaders=")[1].split(",")[0].split(";")
-        assert {"x-bunker-wait-seconds", "x-bunker-wait-etag"} <= set(signed)
+        assert {"x-b3-wait-seconds", "x-b3-wait-etag"} <= set(signed)
         sent = len(b3.requests)
         for bad in [ListWait(21), ListWait(5, "e\n1")]:
             with pytest.raises(StoreFailure):

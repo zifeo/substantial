@@ -52,7 +52,7 @@ Shared probe keys let two processes opening one namespace at once refuse a healt
 
 - (g) Every probe write carries an expiry of 1 day, so the keys of a probe a crash stopped halfway are removed by the store.
 
-The probes catch S3-compatible stores that ignore `If-None-Match` or `If-Match`, and stores that bring a deleted key back under a compare-and-set, as RustFS does on a versioned bucket (I-26 "Probe at start"): a deleted key brought back would let a late writer revive a run its expiry removed. No run of Substantial 0.3 is in production, so its namespaces are refused rather than migrated.
+The probes catch S3-compatible stores that ignore `If-None-Match` or `If-Match`, and stores that bring a deleted key back under a compare-and-set, as RustFS 1.0 does on a versioned bucket (I-26 "Probe at start"): a deleted key brought back would let a late writer revive a run its expiry removed. No run of Substantial 0.3 is in production, so its namespaces are refused rather than migrated.
 
 **§ <a id="bq8tt3bh7">bq8tt3bh7</a> `history` gives the events of the chain's last run, those of the failed run it retries included, as the core renders them, each with its run, segment, time, kind and fields, so every host gives the same events with the same fields.**
 

@@ -401,7 +401,7 @@ pub(crate) fn config(revision: u64, cron: Option<&Cron>, backfill: u64) -> Value
 /// The id of a config's `schedule` message: its revision and a digest of its canonical JSON, so
 /// that a resend of it is delivered once and another config of the revision reaches the run.
 pub(crate) fn message_id(wanted: &Value) -> Result<String> {
-    let json = serde_jcs::to_vec(wanted)?;
+    let json = serde_jcs::strict::to_vec(wanted)?;
     let digest = Sha256::digest(&json);
     Ok(format!(
         "schedule-{}-{}",
@@ -737,5 +737,12 @@ mod tests {
             "schedule-1-0a984120fb588a41"
         );
         assert_eq!(id(config(2, None, 1)), "schedule-2-1669c891556cdd13");
+    }
+
+    #[test]
+    fn a_config_past_the_safe_integers_has_no_message_id() {
+        assert!(message_id(&config(1, None, (1 << 53) - 1)).is_ok());
+        assert!(message_id(&config((1 << 53) + 1, None, 1)).is_err());
+        assert!(message_id(&config(1, None, (1 << 53) + 1)).is_err());
     }
 }

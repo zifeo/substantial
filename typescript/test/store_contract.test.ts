@@ -254,18 +254,12 @@ async function deletedKeyComesBack(store: Store): Promise<boolean> {
   return back !== "mismatch";
 }
 
-/** RustFS 1.0.1 on a versioned bucket compares `If-Match` with the newest version holding data,
- * past the delete marker, so a compare-and-set brings a deleted key back, where AWS
- * answers 404: it fails the probe, which refuses the store at open. The only use of the versioned
- * bucket. This fails once RustFS meets the contract. */
-test("rustfs versioned fails the probe of a deleted key", async () => {
+/** A delete leaves a marker over the versions holding data, which a compare-and-set naming one of
+ * them must not look past. */
+test("a versioned bucket keeps a deleted key deleted", async () => {
   const store = await openStore(await s3Url("s3", S3_VERSIONED_URL), "env");
   try {
-    assert.ok(
-      await deletedKeyComesBack(store),
-      "RustFS on a versioned bucket now refuses a compare-and-set naming a deleted key: it meets " +
-        "the contract, so the versioned bucket can run the S3 tests again",
-    );
+    assert.equal(await deletedKeyComesBack(store), false);
   } finally {
     await store.close();
   }

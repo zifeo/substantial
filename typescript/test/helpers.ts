@@ -159,7 +159,7 @@ export function token(bytes = 8): string {
   ).join("");
 }
 
-/** The versioned bucket, which RustFS serves short of the store contract: only to check that. */
+/** The versioned bucket, where a delete leaves a marker over the versions: only to check that. */
 export const S3_VERSIONED_URL = "SUBSTANTIAL_S3_VERSIONED_URL";
 
 /** A fresh namespace under the one `variable` names, as a URL of `scheme`. */

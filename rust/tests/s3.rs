@@ -198,10 +198,7 @@ async fn b3_on_a_plain_s3_server_fails_waiting_listings_for_want_of_an_etag() {
         inline: false,
     });
     let failure = s.list("q/", None, 10, wait).await.unwrap_err();
-    assert!(
-        failure.message.contains("x-bunker-listing-etag"),
-        "{failure}"
-    );
+    assert!(failure.message.contains("x-b3-listing-etag"), "{failure}");
 }
 
 /// The test keys from a provider that counts its calls; its first `failing` calls fail.

@@ -424,7 +424,7 @@ impl S3Store {
         max_keys: u32,
         wait: &ListWait,
     ) -> Result<Listing, Fault> {
-        // § gvqb04830.d@jbhay
+        // § gvqb04830.d@qfgye
         self.fresh().await?;
         let send = |inline| async move {
             let page = self.page(prefix, start_after.map(|s| self.full(s)), max_keys);
@@ -433,14 +433,14 @@ impl S3Store {
         };
         let inline = wait.inline && !self.inline_refused.load(Ordering::Relaxed);
         let (mut sent, mut answer) = send(inline).await?;
-        // § m7564v31h.b@nhget
+        // § x24qvbnpt.b@y75yx
         if inline && sent.as_ref().is_err_and(|e| status(e) == Some(501)) {
             self.inline_refused.store(true, Ordering::Relaxed);
             // The retry layer counted the refused request.
             super::attempts::sent();
             (sent, answer) = send(false).await?;
         }
-        // § end m7564v31h.b
+        // § end x24qvbnpt.b
         let out = sent.map_err(|e| fault("list", prefix, &e))?;
         let mut keys = Vec::new();
         self.keep(&out, &mut keys)?;

@@ -30,7 +30,7 @@ from substantial.worker import Worker
 STORES = Path(__file__).parents[2] / "dev" / "stores.env"
 UP = "docker compose -f dev/compose.yaml up -d --wait"
 S3_URL = "SUBSTANTIAL_S3_URL"
-# The versioned bucket, which RustFS serves short of the store contract: only to check that.
+# The versioned bucket, where a delete leaves a marker over the versions: only to check that.
 S3_VERSIONED_URL = "SUBSTANTIAL_S3_VERSIONED_URL"
 LONG = timedelta(seconds=10)
 REDIS_URLS = {

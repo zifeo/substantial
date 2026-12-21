@@ -1,5 +1,5 @@
 //! A fake b3 server on 127.0.0.1: the S3 calls of the store contract on one in-memory bucket, its
-//! listings held on the wait headers and carrying the bodies `x-bunker-inline-bytes` asks for, the
+//! listings held on the wait headers and carrying the bodies `x-b3-inline-bytes` asks for, the
 //! headers of every listing recorded, and lifecycle rules that expire the keys tagged with each
 //! retention the tests use.
 
@@ -52,7 +52,7 @@ pub enum Inline {
     Unknown,
     /// With the bodies, and a count one more than them.
     Miscounted,
-    /// With the bodies, an empty one written `<BunkerBody/>`.
+    /// With the bodies, an empty one written `<B3Body/>`.
     SelfClosing,
 }
 
@@ -228,11 +228,11 @@ impl State {
         let prefix = query.get("prefix").cloned().unwrap_or_default();
         let after = query.get("start-after").cloned().unwrap_or_default();
         let max_keys: usize = query.get("max-keys").map_or(1000, |m| m.parse().unwrap());
-        let seconds = header(headers, "x-bunker-wait-seconds").map(|s| s.parse::<u64>().unwrap());
-        let wait_etag = header(headers, "x-bunker-wait-etag");
-        let asked = header(headers, "x-bunker-inline-bytes").map(|n| n.parse::<usize>().unwrap());
+        let seconds = header(headers, "x-b3-wait-seconds").map(|s| s.parse::<u64>().unwrap());
+        let wait_etag = header(headers, "x-b3-wait-etag");
+        let asked = header(headers, "x-b3-inline-bytes").map(|n| n.parse::<usize>().unwrap());
         if asked.is_some() {
-            assert!(signed_headers(headers).contains(&"x-bunker-inline-bytes".to_owned()));
+            assert!(signed_headers(headers).contains(&"x-b3-inline-bytes".to_owned()));
         }
         let mode = self.inline.load(Ordering::SeqCst);
         let inline = match mode {
@@ -314,10 +314,10 @@ impl State {
             );
             if let Some(body) = body {
                 let body = base64::engine::general_purpose::STANDARD.encode(body);
-                xml += "<BunkerVersionId>1</BunkerVersionId>";
+                xml += "<B3VersionId>1</B3VersionId>";
                 xml += &match body.is_empty() && self_closing {
-                    true => "<BunkerBody/>".to_owned(),
-                    false => format!("<BunkerBody>{body}</BunkerBody>"),
+                    true => "<B3Body/>".to_owned(),
+                    false => format!("<B3Body>{body}</B3Body>"),
                 };
             }
             xml += "</Contents>";
@@ -329,11 +329,11 @@ impl State {
                 .to_string()
                 .parse()
                 .unwrap();
-            answer.headers_mut().insert("x-bunker-inline-count", count);
+            answer.headers_mut().insert("x-b3-inline-count", count);
         }
         if seconds.is_some() && !self.omit_etag.load(Ordering::SeqCst) {
             let value = etag.parse().unwrap();
-            answer.headers_mut().insert("x-bunker-listing-etag", value);
+            answer.headers_mut().insert("x-b3-listing-etag", value);
         }
         answer
     }

@@ -7,7 +7,7 @@ on:
   pull_request:
 
 env:
-  MISE_VERSION: 2026.12.5
+  MISE_VERSION: 2026.12.10
 
 jobs:
   cross:

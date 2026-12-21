@@ -78,13 +78,13 @@ A tombstone only refuses a stale write until the key is created again or its dir
 
 - (c) ~~On `h3://` a waiting listing sends `x-substantial-wait-seconds` and the previous etag, and an answer without `x-substantial-listing-etag` is a store failure.~~
 
-- (d) On `b3://` a waiting listing sends `x-bunker-wait-seconds` and the previous etag in `x-bunker-wait-etag`, and an answer without `x-bunker-listing-etag` is a store failure.
+- (d) On `b3://` a waiting listing sends `x-b3-wait-seconds` and the previous etag in `x-b3-wait-etag`, and an answer without `x-b3-listing-etag` is a store failure.
 
 A listing followed by a get of each key it lists costs a round trip per key, and each get reads a state the listing did not see. A b3 server answers a listing that asks for them with the bodies of its objects of at most the asked size, read from the state of its page, each with the version the entry names, so the ETag the entry lists is the one a GetObject of it answers and a later cas can name it. It leaves an entry without a body when the object is larger, its caller may not read it, its version is gone, or the answer's budget is spent, so a reader still gets each key it found no body for. The asked size is the largest a server inlines, 64 KiB: a smaller one would only send more gets. A server whose settings predate the extension answers 501, and one that does not know it answers the listing alone, without its count.
 
-**§ <a id="m7564v31h">m7564v31h</a><a id="yqchtxhbj"></a> On `b3://` a waiting listing that asks for its keys' values sends `x-bunker-inline-bytes: 65536`, signed, and takes each body its page carries as the value of its entry's key, with the ETag the entry lists.**
+**§ <a id="x24qvbnpt">x24qvbnpt</a><a id="m7564v31h"></a><a id="yqchtxhbj"></a> On `b3://` a waiting listing that asks for its keys' values sends `x-b3-inline-bytes: 65536`, signed, and takes each body its page carries as the value of its entry's key, with the ETag the entry lists.**
 
-- (a) An answer without `x-bunker-inline-count` carries no value, and one whose count differs from the bodies its document holds is a store failure.
+- (a) An answer without `x-b3-inline-count` carries no value, and one whose count differs from the bodies its document holds is a store failure.
 
 - (b) A 501 to a listing that asks for values is sent again without asking, and the store asks no more while it is open.
 

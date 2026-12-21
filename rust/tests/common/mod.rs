@@ -571,7 +571,7 @@ pub fn redis_url(topology: &str) -> String {
 }
 
 pub const S3_URL: &str = "SUBSTANTIAL_S3_URL";
-/// The versioned bucket, which RustFS serves short of the store contract: only to check that.
+/// The versioned bucket, where a delete leaves a marker over the versions: only to check that.
 pub const S3_VERSIONED_URL: &str = "SUBSTANTIAL_S3_VERSIONED_URL";
 
 /// A fresh namespace under the one `SUBSTANTIAL_S3_URL` names, as a URL of `scheme` (`s3` or

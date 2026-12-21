@@ -4,7 +4,7 @@ members = ["rust", "rust/wasm-sdk", "rust/macros"]
 
 [workspace.package]
 edition = "2024"
-rust-version = "1.97"
+rust-version = "1.98"
 license = "MPL-2.0"
 repository = "https://github.com/zifeo/substantial"
 readme = "README.md"

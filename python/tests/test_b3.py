@@ -50,13 +50,13 @@ async def test_a_listing_carries_the_bodies_it_asks_for(b3: FakeB3, store: Store
     await five_keys(store)
     plain = await store.list("q/", start_after=None, max_keys=10, wait=ListWait(0))
     assert plain.inline == {}
-    assert "x-bunker-inline-bytes" not in b3.listed[-1].headers
+    assert "x-b3-inline-bytes" not in b3.listed[-1].headers
     listed = await store.list("q/", start_after=None, max_keys=10, wait=inline(0))
     assert listed.keys == plain.keys
     assert listed.etag == plain.etag, "the same listing etag"
     headers = b3.listed[-1].headers
-    assert headers["x-bunker-inline-bytes"] == "65536"
-    assert "x-bunker-inline-bytes" in signed(headers)
+    assert headers["x-b3-inline-bytes"] == "65536"
+    assert "x-b3-inline-bytes" in signed(headers)
     # Each body with the ETag a get answers, which a cas then names; past 64 KiB, none.
     assert sorted(listed.inline) == ["q/a", "q/b", "q/d", "q/e"]
     for key, found in listed.inline.items():
@@ -87,9 +87,9 @@ async def test_a_count_that_differs_from_the_bodies_is_a_store_failure(
 ) -> None:
     await five_keys(store)
     b3.inline = "miscounted"
-    with pytest.raises(StoreFailure, match="x-bunker-inline-count") as failure:
+    with pytest.raises(StoreFailure, match="x-b3-inline-count") as failure:
         await store.list("q/", start_after=None, max_keys=10, wait=inline(0))
-    # § m7564v31h.a@rf9vb
+    # § x24qvbnpt.a@mgg2v
     assert failure.value.message
     assert len(b3.listed) == 1, "not retried"
 
@@ -99,7 +99,7 @@ async def test_a_server_refusing_bodies_answers_listings_without_them(
 ) -> None:
     await store.create("q/a", b"a", expiry=None)
     b3.inline = "refused"
-    # § m7564v31h.b@gdegy
+    # § x24qvbnpt.b@qj12a
     listed = await store.list("q/", start_after=None, max_keys=10, wait=inline(0))
     assert listed.keys == ["q/a"]
     assert listed.etag is not None and listed.inline == {}
@@ -108,7 +108,7 @@ async def test_a_server_refusing_bodies_answers_listings_without_them(
     again = await store.list("q/", start_after=None, max_keys=10, wait=inline(0))
     assert again.inline == {}
     assert len(b3.listed) == 2, "one listing sent again, one listing"
-    assert all("x-bunker-inline-bytes" not in listed.headers for listed in b3.listed)
+    assert all("x-b3-inline-bytes" not in listed.headers for listed in b3.listed)
 
 
 async def test_a_server_without_bodies_answers_listings_as_before(b3: FakeB3, store: Store) -> None:
@@ -201,9 +201,9 @@ async def test_a_result_wait_ended_on_the_same_etag_reads_nothing(b3: FakeB3) ->
     await sub.close()
     await other.close()
     head = [listed for listed in b3.listed if listed.prefix.endswith(f"runs/{run.chain}")]
-    changed = [listed for listed in head if listed.headers.get("x-bunker-wait-etag") != listed.etag]
+    changed = [listed for listed in head if listed.headers.get("x-b3-wait-etag") != listed.etag]
     assert len(head) - len(changed) >= 2, "listings that ended unchanged"
-    # § y025f8qen.g@rhwa5
+    # § y025f8qen.g@hy27q
     assert len(client.got) - got == 1 + len(changed), "a read after each change alone"
 
 
@@ -212,15 +212,15 @@ async def test_an_immediate_answer_carries_the_etag(b3: FakeB3, store: Store) ->
     await store.create("q/a", b"a", expiry=None)
     plain = await store.list("q/", start_after=None, max_keys=10, wait=None)
     assert plain.etag is None
-    assert "x-bunker-wait-seconds" not in b3.listed[-1].headers
+    assert "x-b3-wait-seconds" not in b3.listed[-1].headers
     started = time.monotonic()
     first = await store.list("q/", start_after=None, max_keys=10, wait=ListWait(0))
     assert first.keys == ["q/a"]
     assert first.etag is not None
     headers = b3.listed[-1].headers
-    assert headers["x-bunker-wait-seconds"] == "0"
-    assert "x-bunker-wait-etag" not in headers
-    assert "x-bunker-wait-seconds" in signed(headers)
+    assert headers["x-b3-wait-seconds"] == "0"
+    assert "x-b3-wait-etag" not in headers
+    assert "x-b3-wait-seconds" in signed(headers)
     again = await store.list("q/", start_after=None, max_keys=10, wait=ListWait(0, first.etag))
     assert again == first
     assert time.monotonic() - started < 1
@@ -246,13 +246,13 @@ async def test_a_held_wait_is_answered_by_a_change(b3: FakeB3, store: Store) -> 
     listed = b3.listed[-1]
     assert listed.woken
     assert (
-        listed.headers["x-bunker-wait-seconds"],
-        listed.headers["x-bunker-wait-etag"],
+        listed.headers["x-b3-wait-seconds"],
+        listed.headers["x-b3-wait-etag"],
     ) == (
         "10",
         etag,
     )
-    assert {"x-bunker-wait-etag", "x-bunker-wait-seconds"} <= set(signed(listed.headers))
+    assert {"x-b3-wait-etag", "x-b3-wait-seconds"} <= set(signed(listed.headers))
 
 
 async def test_a_wait_that_ends_unchanged_keeps_the_etag(b3: FakeB3, store: Store) -> None:
@@ -276,7 +276,7 @@ async def test_a_wait_that_ends_unchanged_keeps_the_etag(b3: FakeB3, store: Stor
 
 async def test_a_missing_etag_is_a_store_failure(b3: FakeB3, store: Store) -> None:
     b3.omit_etag = True
-    with pytest.raises(StoreFailure, match="x-bunker-listing-etag"):
+    with pytest.raises(StoreFailure, match="x-b3-listing-etag"):
         await store.list("q/", start_after=None, max_keys=10, wait=ListWait(0))
     assert len(b3.listed) == 1, "a missing etag is not retried"
     await store.list("q/", start_after=None, max_keys=10, wait=None)
@@ -322,8 +322,8 @@ async def test_a_result_is_waited_on_its_head_through_a_continuation(b3: FakeB3)
     head = f"results/runs/{run.chain}"
     waits = [listed for listed in b3.listed if listed.prefix.startswith("results/runs/")]
     assert {listed.prefix for listed in waits} == {head}, "the chain's head, continued in place"
-    assert waits[0].headers["x-bunker-wait-seconds"] == "0", "the first takes the etag"
-    assert all(listed.headers["x-bunker-wait-seconds"] == "20" for listed in waits[1:]), waits
+    assert waits[0].headers["x-b3-wait-seconds"] == "0", "the first takes the etag"
+    assert all(listed.headers["x-b3-wait-seconds"] == "20" for listed in waits[1:]), waits
     assert any(listed.woken for listed in waits), "a commit of the head wakes the wait"
     await sub.close()
 
