@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 Release notes are also published on [GitHub Releases](https://github.com/zifeo/substantial/releases).
 
+## [0.6.2] - 2026-12-23
+
+Substantial 0.6.2 ships the TypeScript host on npm with what 0.6.1 brought to crates.io and PyPI.
+
+### Fixed
+
+- The TypeScript host of 0.6.1 did not reach npm, whose release step failed: 0.6.2 is its first release there after 0.6.0. The Rust crates and the Python host are those of 0.6.1.
+
+[0.6.2]: https://github.com/zifeo/substantial/compare/v0.6.1...v0.6.2
+
 ## [0.6.1] - 2026-12-21
 
 Substantial 0.6.1 upgrades the dependencies of every host, supports Python up to 3.15, and ships the TypeScript host on npm.

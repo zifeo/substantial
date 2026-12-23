@@ -194,7 +194,7 @@ jobs:
           status="$(curl -s -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/substantial/$version")"
           case "$status" in
             200) echo "substantial $version is already on npm, skipping." ;;
-            404) npm publish --provenance npm/substantial-*.tgz ;;
+            404) npm publish --provenance ./npm/substantial-*.tgz ;;
             *) echo "npm answered $status for $version." && exit 1 ;;
           esac
 
