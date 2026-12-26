@@ -56,11 +56,11 @@ export type CredentialsProvider = () => ProvidedCredentials | Promise<ProvidedCr
 
 export interface PasswordInit {
   readonly password: string;
-  /** The ACL user; the default user without one. */
+  /** The user, required on Postgres; on Redis, the ACL user, or the default one without it. */
   readonly username?: string;
 }
 
-/** A Redis password; it stays out of logs and JSON. */
+/** The password of a Redis or a Postgres store; it stays out of logs and JSON. */
 export class Password {
   readonly username: string | undefined;
   readonly #password: string;
@@ -103,7 +103,7 @@ export type PasswordProvider = () => ProvidedPassword | Promise<ProvidedPassword
 export type CredentialsArg =
   Credentials | Password | "env" | CredentialsProvider | PasswordProvider | undefined;
 
-// § one kesrnhfsp@2k099
+// § one kesrnhfsp@tgfzn
 const REFRESH_MS = 5 * 60_000;
 
 export function refuse(url: string, credentials: CredentialsArg): void {
@@ -136,7 +136,7 @@ function fixed(credentials: CredentialsArg): Credentials | undefined {
       `credentials are "env", new Credentials(...) or a provider, not ${credentials}`,
     );
   }
-  // § kesrnhfsp.b@j9c1n
+  // § kesrnhfsp.b@0t3bc
   const sessionToken = process.env.AWS_SESSION_TOKEN;
   return new Credentials({
     accessKeyId: required("AWS_ACCESS_KEY_ID"),
@@ -158,13 +158,29 @@ export function resolvePassword(
       `a Redis store takes "env", new Password(...), a provider or undefined, not ${credentials}`,
     );
   }
-  // § kesrnhfsp.b@gh3mp
+  // § kesrnhfsp.b@wn0j2
   const username = process.env.REDIS_USERNAME;
   return new Password({
     password: required("REDIS_PASSWORD"),
     ...(username ? { username } : {}),
   });
   // § end kesrnhfsp.b
+}
+
+/** The user and the password of a Postgres store given once, explicit or read from `PGUSER` and
+ * `PGPASSWORD`, or the provider to ask for them. */
+export function resolveLogin(credentials: CredentialsArg): Password | PasswordProvider {
+  if (credentials instanceof Password) return credentials;
+  if (typeof credentials === "function") return credentials as PasswordProvider;
+  // § e5qjazjc1.c@bcr3w
+  if (credentials !== "env") {
+    throw new ConfigError(
+      `a Postgres store takes "env", new Password(...) or a provider, not ${credentials}`,
+    );
+  }
+  // § end e5qjazjc1.c
+  // § one kesrnhfsp.b@m4r8c
+  return new Password({ password: required("PGPASSWORD"), username: required("PGUSER") });
 }
 
 /** What a provider returned last, asked again from 5 minutes before it expires: one call at a
@@ -195,7 +211,7 @@ class Refreshed<T> {
   }
 
   get(): Promise<T> {
-    // § kesrnhfsp@my0nk
+    // § kesrnhfsp@xmhrt
     const c = this.#current;
     if (c !== undefined && (c.expiresAt === undefined || c.expiresAt - Date.now() >= REFRESH_MS)) {
       return Promise.resolve(c.value);
@@ -229,7 +245,7 @@ class Refreshed<T> {
 }
 
 async function ask<T>(provider: () => T | Promise<T>): Promise<T> {
-  // § kesrnhfsp.a@a9m0r
+  // § kesrnhfsp.a@3xvtk
   try {
     return await provider();
   } catch (e) {
@@ -269,10 +285,10 @@ export class Keys extends Refreshed<Credentials> {
   }
 }
 
-/** The password of a Redis store's connections, explicit or from a provider. */
+/** The password of a Redis or a Postgres store's connections, explicit or from a provider. */
 export class Passwords extends Refreshed<Password> {
   constructor(credentials: Password | PasswordProvider, timeoutMs: number) {
-    // § kesrnhfsp.c@907f0
+    // § kesrnhfsp.c@ws0ka
     const provider = credentials as PasswordProvider;
     super(
       async () => {

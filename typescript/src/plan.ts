@@ -53,7 +53,7 @@ export async function* planOutcomes(
               ? op.value.key
               : undefined;
         if (known !== undefined && key === known[0]) {
-          // § y025f8qen.f@1gp8r
+          // § y025f8qen.f@0nav0
           const [, object] = known;
           known = undefined;
           if (op.case === "get") {
@@ -91,7 +91,7 @@ export function outcomeOf<K extends Outcome["case"]>(
   return outcome.value as never;
 }
 
-// § one cq034wpjp@8cwz3
+// § one cq034wpjp@1n239
 const CROCKFORD = "0123456789abcdefghjkmnpqrstvwxyz";
 const MAX_MS = 2n ** 48n - 1n;
 
@@ -127,5 +127,5 @@ export function ulids(bits: (ms: number) => bigint): (ms: number) => string {
 }
 
 /** The ULIDs of the process, monotonic across its clients. */
-// § one gpzydmca3.b@b27yj
+// § one gpzydmca3.b@qzy41
 export const ulid: (ms: number) => string = ulids(randomBits);

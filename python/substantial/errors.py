@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -15,7 +16,7 @@ class Failure:
     """A failure as recorded in a history: a type name, a message, whether a retry may help, and
     the JSON object of details the core records with the failures it makes, else None."""
 
-    # § r3sd261h4@hnzt6
+    # § r3sd261h4@1dysa
     type: str
     message: str
     retryable: bool = False
@@ -47,7 +48,7 @@ def _object(type_: str, details: Any) -> dict[str, Any] | None:
     raise ProtocolError(f"{type_} with details {details!r}, not an object")
 
 
-# § rabbgjpb2@9jwn4
+# § rabbgjpb2@pq9fy
 class SubstantialError(Exception):
     """The base of every error Substantial raises, control flow excepted."""
 
@@ -143,7 +144,7 @@ class ContinuedAsNew(Control):
 
 
 class Abandoned(Control):
-    # § b7wsejcvb.c@fzddt
+    # § b7wsejcvb.c@cwtdm
     """Raised by `s.heartbeat()` in a step attempt the worker abandoned, by a cancel, its timeout,
     its worker's shutdown grace or its replay dropped: the step should end, its outcome is
     dropped."""
@@ -225,8 +226,24 @@ class RunNotFound(SubstantialError):
         self.chain = chain
 
 
+class RunBlocked(SubstantialError):
+    """`result(raise_on_block=True)` of a run whose code is blocked: `error` is what blocks it, and
+    `retry_at` when a worker tries it again. The run has not ended."""
+
+    def __init__(self, run: str, error: Failure, retry_at: datetime) -> None:
+        super().__init__(f"run {run} blocked: {error}; tried again at {retry_at.isoformat()}")
+        self.run = run
+        self.error = error
+        self.retry_at = retry_at
+
+
 class WaitTimeout(SubstantialError):
-    pass
+    """The timeout passed first. `blocked` is the error of its code that blocks the run a `result`
+    waited for, else None."""
+
+    def __init__(self, message: str, *, blocked: Failure | None = None) -> None:
+        super().__init__(message if blocked is None else f"{message}: it is blocked, {blocked}")
+        self.blocked = blocked
 
 
 class StoreError(SubstantialError):

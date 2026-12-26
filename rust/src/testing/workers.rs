@@ -309,6 +309,8 @@ impl EnvWorker {
             workflows: &self.workflows,
             settings: &self.settings,
             died: Arc::new(move |e: &Error| died.died(&id, e)),
+            // Its `result` settles and reads: nothing waits.
+            ends: tokio::sync::broadcast::channel(1).0,
             clock: Clock::Virtual(inc.clone()),
             id: inc.id.clone(),
             seed: world.core_seed.to_vec(),

@@ -148,7 +148,7 @@ async def waits_on_messages(sub: Substantial) -> None:
 
 
 async def main(mode: str, url: str, watching: str | None) -> None:
-    credentials = "env" if url.startswith("s3") else None
+    credentials = "env" if url.startswith(("s3", "postgres")) else None
     sub = await Substantial.create(url, credentials=credentials)
     if mode == "worker":
         await sub.worker([cross, over, ticks, awaited], preset="script").serve()

@@ -203,7 +203,7 @@ async def test_a_result_wait_ended_on_the_same_etag_reads_nothing(b3: FakeB3) ->
     head = [listed for listed in b3.listed if listed.prefix.endswith(f"runs/{run.chain}")]
     changed = [listed for listed in head if listed.headers.get("x-b3-wait-etag") != listed.etag]
     assert len(head) - len(changed) >= 2, "listings that ended unchanged"
-    # § y025f8qen.g@hy27q
+    # § y025f8qen.h@a22ea
     assert len(client.got) - got == 1 + len(changed), "a read after each change alone"
 
 

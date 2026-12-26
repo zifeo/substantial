@@ -198,6 +198,7 @@ pub(crate) async fn attached(
         store,
         workers: Mutex::default(),
         died: Arc::new(tokio::sync::watch::channel(None).0),
+        ends: tokio::sync::broadcast::channel(256).0,
         metering,
         #[cfg(feature = "testing")]
         env,

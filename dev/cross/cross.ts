@@ -171,7 +171,7 @@ if (!modes.includes(mode) || url === undefined || (mode === "client") !== (watch
 
 const sub = await Substantial.create(
   url,
-  url.startsWith("s3") ? { credentials: "env" as const } : {},
+  /^(s3|postgres)/.test(url) ? { credentials: "env" as const } : {},
 );
 if (mode === "worker") {
   await sub.worker([cross, over, ticks, awaited], { preset: "script" }).serve();

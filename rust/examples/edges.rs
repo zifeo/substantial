@@ -29,6 +29,11 @@ async fn count() -> Result<u32, std::io::Error> {
 }
 
 #[s::step]
+async fn give(value: Vec<f64>) -> Result<Vec<f64>, std::io::Error> {
+    Ok(value)
+}
+
+#[s::step]
 async fn verb_in_step() -> Result<f64, std::io::Error> {
     let call = wit::random();
     wit::wait(&[&call]);
@@ -63,6 +68,18 @@ async fn edges(c: s::Context, input: Input) -> s::Result<String> {
         "parallel" => {
             let (long, short) = futures::future::join(c.sleep(ms(30)), c.sleep(ms(10))).await;
             long.and(short).map(|()| "both".to_owned())
+        }
+        // Every double the code reads, by its bits: a message's, then a step's.
+        "doubles" => {
+            let bits = |v: &[f64]| {
+                v.iter()
+                    .map(|v| v.to_bits().to_string())
+                    .collect::<Vec<_>>()
+            };
+            let given: Vec<f64> = c.receive("doubles").await?;
+            let message = bits(&given);
+            let step: Vec<f64> = give(given).await?;
+            Ok([message, bits(&step)].concat().join(" "))
         }
         "wait-none" => {
             wit::wait(&[]);
@@ -103,4 +120,4 @@ async fn edges(c: s::Context, input: Input) -> s::Result<String> {
     }
 }
 
-s::export!(edges, steps = [count, verb_in_step]);
+s::export!(edges, steps = [count, give, verb_in_step]);

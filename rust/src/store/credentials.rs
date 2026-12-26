@@ -23,7 +23,7 @@ pub enum Credentials {
     None,
     /// The store's standard variables: `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` for S3, and
     /// `AWS_SESSION_TOKEN` when it is set; `REDIS_PASSWORD` for Redis, and `REDIS_USERNAME` when it
-    /// is set.
+    /// is set; `PGUSER` and `PGPASSWORD` for Postgres.
     Env,
     S3 {
         access_key_id: String,
@@ -32,12 +32,13 @@ pub enum Credentials {
     },
     /// Keys from a function, made with [`Credentials::provider`].
     Provider(Provider),
-    /// A Redis password, for the ACL user `username`, or for the default user without one.
+    /// A Redis password, for the ACL user `username`, or for the default user without one; or a
+    /// Postgres password, for the user `username`, which Postgres requires.
     Password {
         password: String,
         username: Option<String>,
     },
-    /// A Redis password from a function, made with [`Credentials::password_provider`].
+    /// A Redis or Postgres password from a function, made with [`Credentials::password_provider`].
     PasswordProvider(PasswordProvider),
 }
 
@@ -56,7 +57,8 @@ pub struct Keys {
 #[cfg_attr(not(feature = "s3"), allow(dead_code))]
 pub struct Provider(Arc<ProviderFn>);
 
-/// The Redis password a provider returns; without `expires_at`, it is never asked for again.
+/// The password a provider returns, with the user it is of; without `expires_at`, it is never
+/// asked for again.
 #[derive(Clone)]
 pub struct Password {
     pub password: String,
@@ -87,9 +89,9 @@ impl Credentials {
         Credentials::Provider(Provider(Arc::new(f)))
     }
 
-    /// A Redis password from `f`, an async function: called at the first connection, and again
-    /// by any connection opened less than 5 minutes before the `expires_at` of the password it
-    /// last returned; connections already open keep theirs. An error fails the request as the
+    /// A Redis or Postgres password from `f`, an async function: called at the first connection,
+    /// and again by any connection opened less than 5 minutes before the `expires_at` of the
+    /// password it last returned; connections already open keep theirs. An error fails the request as the
     /// store's failure, without retries.
     pub fn password_provider<F, Fut, E>(f: F) -> Self
     where
@@ -197,8 +199,7 @@ impl Credentials {
             // § end e9ern38bz.c
             Credentials::Password { .. } | Credentials::PasswordProvider(_) => {
                 Err(Error::ConfigError(
-                    "an S3 store takes Env, explicit keys or a provider, not a Redis password"
-                        .into(),
+                    "an S3 store takes Env, explicit keys or a provider, not a password".into(),
                 ))
             }
             Credentials::Env => {
@@ -279,6 +280,56 @@ impl Credentials {
     }
 }
 
+/// How a Postgres store authenticates its connections.
+#[cfg(feature = "postgres")]
+pub(crate) enum PostgresAuth {
+    Static {
+        password: String,
+        username: Option<String>,
+    },
+    Provided(PasswordRefresh),
+}
+
+#[cfg(feature = "postgres")]
+impl Credentials {
+    pub(crate) fn postgres(&self) -> Result<PostgresAuth> {
+        match self {
+            Credentials::Env => {
+                // § kesrnhfsp.b@dhjgp
+                let required = |name: &str| {
+                    std::env::var(name)
+                        .ok()
+                        .filter(|v| !v.is_empty())
+                        .ok_or_else(|| Error::ConfigError(format!("{name} is not set")))
+                };
+                Ok(PostgresAuth::Static {
+                    password: required("PGPASSWORD")?,
+                    username: Some(required("PGUSER")?),
+                })
+            }
+            Credentials::Password { password, username } => {
+                check_password(password, username.as_deref()).map_err(Error::ConfigError)?;
+                Ok(PostgresAuth::Static {
+                    password: password.clone(),
+                    username: username.clone(),
+                })
+            }
+            Credentials::PasswordProvider(provider) => {
+                Ok(PostgresAuth::Provided(PasswordRefresh {
+                    provider: provider.clone(),
+                    held: tokio::sync::Mutex::new(None),
+                }))
+            }
+            // § e5qjazjc1.c@vz91m
+            Credentials::None | Credentials::S3 { .. } | Credentials::Provider(_) => {
+                Err(Error::ConfigError(format!(
+                    "a Postgres store takes Env, a Password or a password provider, not {self:?}"
+                )))
+            }
+        }
+    }
+}
+
 fn check_password(password: &str, username: Option<&str>) -> std::result::Result<(), String> {
     if password.is_empty() {
         return Err("a Password needs a password".into());
@@ -296,12 +347,12 @@ pub(crate) struct PasswordRefresh {
     held: tokio::sync::Mutex<Option<Password>>,
 }
 
-#[cfg_attr(not(feature = "redis"), allow(dead_code))]
+#[cfg_attr(not(any(feature = "redis", feature = "postgres")), allow(dead_code))]
 impl PasswordRefresh {
     /// The password and username a new connection authenticates with; the provider's error is
     /// the connection's.
     pub(crate) async fn fresh(&self) -> std::result::Result<(String, Option<String>), String> {
-        // § kesrnhfsp.c@k7t1p
+        // § kesrnhfsp.c@0qc70
         let mut held = self.held.lock().await;
         let usable = held.as_ref().is_some_and(|p| {
             p.expires_at

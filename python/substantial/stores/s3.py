@@ -12,7 +12,7 @@ from substantial.stores.retry import Permanent
 
 # ListObjectsV2 returns at most this many keys a page.
 PAGE = 1000
-# § gvqb04830.b@3aj0t
+# § gvqb04830.b@yjsrx
 CONNECT_TIMEOUT = 5.0
 ATTEMPT_TIMEOUT = 60.0
 # § end gvqb04830.b
@@ -135,13 +135,17 @@ def wait_headers(wait: ListWait | None, max_keys: int, inline: bool) -> dict[str
     return headers
 
 
-async def listing_changed(store: Store, key: str, etag: str | None) -> tuple[str, Object | None]:
+async def listing_changed(
+    store: Store, key: str, etag: str | None, *, ending: bool
+) -> tuple[str, Object | None]:
     """The etag of a listing of `key` alone, waited on until it differs from `etag` or for
     `MAX_WAIT_SECONDS`, and answered at once without one, with the key's value when the store
-    inlined it. A rewrite of the key changes the etag, so a wait on a chain's head sees each
-    commit as it lands, in one request per `MAX_WAIT_SECONDS` meanwhile."""
+    inlined it. The etag changes with each rewrite of the key, which the wait sees; `ending`, the
+    listing asks to wait for the key's end: a wait on a chain's head sees its end as it lands, and
+    each commit before it on a store that cannot tell them apart, in one request per
+    `MAX_WAIT_SECONDS`."""
     seconds = 0 if etag is None else MAX_WAIT_SECONDS
-    wait = ListWait(seconds, etag, inline=True)
+    wait = ListWait(seconds, etag, inline=True, ending=ending)
     page = await store.list(key, start_after=None, max_keys=1, wait=wait)
     if page.etag is None:
         raise StoreFailure(f"a waiting listing answered without {LISTING_ETAG}")

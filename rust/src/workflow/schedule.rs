@@ -464,7 +464,7 @@ fn initial() -> State {
 }
 
 fn published(st: &State) -> Value {
-    // § ey8zhz0kq.d@9e3d7
+    // § ey8zhz0kq.d@s3f2j
     json!({
         "revision": st.revision,
         "cron": st.cron,
@@ -607,7 +607,7 @@ impl Context {
                     self.wait_until(any(&configs)).timeout(wait).await?;
                 }
             }
-            // § vnykycs34@aw2hp
+            // § vnykycs34@ght3z
             let at = st.pending.remove(0);
             st.last = Some(at.clone());
             // § ey8zhz0kq.d@1b6j2
@@ -639,7 +639,7 @@ impl Context {
             }
         }
         // § end ey8zhz0kq.e
-        // § ey8zhz0kq.h@nk3ck
+        // § ey8zhz0kq.h@ge4c8
         let mut known = std::collections::HashMap::new();
         if st.revision > 0 {
             known.insert(

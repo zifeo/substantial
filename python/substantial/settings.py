@@ -16,7 +16,7 @@ from substantial.stores.base import EXPIRY_MAX_DAYS
 KIB = 1024
 MIB = 1024 * KIB
 PRESETS = ("script", "service")
-# § yqsf3z1qs@nkpnn
+# § yqsf3z1qs@tk696
 PUBLIC = (
     "concurrency",
     "max_idle",
@@ -30,7 +30,7 @@ PUBLIC = (
 )
 # § end yqsf3z1qs
 # The longest retention, 100 years of days, the longest expiry a store write carries.
-# § one pnctq6tx8@hb22a
+# § one pnctq6tx8@qwxgx
 RETENTION_MAX_DAYS = EXPIRY_MAX_DAYS
 
 
@@ -111,24 +111,24 @@ class Settings:
             due_page=1000,
             due_pages=10,
             continue_as_new_after=ContinueAsNewAfter(segments=1000, bytes=8 * MIB),
-            # § one ry26kkc7v.c@160za
+            # § one ry26kkc7v.c@js3hn
             dedup_window=timedelta(days=7),
             step_timeout=timedelta(minutes=5),
             retention=30,
-            # § ksmvx2mfk@914c2
+            # § ksmvx2mfk@ep5za
             blocked_initial=timedelta(seconds=10 if service else 1),
             blocked_max=timedelta(minutes=10 if service else 1),
             blocked_multiplier=2.0,
             # § end ksmvx2mfk
-            # § one ry26kkc7v.f@s6chc
+            # § one ry26kkc7v.f@4hv00
             max_history_bytes=128 * MIB,
-            # § one ry26kkc7v.g@9h2fa
+            # § one ry26kkc7v.g@mykc6
             max_history_events=100_000,
-            # § one ry26kkc7v.h@js8s3
+            # § one ry26kkc7v.h@0vv7f
             max_replay_inbox=10_000,
-            # § one ry26kkc7v.i@n3d9z
+            # § one ry26kkc7v.i@9jrg9
             max_seen=100_000,
-            # § one ry26kkc7v.j@4n1py
+            # § one ry26kkc7v.j@4r6d6
             history_warn_percent=80,
             linger=timedelta(0),
             lingering=1000,
@@ -155,7 +155,7 @@ class Settings:
 
     def validate(self) -> None:
         check_retention(self.retention, "retention")
-        # § q6qn4p3r6@2v68g
+        # § q6qn4p3r6@7yfwq
         for f in dataclasses.fields(self):
             value = getattr(self, f.name)
             expected = {"int": int, "timedelta": timedelta}.get(str(f.type))

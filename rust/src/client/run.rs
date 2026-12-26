@@ -19,6 +19,7 @@ use crate::proto::layout::v1::Status;
 use crate::store::{Object, listing_changed};
 use crate::time::call_millis;
 use crate::workflow::{decode, json};
+use tokio::sync::broadcast::{self, error::RecvError};
 
 /// The status of a chain's last run (I-17).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
@@ -192,6 +193,28 @@ impl<O> Run<O> {
         }
     }
 
+    async fn raise_if_blocked(&self) -> Result<()> {
+        let state = self.state().await?;
+        let Some(blocked) = state.blocked else {
+            return Ok(());
+        };
+        // § hzew2nw4v.a@m1s9e
+        let without = |what: &str| Error::Protocol(format!("blocked without its {what}"));
+        let error = blocked.error.ok_or_else(|| without("error"))?;
+        let retry_at = blocked.retry_at.ok_or_else(|| without("next try"))?;
+        Err(Error::RunBlocked {
+            run: state.run,
+            error: Box::new(error.try_into()?),
+            retry_at: super::datetime(&retry_at),
+        })
+    }
+
+    /// The error that blocks the run, `None` when none does or the store does not tell.
+    async fn blocked(&self) -> Option<Box<Failure>> {
+        let error = self.state().await.ok()?.blocked?.error?;
+        error.try_into().ok().map(Box::new)
+    }
+
     pub async fn status(&self) -> Result<RunStatus> {
         let status = self.state().await?.status().try_into()?;
         #[cfg(feature = "testing")]
@@ -267,6 +290,7 @@ impl<O> Run<O> {
             run: self.clone(),
             timeout: None,
             max_interval: None,
+            raise_on_block: false,
         }
     }
 
@@ -294,7 +318,7 @@ impl<O> Run<O> {
                     (e.run, result)
                 }
                 run_result::Result::NotEnded(live) => return Ok(Ended::Live(live)),
-                // § one hnjtggsx7.a@jdyjj
+                // § one hnjtggsx7.a@845g2
                 run_result::Result::NoChain(_) => return Err(self.not_found()),
                 run_result::Result::Failed(f) => return Err(Error::StoreError(f.message)),
             },
@@ -486,6 +510,7 @@ pub struct ResultWait<T> {
     run: Run<T>,
     timeout: Option<Duration>,
     max_interval: Option<Duration>,
+    raise_on_block: bool,
 }
 
 impl<T> ResultWait<T> {
@@ -501,7 +526,17 @@ impl<T> ResultWait<T> {
         self.max_interval = Some(max_interval);
         self
     }
+
+    /// Fails with `RunBlocked` once the run is blocked by an error of its code, at once if it is
+    /// already; without it, the wait goes on until a fix is deployed.
+    pub fn raise_on_block(mut self) -> Self {
+        self.raise_on_block = true;
+        self
+    }
 }
+
+/// How long before its timeout, at most, a `result` reads whether the run is blocked.
+const LAST_LOOK: Duration = Duration::from_millis(500);
 
 // § y025f8qen@b8t9z
 const FIRST_POLL: Duration = Duration::from_millis(10);
@@ -530,14 +565,15 @@ impl<T: DeserializeOwned + Send + 'static> IntoFuture for ResultWait<T> {
         }
         #[cfg(feature = "testing")]
         if let Some(env) = self.run.sub.env().cloned() {
-            return Box::pin(settled(self.run, env, self.timeout));
+            return Box::pin(settled(self.run, env, self.timeout, self.raise_on_block));
         }
         Box::pin(async move {
             let mut died = self.run.sub.0.died.subscribe();
-            // § y025f8qen.b@pv0gp
+            let mut ends = self.run.sub.0.ends.subscribe();
+            // § y025f8qen.b@mr8ct
             let store = &*self.run.sub.0.store;
             let polled = async {
-                // § y025f8qen@jwdhe
+                // § y025f8qen@gwnf2
                 let (mut delay, mut last, mut etag) = (FIRST_POLL.min(cap), None, None);
                 let mut head: Option<(String, Object)> = None;
                 loop {
@@ -546,26 +582,33 @@ impl<T: DeserializeOwned + Send + 'static> IntoFuture for ResultWait<T> {
                         Ended::Live(live) => live,
                     };
                     last = Some(live.run);
+                    // § one y025f8qen.j@mjq6y
+                    if self.raise_on_block {
+                        self.run.raise_if_blocked().await?;
+                    }
                     if store.capabilities().wait {
                         // The first listing waits for nothing: it takes the etag the next one waits
                         // on, and the read after it sees any commit that landed before it. A wait
                         // that ends on the same etag saw no write of the head: no read.
-                        // § y025f8qen.g@69gt1
+                        // § y025f8qen.h@x84dq
                         loop {
-                            // § hnjtggsx7.a@rfdge
-                            let changed = listing_changed(store, &live.result_key, etag.clone());
-                            let changed =
-                                changed.await.map_err(|e| Error::StoreError(e.message))?;
+                            // § hnjtggsx7.a@yjcx3
+                            let changed = tokio::select! {
+                                changed = listing_changed(store, &live.result_key, etag.clone(), !self.raise_on_block) => changed,
+                                () = written(&mut ends, &live.result_key) => break,
+                            };
+                            let changed = changed.map_err(|e| Error::StoreError(e.message))?;
                             let same = etag.as_ref() == Some(&changed.etag);
                             etag = Some(changed.etag);
                             if !same {
-                                // § y025f8qen.f@98jc0
+                                // § y025f8qen.f@671n9
                                 head = changed.value.map(|v| (live.result_key.clone(), v));
                                 break;
                             }
                         }
                     } else {
-                        tokio::time::sleep(delay).await;
+                        let end = written(&mut ends, &live.result_key);
+                        let _ = tokio::time::timeout(delay, end).await;
                         delay = (delay * 2).min(cap);
                     }
                 }
@@ -580,29 +623,71 @@ impl<T: DeserializeOwned + Send + 'static> IntoFuture for ResultWait<T> {
                 Err(error.again())
             };
             match self.timeout {
-                Some(t) => tokio::time::timeout(t, poll)
-                    .await
-                    .map_err(|_| Error::WaitTimeout)?,
+                Some(t) => {
+                    // What blocks the run just before the timeout, which cuts this read as any other.
+                    let seen = std::sync::Mutex::new(None);
+                    let look = async {
+                        tokio::time::sleep(t - LAST_LOOK.min(t / 2)).await;
+                        let blocked = self.run.blocked().await;
+                        *seen.lock().expect("never poisoned") = blocked;
+                        std::future::pending::<()>().await
+                    };
+                    let both = async {
+                        tokio::select! {
+                            ended = poll => ended,
+                            () = look => unreachable!("it never ends"),
+                        }
+                    };
+                    match tokio::time::timeout(t, both).await {
+                        Ok(ended) => ended,
+                        // § hzew2nw4v.b@ztm7w
+                        Err(_) => Err(Error::WaitTimeout {
+                            blocked: seen.into_inner().expect("never poisoned"),
+                        }),
+                    }
+                }
                 None => poll.await,
             }
         })
     }
 }
 
+/// Returns once a worker of the handle wrote the end at `key`, or more ends than `ends` holds.
+async fn written(ends: &mut broadcast::Receiver<String>, key: &str) {
+    // § y025f8qen.i@apz81
+    loop {
+        match ends.recv().await {
+            Ok(ended) if ended != key => {}
+            Ok(_) | Err(RecvError::Lagged(_)) => return,
+            Err(RecvError::Closed) => std::future::pending().await,
+        }
+    }
+}
+
 /// In a test environment: settles, then the value the chain ended with; `Stuck` naming what it
-/// waits on if it has not ended, `WaitTimeout` instead when a timeout is given. The clock does
-/// not move.
+/// waits on if it has not ended, `WaitTimeout` instead when a timeout is given, `RunBlocked` first
+/// with `raise_on_block`. The clock does not move.
 #[cfg(feature = "testing")]
 async fn settled<T: DeserializeOwned>(
     run: Run<T>,
     env: crate::testing::Attached,
     timeout: Option<Duration>,
+    raise_on_block: bool,
 ) -> Result<T> {
     env.settle().await?;
     match run.ended(None, None).await {
         Ok(Ended::Value(value)) => Ok(value),
-        Ok(Ended::Live(_)) if timeout.is_some() => Err(Error::WaitTimeout),
-        Ok(Ended::Live(live)) => Err(env.stuck(&run.chain, &live.run)),
+        Ok(Ended::Live(live)) => {
+            if raise_on_block {
+                run.raise_if_blocked().await?;
+            }
+            match timeout {
+                Some(_) => Err(Error::WaitTimeout {
+                    blocked: run.blocked().await,
+                }),
+                None => Err(env.stuck(&run.chain, &live.run)),
+            }
+        }
         Err(e) => {
             if let Error::RunFailed { status, .. } = &e {
                 env.read(&run.chain, *status);

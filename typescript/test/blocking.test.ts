@@ -47,7 +47,7 @@ test("an error of the code blocks the run until a fix", async () => {
     await using _worker = env.worker([doubling(false)], script);
     run = await env.start(doubling(false), { n: 2 }, { id: "d" });
     await env.settle();
-    // § hzew2nw4v@hscve
+    // § hzew2nw4v@sc068
     assert.equal(await run.status(), "blocked");
     const [info] = await Array.fromAsync(env.runs(doubling(false)));
     assert.deepEqual([info?.waitingOn, info?.error], ["blocked", broken]);

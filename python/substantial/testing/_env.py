@@ -18,12 +18,13 @@ from substantial.client import (
     RunInfo,
     RunStatus,
     Substantial,
+    _check_raise_on_block,
     _check_timeout,
     _max_interval,
 )
 from substantial.cost import Prices
 from substantial.durations import millis
-from substantial.errors import InvalidArgument, RunFailed, SubstantialError, WaitTimeout
+from substantial.errors import InvalidArgument, RunFailed, SubstantialError
 from substantial.observe import Metering, Observe
 from substantial.settings import Settings
 from substantial.stores import Object
@@ -76,12 +77,18 @@ class _Run[R](Run[R]):
     _sub: _Client
 
     async def result(
-        self, *, timeout: timedelta | None = None, max_interval: timedelta | None = None
+        self,
+        *,
+        timeout: timedelta | None = None,
+        max_interval: timedelta | None = None,
+        raise_on_block: bool = False,
     ) -> R:
         """Settles, then the value the chain ended with; `Stuck` naming what it waits on if it
-        has not ended, `WaitTimeout` instead when a `timeout` is given. The clock does not
-        move, and nothing polls: `max_interval` is only checked."""
+        has not ended, `WaitTimeout` instead when a `timeout` is given, `RunBlocked` first with
+        `raise_on_block`. The clock does not move, and nothing polls: `max_interval` is only
+        checked."""
         _check_timeout(timeout)
+        _check_raise_on_block(raise_on_block)
         _max_interval(max_interval)
         world = self._sub._world
         await world.env.settle()
@@ -93,8 +100,10 @@ class _Run[R](Run[R]):
             raise
         if ended:
             return value
+        if raise_on_block:
+            await self._raise_if_blocked()
         if timeout is not None:
-            raise WaitTimeout(f"run {self.chain} did not end within {timeout}")
+            raise self._timed_out(timeout, await self._blocked())
         raise Stuck(f"run {self.chain} has not ended: it waits on {_waits_on(world, value.run)}")
 
     async def status(self) -> RunStatus:

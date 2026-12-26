@@ -91,7 +91,7 @@ def outcome_of(name: str, which: str, outcome: Any, expected: str) -> tuple[str,
     return case, getattr(outcome, case)
 
 
-# § one cq034wpjp@phyc6
+# § one cq034wpjp@g0h9c
 _CROCKFORD = "0123456789abcdefghjkmnpqrstvwxyz"
 
 
@@ -123,5 +123,5 @@ class Ulids:
 
 
 # The ULIDs of the process, monotonic across its clients.
-# § one gpzydmca3.b@wnhr9
+# § one gpzydmca3.b@1ycws
 ulid = Ulids(lambda _: secrets.randbits(80))

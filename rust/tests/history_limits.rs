@@ -50,7 +50,7 @@ async fn a_run_past_a_limit_of_its_history_ends_failed() {
         panic!("a run past a limit of its history ends failed");
     };
     assert_eq!(error.kind, "HistoryTooLarge", "{error:?}");
-    // § vkpvtd54g.b@9nvdc
+    // § vkpvtd54g.b@s0bgv
     assert!(!error.retryable);
     let details = json!({"limit": "history_events", "used": "11", "max": "10"});
     assert_eq!(error.details, Some(details));

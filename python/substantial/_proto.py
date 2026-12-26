@@ -12,7 +12,7 @@ from substantial.layout.v1 import layout_pb2 as layout
 __all__ = ["agent", "boundary", "layout", "plan", "run"]
 
 # Far below what traps the core: a value of about 1.5 GB exhausts its 4 GiB of wasm32 memory.
-# § one h8wg39cct@vyvh4
+# § one h8wg39cct@823wp
 MAX_VALUE = 64 * 1024 * 1024
 
 
@@ -29,7 +29,7 @@ def dumps(value: object) -> bytes:
     string as one, `{1: x}` as `{"1": x}`, a tuple as a list, and an integer past 2^53 - 1 that a
     JavaScript reader rounds: all four raise `ValueError` instead, and an object it cannot encode
     `TypeError`."""
-    # § z6zyx22ss@wvnhy
+    # § z6zyx22ss@2dtaz
     check_json(value)
     # § one e1dc4dar4@k048a
     return json.dumps(value, allow_nan=False).encode()
@@ -39,9 +39,13 @@ def dumps(value: object) -> bytes:
 SAFE = 2**53 - 1
 
 
-def check_json(value: object) -> None:
-    """Raises `ValueError` for what `dumps` refuses that `json`, or `rfc8785` for an input,
-    would write as another value."""
+# From here on canonical JSON writes a double with an exponent, which every host reads as one.
+_EXPONENT = 1e21
+
+
+def check_json(value: object, *, canonical: bool = False) -> None:
+    """Raises `ValueError` for what `dumps` refuses that `json`, or `rfc8785` for an input, which
+    is `canonical`, would write as another value."""
     stack = [value]
     seen: set[int] = set()
     while stack:
@@ -53,19 +57,24 @@ def check_json(value: object) -> None:
             seen.add(id(v))
         if isinstance(v, dict):
             for k, item in v.items():
-                # § one z6zyx22ss.a@mfn06
+                # § one z6zyx22ss.a@6n6z4
                 if not isinstance(k, str):
                     raise ValueError(f"the key {k!r} is not a string")
                 stack.append(item)
         elif isinstance(v, list):
             stack.extend(v)
         elif isinstance(v, tuple):
-            # § z6zyx22ss.a@57mr7
+            # § z6zyx22ss.a@zd32v
             raise ValueError(f"the tuple {v!r} is not JSON, which reads it back as a list")
         elif isinstance(v, int) and not isinstance(v, bool) and abs(v) > SAFE:
-            # § z6zyx22ss.e@53wqg
+            # § z6zyx22ss.e@fjrpf
             raise ValueError(
                 f"{v} is past 2^53 - 1, the largest integer a JSON number holds exactly"
+            )
+        elif canonical and isinstance(v, float) and SAFE < abs(v) < _EXPONENT:
+            # § aaev3rs1q.d@jdhp9
+            raise ValueError(
+                f"{v} is written as an integer past 2^53 - 1, which no host writes again"
             )
 
 

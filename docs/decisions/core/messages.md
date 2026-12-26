@@ -14,6 +14,10 @@ A message is its own wakeup: its entry sits in the queue of the chain's workflow
 
 - (a) A message a run did not consume is kept in its chain's head and goes on to the chain's next run, none lost, and may be consumed there after a message sent later.
 
+A run looks for the messages that reached it as it commits a step. That listing costs what the commit does on S3, where most runs receive nothing while their steps run: a run of 10 fast steps sent 22 requests billed as writes, 9 of them for it. A second is short against what a message waits for already, the end of a step or `max_idle`.
+
+**§ <a id="bte3wkz77">bte3wkz77</a> A run whose steps follow each other faster than one a second lists its messages at most once a second, and a listing the worker makes at the end of that second finds those that arrived meanwhile, so none waits for `max_idle` because a commit did not look.**
+
 A message sent to a chain its retention removed raises `RunNotFound`, and while the chain is kept its id starts no new run, so no message meant for a run reaches another under the same id (I-16).
 
 **§ <a id="dva6cx6nb">dva6cx6nb</a> A `send` or a `cancel` to a chain whose last run ended raises `RunEnded`, and to a chain that does not exist `RunNotFound`, from a client as from a workflow.**

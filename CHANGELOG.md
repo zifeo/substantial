@@ -6,6 +6,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 Release notes are also published on [GitHub Releases](https://github.com/zifeo/substantial/releases).
 
+## [0.7.0] - 2026-12-26
+
+Substantial 0.7.0 stores runs in SQLite and Postgres in every host, makes fewer and smaller store requests, tells a client why a run is blocked, and makes a Rust program almost half as large.
+
+### Added
+
+- SQLite and Postgres stores in every host, `sqlite:<path>` and `postgres://<host>:<port>/<database>/<ns>?tls=<on or off>&standby=<sync or none>&connections=<n>`: the same objects and the same behaviour as on every other store, their listings waiting. They need the `postgres` extra in Python, the `sqlite` and `postgres` features in Rust, and `pg` for Postgres in TypeScript. A pooler that shares sessions between clients, as PgBouncer in transaction mode, raises `ConfigError`.
+- `result(raise_on_block=True)`, in TypeScript `{ raiseOnBlock: true }` and in Rust `.raise_on_block()`, raises `RunBlocked` once a bug of its code blocks the run, with the error and when the run is tried again. Without it, `result` waits for the fix as before.
+
+### Changed
+
+- **Before upgrading, a Redis user restricted by ACL** must be allowed `STRLEN`, `SETRANGE` and `ZMSCORE` on the keys of the namespace: without them its commits and `result` fail.
+- `result` reads a run's end, not each of its commits, on Redis stores and on the SQL stores: a client waiting on a run of 100 steps of 2 KB reads 0.2 MB instead of 10.7. On every store, a run that a worker of the same `Substantial` ends returns at once, instead of at the next poll.
+- A run lists its messages at most once a second while it commits steps, instead of after each: a run of 10 fast steps makes 13 billed requests on S3 instead of 22. A message or a cancel sent to a run of fast steps may reach it up to a second later, and not at all if the run ends within that second; a run that suspends reads its messages first. Steps slower than a second change nothing.
+- A Redis compare-and-set no longer hashes the value in the server, which held every other client meanwhile, and sends only what changed since the value the same worker wrote last: a commit of a run of 800 KB takes 6 ms instead of 16, and adds 4 KB to the server's log instead of the whole run. A store keeps up to 64 MiB of the values it wrote in memory for it.
+- The Python host calls the core about four times faster, which takes less processor time for each step on every store. It needs wasmtime 20 or later, instead of 7.
+- **Breaking:** Rust's `Error::WaitTimeout` holds `blocked`, the error that blocks the run a `result` waited for: match it as `Error::WaitTimeout { .. }`. In Python and TypeScript `WaitTimeout` has the same `blocked`, and its message names the error.
+- A Rust program built without the `wasm-runner` feature no longer holds a compiler: a small one takes 8.1 MB instead of 13.8. The core is still compiled when the program is built. Where that compiled core does not load, the program raises an `Error::Module` that names the cause, the platform and what to do, instead of compiling the core at start.
+
+### Fixed
+
+- `create` and `open` no longer refuse a sound store, with "the store accepted two creates", when the connection drops while they probe it.
+- A Redis Sentinel or cluster store no longer fails with a `ConfigError` on "no AOF" when it meets a former primary that is loading its new primary's data: it asks again for the primary.
+- In Rust, a `rediss://` URL no longer panics in a crate built with the `redis` feature and without `s3`.
+- `history` gives every double of a value as it was recorded: about one in five came back as its neighbor, `12.393315929284109` for `12.393315929284107`, in every host. So did the values a Wasm workflow in Rust reads, its input, messages and step values: build it again on this release. The Rust crate asks for exact doubles itself, instead of relying on a dependency that does.
+- In Python and Rust, `start`, a child's start and `continue_as_new` refuse an input holding a double from 2^53 up to 1e21, such as `1e16`, with `InvalidArgument`: canonical JSON writes it as an integer past 2^53 - 1, and the run blocked at the first call that carried it on.
+- A `file:` store keeps the value of each key's latest version alone, not those of the last ten minutes: a run given 100 messages of 1 KB takes 0.13 MB instead of 6.1. Processes of 0.6.2 and of this release may share a directory.
+- Each `create` and `open` of a `file:` store left four files for ten minutes or more: it now leaves none.
+- The TypeScript stores copy the bytes of a Node `Buffer` they are given, which its owner may write again before the store sent them.
+
+[0.7.0]: https://github.com/zifeo/substantial/compare/v0.6.2...v0.7.0
+
 ## [0.6.2] - 2026-12-23
 
 Substantial 0.6.2 ships the TypeScript host on npm with what 0.6.1 brought to crates.io and PyPI.

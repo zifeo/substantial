@@ -52,7 +52,7 @@ impl Context {
                 workflow: None,
                 version: None,
                 input: self.shared.input(),
-                // § hy3f1z5jj.c@7wj4t
+                // § hy3f1z5jj.c@1y3rh
                 state: Some(super::to_json(state).map_err(|e| {
                     Error::NotCompressible(format!(
                         "the state of iterate does not serialize to JSON: {e}"

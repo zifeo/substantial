@@ -10,13 +10,11 @@ from urllib.parse import parse_qsl
 from substantial.errors import ConfigError
 
 Topology = Literal["standalone", "sentinel", "cluster"]
-CONNECT_TIMEOUT = 5.0
 ATTEMPT_TIMEOUT = 60.0
 # How long a create waits for its AOF fsync on the primary and its replicas.
 WAITAOF_MS = 5000
 # How often `replicas=all` counts the replicas online again, so that one joining is waited for.
 RECOUNT_EVERY = 10.0
-MAX_WAIT_SECONDS = 20
 SCHEMES: dict[str, tuple[Topology, bool]] = {
     "redis": ("standalone", False),
     "rediss": ("standalone", True),
@@ -52,7 +50,7 @@ class RedisLocation:
 
     @staticmethod
     def parse(url: str) -> RedisLocation:
-        # § e9ern38bz.b@v5hha
+        # § e9ern38bz.b@tq5cs
         def invalid(why: str) -> ConfigError:
             return ConfigError(f"{url!r}: {why}")
 
@@ -111,7 +109,7 @@ def _replicas(value: str, topology: Topology, invalid) -> int | None:
     if value == "all":
         return None
     # Sentinel and Cluster promote a replica on failover: a create one of them misses is lost.
-    # § one htbc4k715.c@jpf46
+    # § one htbc4k715.c@7kg8x
     if topology != "standalone":
         raise invalid("replicas is all on Sentinel and Cluster, so a failover keeps every create")
     if not _u32(value):

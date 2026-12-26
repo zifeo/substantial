@@ -127,3 +127,48 @@ test("a duration past the longest is refused", () => {
   assert.throws(() => milliseconds(longest + 1), InvalidArgument);
   // § end b60bm4szk
 });
+
+/** Doubles of every magnitude, from random bits, then of the magnitudes code handles most; the
+ * first is one that a hasty parser reads as its neighbor. JSON has no negative zero here. */
+function doubles(): number[] {
+  const found = [12.393315929284107, 5e-324, Number.MAX_VALUE];
+  const view = new DataView(new ArrayBuffer(8));
+  while (found.length < 20_000) {
+    crypto.getRandomValues(new Uint8Array(view.buffer));
+    const any = view.getFloat64(0);
+    if (Number.isFinite(any) && any !== 0) found.push(any);
+    found.push(Math.random() * 100);
+  }
+  return found;
+}
+
+test("a double comes back with the same bits", async () => {
+  const given = doubles();
+  const same = (what: string, got: unknown) => {
+    const changed = given.filter((v, i) => !Object.is(v, (got as number[])[i]));
+    assert.equal(changed.length, 0, `${what}: ${changed.length} doubles changed, ${changed[0]}`);
+  };
+  const kid = workflow("double-child", async (_c: Context, input: { x: number[] }) => input.x);
+  const echo = workflow("doubles", async (c: Context, input: { x: number[] }) => {
+    const message = await c.receive("doubles");
+    c.publish("doubles", message);
+    const step = await c.step("give", () => given);
+    const child = await (await c.start(kid, { x: input.x })).result();
+    return { input: input.x, message, step, child };
+  });
+  const sub = await Substantial.create(`memory://values-${token()}`);
+  const run = await sub.start(echo, { x: given });
+  await run.send("doubles", given);
+  await using _ = script(sub, [echo, kid]);
+  // § e1dc4dar4.b@q470s
+  const result = await run.result({ timeout: LONG });
+  for (const [what, got] of Object.entries(result as object)) same(what, got);
+  same("published", await run.read("doubles"));
+  // What the core reads and writes again itself.
+  const shown = (await run.history()).flatMap((e) => {
+    const value = (e.data as { value?: unknown }).value;
+    return Array.isArray(value) ? [{ kind: e.kind, value }] : [];
+  });
+  assert.deepEqual(shown.map((e) => e.kind).sort(), ["message", "published", "step"]);
+  for (const e of shown) same(`history's ${e.kind}`, e.value);
+});

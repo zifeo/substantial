@@ -5,13 +5,13 @@ import inspect
 import os
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from substantial.errors import ConfigError
 
 # A provider's keys are fetched again by the first request made this close to their expiry.
-# § one kesrnhfsp@rd4yr
+# § one kesrnhfsp@wr4yn
 REFRESH_BEFORE = timedelta(minutes=5)
 
 
@@ -36,8 +36,9 @@ class Credentials:
 
 @dataclass(frozen=True)
 class Password:
-    """A Redis password, for the ACL user `username` or for the default user without one; and
-    `expires_at`, an aware datetime, when a provider returns it."""
+    """The password of a Redis or a Postgres store, for the user `username`, required on Postgres
+    and Redis' default user without one; and `expires_at`, an aware datetime, when a provider
+    returns it."""
 
     password: str = field(repr=False)
     username: str | None = None
@@ -61,7 +62,7 @@ CredentialsArg = Credentials | Password | Literal["env"] | Provider | None
 
 
 def refuse(url: str, credentials: CredentialsArg) -> None:
-    # § e9ern38bz.c@cb98w
+    # § e9ern38bz.c@max27
     if credentials is not None:
         raise ConfigError(f"{url!r} takes no credentials")
 
@@ -78,7 +79,7 @@ def resolve(credentials: CredentialsArg) -> Credentials | Provider:
     for them."""
     if callable(credentials) and not isinstance(credentials, Credentials | Password):
         return credentials
-    # § one e9ern38bz.c@jgvcp
+    # § one e9ern38bz.c@b3z13
     if credentials is None:
         raise ConfigError('an S3 store needs credentials, "env", Credentials(...) or a provider')
     if isinstance(credentials, Credentials):
@@ -89,7 +90,7 @@ def resolve(credentials: CredentialsArg) -> Credentials | Provider:
         raise ConfigError(
             f'credentials are "env", Credentials(...) or a provider, not {credentials!r}'
         )
-    # § kesrnhfsp.b@bvykk
+    # § kesrnhfsp.b@f0wq1
     return Credentials(
         access_key_id=_required("AWS_ACCESS_KEY_ID"),
         secret_access_key=_required("AWS_SECRET_ACCESS_KEY"),
@@ -113,7 +114,7 @@ def resolve_password(credentials: CredentialsArg) -> Password | Provider | None:
         raise ConfigError(
             f'a Redis store takes "env", Password(...), a provider or None, not {credentials!r}'
         )
-    # § one kesrnhfsp.b@asp2p
+    # § one kesrnhfsp.b@4wpnj
     return Password(_required("REDIS_PASSWORD"), os.environ.get("REDIS_USERNAME") or None)
 
 
@@ -127,3 +128,48 @@ async def provide[T: (Credentials, Password)](provider: Provider, kind: type[T])
     if not isinstance(result, kind):
         raise ConfigError(f"a credentials provider returns {kind.__name__}, not {result!r}")
     return result
+
+
+class ProviderFailed(Exception):
+    pass
+
+
+class ProvidedPassword:
+    """A provider's password, asked for at the first connection and again by any connection made
+    within `REFRESH_BEFORE` of its `expires_at`; connections already open keep theirs."""
+
+    def __init__(self, provider: Provider) -> None:
+        self._provider = provider
+        self._password: Password | None = None
+        self._lock = asyncio.Lock()
+
+    async def get(self) -> Password:
+        async with self._lock:
+            # § kesrnhfsp.c@bc2kg
+            p = self._password
+            if p is None or (
+                p.expires_at is not None and datetime.now(UTC) >= p.expires_at - REFRESH_BEFORE
+            ):
+                try:
+                    p = await provide(self._provider, Password)
+                except Exception as e:
+                    raise ProviderFailed(f"credentials provider: {type(e).__name__}: {e}") from e
+                self._password = p
+        return p
+
+
+def resolve_login(credentials: CredentialsArg) -> Password | Provider:
+    """The user and the password of a Postgres store given once, explicit or read from `PGUSER`
+    and `PGPASSWORD`, or the provider to ask for them."""
+    if callable(credentials) and not isinstance(credentials, Credentials | Password):
+        return credentials
+    if isinstance(credentials, Password):
+        if credentials.expires_at is not None:
+            raise ConfigError("expires_at is for the password a provider returns")
+        return credentials
+    if credentials != "env":
+        raise ConfigError(
+            f'a Postgres store takes "env", Password(...) or a provider, not {credentials!r}'
+        )
+    # § one kesrnhfsp.b@qdvn0
+    return Password(_required("PGPASSWORD"), _required("PGUSER"))

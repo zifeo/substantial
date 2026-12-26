@@ -21,38 +21,27 @@ pub struct CoreModule {
 impl CoreModule {
     /// The module shipped in `wasm/`, verified against `wasm/SHA256SUMS` and compiled once.
     pub fn shipped() -> Result<Self> {
-        // § fsvns3j6x@ae2ds
+        // § fsvns3j6x@wac6g
         static SHIPPED: OnceLock<std::result::Result<CoreModule, String>> = OnceLock::new();
         SHIPPED
-            .get_or_init(|| Self::precompiled().map_err(|e| e.to_string()))
+            .get_or_init(|| {
+                Self::precompiled().map_err(|e| match e {
+                    Error::Module(message) => message,
+                    e => e.to_string(),
+                })
+            })
             .clone()
             .map_err(Error::Module)
     }
 
-    /// The shipped module as the build script compiled it; compiled again when wasmtime finds
-    /// that this engine or host cannot run that code, which it checks before loading any.
+    /// The shipped module as the build script compiled it.
     fn precompiled() -> Result<Self> {
-        // § hs5x9cc61@70wyj
+        // § hs5x9cc61@49933
         verify(WASM, SUMS)?;
-        let engine = Engine::default();
+        let engine = engine()?;
         // SAFETY: `COMPILED` comes from this build's script, compiled by this wasmtime from
         // `WASM`, which was just verified; it never comes from outside the binary.
-        let module = match unsafe { Module::deserialize(&engine, COMPILED) } {
-            Ok(module) => module,
-            Err(e) => {
-                tracing::warn!(error = %e, "the precompiled core does not fit, compiling it");
-                Module::new(&engine, WASM).map_err(|e| Error::Module(e.to_string()))?
-            }
-        };
-        Self::checked(engine, module)
-    }
-
-    /// Compiles `wasm` once its sha256 matches the `substantial.wasm` line of `sums`.
-    #[cfg(test)]
-    fn from_bytes(wasm: &[u8], sums: &str) -> Result<Self> {
-        verify(wasm, sums)?;
-        let engine = Engine::default();
-        let module = Module::new(&engine, wasm).map_err(|e| Error::Module(e.to_string()))?;
+        let module = unsafe { load(&engine, COMPILED) }?;
         Self::checked(engine, module)
     }
 
@@ -77,6 +66,43 @@ impl CoreModule {
             trapped: None,
         }))))
     }
+}
+
+/// The engine the build script compiled the core for. Its settings that follow wasmtime's features
+/// are given: a program that uses wasmtime itself turns on more of them than the build script has.
+fn engine() -> Result<Engine> {
+    let mut config = wasmtime::Config::new();
+    config.concurrency_support(false);
+    Engine::new(&config).map_err(|e| Error::Module(e.to_string()))
+}
+
+/// The module `compiled` holds, once wasmtime found that this engine and this machine run it.
+///
+/// # Safety
+///
+/// As `Module::deserialize`: `compiled` is code wasmtime compiled, or no compiled module at all.
+unsafe fn load(engine: &Engine, compiled: &[u8]) -> Result<Module> {
+    unsafe { Module::deserialize(engine, compiled) }.or_else(|e| unfit(engine, e))
+}
+
+/// The core compiled again here, as the Wasm runner brings a compiler.
+#[cfg(feature = "wasm-runner")]
+fn unfit(engine: &Engine, e: wasmtime::Error) -> Result<Module> {
+    tracing::warn!(error = %e, "the precompiled core does not fit, compiling it");
+    Module::new(engine, WASM).map_err(|e| Error::Module(e.to_string()))
+}
+
+#[cfg(not(feature = "wasm-runner"))]
+fn unfit(_: &Engine, e: wasmtime::Error) -> Result<Module> {
+    // § hs5x9cc61.a@3fwxn
+    Err(Error::Module(format!(
+        "the core compiled for {} does not load on this {} {} machine: {e:#}. Build the program \
+         again for the machine that runs it, or with the feature `wasm-runner` of `substantial`, \
+         which compiles the core at start",
+        env!("SUBSTANTIAL_TARGET"),
+        std::env::consts::ARCH,
+        std::env::consts::OS,
+    )))
 }
 
 fn verify(wasm: &[u8], sums: &str) -> Result<()> {
@@ -271,27 +297,47 @@ mod tests {
     #[test]
     fn the_precompiled_core_loads_without_compiling() {
         // SAFETY: as in `precompiled`.
-        let loaded = unsafe { Module::deserialize(&Engine::default(), COMPILED) };
+        let loaded = unsafe { Module::deserialize(&engine().unwrap(), COMPILED) };
         assert!(loaded.is_ok(), "{:?}", loaded.err());
+    }
+
+    /// Bytes that are no compiled module stand for one of another machine or wasmtime.
+    #[test]
+    fn a_core_that_does_not_load_is_an_error_without_a_compiler() {
+        // SAFETY: no compiled module.
+        let loaded = unsafe { load(&engine().unwrap(), b"not a compiled module") };
+        #[cfg(feature = "wasm-runner")]
+        assert!(loaded.is_ok(), "compiled again: {:?}", loaded.err());
+        #[cfg(not(feature = "wasm-runner"))]
+        match loaded {
+            Err(Error::Module(m)) => {
+                for part in [
+                    env!("SUBSTANTIAL_TARGET"),
+                    std::env::consts::ARCH,
+                    std::env::consts::OS,
+                    "machine: ",
+                    "Build the program again",
+                    "`wasm-runner`",
+                ] {
+                    assert!(m.contains(part), "{part:?} in {m}");
+                }
+            }
+            other => panic!("{:?}", other.err()),
+        }
     }
 
     #[test]
     fn the_shipped_module_matches_its_checksum() {
         CoreModule::shipped().unwrap();
         let sums = format!("{} {WASM_NAME}\n", "0".repeat(64));
-        assert!(
-            matches!(CoreModule::from_bytes(WASM, &sums), Err(Error::Module(m)) if m.contains("sha256"))
-        );
+        assert!(matches!(verify(WASM, &sums), Err(Error::Module(m)) if m.contains("sha256")));
         assert!(matches!(
-            CoreModule::from_bytes(WASM, "abc other.wasm\n"),
+            verify(WASM, "abc other.wasm\n"),
             Err(Error::Module(_))
         ));
         let mut tampered = WASM.to_vec();
         tampered[100] ^= 1;
-        assert!(matches!(
-            CoreModule::from_bytes(&tampered, SUMS),
-            Err(Error::Module(_))
-        ));
+        assert!(matches!(verify(&tampered, SUMS), Err(Error::Module(_))));
     }
 
     #[test]

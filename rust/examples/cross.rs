@@ -222,7 +222,7 @@ async fn main() -> anyhow::Result<()> {
         _ => anyhow::bail!("usage: cross worker|watcher|start <url>, cross client <url> <watcher>"),
     };
     let create = Substantial::create(url.as_str());
-    let sub = if url.starts_with("s3") {
+    let sub = if url.starts_with("s3") || url.starts_with("postgres") {
         create.credentials(Credentials::Env).await?
     } else {
         create.await?

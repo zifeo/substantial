@@ -16,6 +16,7 @@ from substantial.durations import millis
 from substantial.errors import InvalidArgument
 from substantial.settings import Settings
 from substantial.step import THREADED
+from substantial.stores.waiting import Waiters
 from substantial.testing._time import Stuck
 from substantial.worker import Worker
 from substantial.workflow import Workflows
@@ -193,7 +194,9 @@ class EnvWorker(Worker):
         self._crashed = False
         self._drain_until: int | None = None
         world.workers.append(self)
-        super().__init__(world.store(None), workflows, settings, world.died, world.metering)
+        super().__init__(
+            world.store(None), workflows, settings, world.died, world.metering, Waiters()
+        )
 
     def _start(self) -> asyncio.Task:
         world = self._world

@@ -32,7 +32,7 @@ use crate::proto::boundary::v1::{self as b, plan_input::Plan, plan_step::Step, s
 use crate::proto::layout::v1::{self as layout, Time};
 use crate::settings::{self, Preset, Settings};
 use crate::store::{Object, Store};
-use crate::worker::{OnDeath, Wakes, Worker};
+use crate::worker::{Ends, OnDeath, Wakes, Worker};
 use crate::workflow::schedule::{self, Cron};
 use crate::workflow::{AsWorkflow, IntoWorkflows, Workflow, input_object, json};
 
@@ -46,6 +46,8 @@ struct Inner {
     workers: Mutex<Vec<Weak<dyn Wakes>>>,
     /// The error of the last worker of this handle that died, which fails the waits in progress.
     died: Died,
+    /// The heads whose end a worker of this handle wrote, which wakes the waits in progress.
+    ends: Ends,
     /// Its prices and observer, which its workers take.
     metering: Metering,
     /// The test environment this handle belongs to, whose clock and ids it takes.
@@ -277,7 +279,7 @@ impl<O: 'static> IntoFuture for StartRun<O> {
                 check_key("run id", id)?;
             }
             let budget = self.budget.as_ref().map(Budget::to_proto).transpose()?;
-            // § cq034wpjp@s9w4b
+            // § cq034wpjp@j63c4
             let now = self.sub.now();
             let id = self.id.unwrap_or_else(|| self.sub.ulid(now.ms));
             // § end cq034wpjp
@@ -301,7 +303,7 @@ impl<O: 'static> IntoFuture for StartRun<O> {
             let input = json(input)?;
             let (name, version) = (self.workflow.name(), self.workflow.version());
             let reserved = self.sub.reserve(&id, name, version, now)?;
-            // § h8wg39cct.a@pjg5r
+            // § h8wg39cct.a@0w3d3
             let start = b::StartPlan {
                 prefix: String::new(),
                 workflow: self.workflow.name().to_owned(),
@@ -333,7 +335,7 @@ impl<O: 'static> IntoFuture for StartRun<O> {
                     head: _,
                 }) => match outcome {
                     started::Started::Created(_) | started::Started::Existing(_) => sent,
-                    // § sfzkmddwj@bykq7
+                    // § sfzkmddwj@8htv5
                     started::Started::Versioned(v) => {
                         let running = v.version.map_or("none".into(), |v| v.to_string());
                         let new = self
@@ -553,6 +555,7 @@ fn real(
         workflows,
         settings,
         died,
+        inner.ends.clone(),
         metering,
         clock,
     )

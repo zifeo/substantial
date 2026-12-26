@@ -80,8 +80,9 @@ export class MemoryStore implements Store {
   }
 
   #write(key: string, data: Uint8Array, expiry: number | undefined): void {
-    // § r4rsq6spn.a@nxcdz
-    this.#objects.set(key, data.slice());
+    // § r4rsq6spn.a@p3rb1
+    // A `Buffer`'s own `slice` shares its memory.
+    this.#objects.set(key, new Uint8Array(data));
     if (expiry === undefined) this.#expiries.delete(key);
     else this.#expiries.set(key, this.#clock() + expiry * DAY_MS);
   }

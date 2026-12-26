@@ -315,7 +315,7 @@ async def test_a_run_that_took_its_parent_s_id_adopting_its_ended_child_gets_its
             await parent.status()
         assert await env.run(late, "k4").result() == 4
     async with env.worker([returning(True), late], preset="script"):
-        # § svx76xx41@4kv4v
+        # § svx76xx41@4gs1m
         again = await env.start(returning(True), id="p4")
         assert await again.result() == 4
         # § end svx76xx41
@@ -340,9 +340,18 @@ async def child_gone(store: MemoryStore, sub: s.Substantial) -> s.Run[int]:
     await sub.start(owing, id="p")
     run = sub.run(owing, "p")
     await eventually("the wait", lambda: _is(run, "suspended"), within=LONG.total_seconds())
+
+    async def entries() -> list[str]:
+        prefix = "queues/unserved/"
+        return (await store.list(prefix, start_after=None, max_keys=100, wait=None)).keys
+
+    async def born() -> bool:
+        # The parent reads suspended before the child it starts exists, its due entry the last.
+        return bool(await entries())
+
+    await eventually("the child", born, within=LONG.total_seconds())
     await store.delete("runs/kid")
-    listing = await store.list("queues/unserved/", start_after=None, max_keys=100, wait=None)
-    for key in listing.keys:
+    for key in await entries():
         await store.delete(key)
     return run
 
@@ -352,7 +361,7 @@ async def _is(run: s.Run, status: str) -> bool:
 
 
 async def test_a_cancel_reaching_a_child_past_its_retention_is_dropped() -> None:
-    # § n0ge6zsws@99ywh
+    # § n0ge6zsws@a1y5s
     store = MemoryStore("retention-cancel-gone")
     async with await s.Substantial._create(store) as sub:
         async with script(sub, [owing, lingering]):
@@ -364,7 +373,7 @@ async def test_a_cancel_reaching_a_child_past_its_retention_is_dropped() -> None
 
 
 async def test_a_cancel_never_reaches_a_run_that_took_its_child_s_id() -> None:
-    # § n0ge6zsws@fsnfa
+    # § n0ge6zsws@q8qve
     store = MemoryStore("retention-cancel-retaken")
     async with await s.Substantial._create(store) as sub, script(sub, [owing, lingering]):
         run = await child_gone(store, sub)

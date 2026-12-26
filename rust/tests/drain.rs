@@ -69,7 +69,7 @@ async fn drain_serves_a_run_due_within_its_horizon() {
 async fn drain_leaves_a_run_due_after_its_horizon_for_later() {
     let env = Env::open(t0()).await.unwrap();
     let run = env.start(order(), input("o1", 120)).await.unwrap();
-    // § m2284agp0.c@dsmbm
+    // § m2284agp0.c@257hq
     let script = || env.worker(order()).preset(Preset::Script);
     script().drain(minutes(1)).await.unwrap();
     assert_eq!(env.now(), t0());
@@ -89,7 +89,7 @@ async fn drain_waits_for_a_crashed_workers_claim_expiring_within_its_horizon() {
     env.settle().await.unwrap();
     assert_eq!(held.held(), 1);
     crashed.crash();
-    // § m2284agp0.a@ttc3e
+    // § m2284agp0.a@2znw8
     let script = env.worker(order()).preset(Preset::Script);
     script.drain(minutes(1)).await.unwrap();
     assert_eq!(run.result().await.unwrap(), "shipped o1");
@@ -129,8 +129,10 @@ async fn drain_checks_within() {
     let env = Env::open(t0()).await.unwrap();
     let run = env.start(order(), input("o1", 0)).await.unwrap();
     let script = env.worker(order()).preset(Preset::Script);
+    let later = env.start(order(), input("o2", 1)).await.unwrap();
     script.drain(Duration::ZERO).await.unwrap();
     assert_eq!(run.result().await.unwrap(), "shipped o1");
+    assert_eq!(later.status().await.unwrap(), RunStatus::Suspended);
     done(env).await;
 }
 

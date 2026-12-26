@@ -234,7 +234,7 @@ function quiescent(): Promise<void> {
 type Settled = { ok: true; value: unknown } | { ok: false; error: unknown };
 
 function inputOf(start: layout.Start): unknown {
-  // § e1dc4dar4.a@wcd9s
+  // § e1dc4dar4.a@vdpn0
   const input = start.input?.kind.case === undefined ? {} : decodeValue(start.input);
   if (typeof input !== "object" || input === null || Array.isArray(input)) {
     throw new InvalidArgument(`an input is a JSON object, not ${jsonText(input)}`);
@@ -267,7 +267,7 @@ function ending(end: MessageInitShape<typeof run.EndSchema>["end"]): Outcome {
 }
 
 function endOf(workflow: AnyWorkflow, settled: Settled): Outcome {
-  // § dxgjekysz@4jbcf
+  // § dxgjekysz@cctm2
   if (!settled.ok) {
     const e = settled.error;
     if (e instanceof Cancelled) return ending({ case: "cancelled", value: { reason: e.reason } });
@@ -304,7 +304,7 @@ function endOf(workflow: AnyWorkflow, settled: Settled): Outcome {
 
 /** The failure an error of the code ends its run with. */
 function endFailure(e: unknown) {
-  // § r3sd261h4.b@y1pp7
+  // § r3sd261h4.b@n8y0k
   const failure = endedWith(failureOf(e));
   if (!(e instanceof StepFailed)) return failure;
   const core = stepFailures.get(e);
@@ -445,7 +445,7 @@ function spawnAttempt(
 ): Future<Ended> {
   const timeout = e.timeoutMs === undefined ? undefined : Number(e.timeoutMs);
   return clock.spawn(async (): Promise<Ended> => {
-    // § yp7fv5sa7.a@wtw6q
+    // § yp7fv5sa7.a@55nr4
     const started = clock.elapsed();
     // Unless it reaches its outcome: abandoned by a cancel, a shutdown, a lost claim or a stop.
     let ended: Attempt["outcome"] = "abandoned";
@@ -490,7 +490,7 @@ async function drive(
   const abandoned = new AbortController();
   /** Stops the code and its attempts as for a dropped replay, and reports the run blocked. */
   const block = async (raised: Failure): Promise<agent.ReplayEnd> => {
-    // § dxgjekysz.e@wne99
+    // § dxgjekysz.e@zhvw3
     const hinted = raised.type === "NonDeterminism" && !raised.message.endsWith(NEW_VERSION);
     const failure = hinted ? { ...raised, message: `${raised.message}; ${NEW_VERSION}` } : raised;
     abandoned.abort(abandonedReplay());
@@ -500,7 +500,7 @@ async function drive(
       clock.checked(data.run, `${failure.type}: ${failure.message}`);
       await clock.wait([], undefined);
     }
-    // § yp7fv5sa7.c@q5csa
+    // § yp7fv5sa7.c@0957c
     console.warn(`run ${data.run} blocked: ${failure.type}: ${failure.message}`);
     tell(host, emit, new Blocked(workflow.name, data.run, failure));
     // § end yp7fv5sa7.c
@@ -511,7 +511,7 @@ async function drive(
   try {
     let code: Code = spawn(shared, workflow);
     for (;;) {
-      // § k3zma9hjs@z1szs
+      // § k3zma9hjs@17881
       let blocked: Failure | undefined;
       [code, blocked] = failCode(shared, code);
       if (code !== undefined) {
@@ -527,7 +527,7 @@ async function drive(
       // commits: the code is abandoned and its attempts in flight stopped, never reported.
       if (shared.diverged !== undefined || shared.tooLarge) {
         code = undefined;
-        // § v4n6ja42e.a@ssv0z
+        // § v4n6ja42e.a@c2tes
         abandoned.abort(abandonedReplay());
         attempts.clear();
         // § end v4n6ja42e.a
@@ -552,7 +552,7 @@ async function drive(
       } catch (e) {
         failed = e;
       }
-      // § awhhtbr5n.b@r62bx
+      // § awhhtbr5n.b@nbajj
       if (clock.checksOnly()) {
         const next = answer?.next;
         const diverged =
@@ -579,7 +579,7 @@ async function drive(
           const running = attempts.get(next.value.call);
           if (running !== undefined) {
             // Only a cancel resolves the call of an attempt in flight.
-            // § v4n6ja42e.d@f3csa
+            // § v4n6ja42e.d@zkrnp
             attempts.delete(next.value.call);
             running.abandon.abort(abandonedReplay());
           }
@@ -610,7 +610,7 @@ async function drive(
           for (const near of next.value.nearLimits) {
             const { limit, used, max } = near;
             console.warn(`run ${data.run} near its ${limit} limit: ${used} of ${max}`);
-            // § yp7fv5sa7.c@jwn4d
+            // § yp7fv5sa7.c@wxxt9
             tell(
               host,
               emit,
@@ -652,9 +652,9 @@ async function drive(
         }
         case "idle": {
           const idle = create(agent.ReplayEndSchema, { end: { case: "idle", value: next.value } });
-          // § one qj5m7n52w@0wd5q
+          // § one qj5m7n52w@8xrjw
           if (!report.lingers) return idle;
-          // § nq3jsk76s@d6rwm
+          // § nq3jsk76s@2b2vy
           report.ended(idle, true);
           await clock.wait([channel.resumption(), channel.stopping], undefined);
           const resumed = channel.takeResumed();
@@ -673,7 +673,7 @@ async function drive(
       }
     }
   } finally {
-    // § one v4n6ja42e.a@bn7v1
+    // § one v4n6ja42e.a@6sdvy
     abandoned.abort(abandonedReplay());
     shared.closed = true;
     machine.close();

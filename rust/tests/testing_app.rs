@@ -74,7 +74,7 @@ impl App {
             }
             return match run.result().timeout(seconds(5)).await {
                 Ok(value) => (200, json!(value)),
-                Err(Error::WaitTimeout) => (202, Value::Null),
+                Err(Error::WaitTimeout { .. }) => (202, Value::Null),
                 Err(e) => panic!("{e}"),
             };
         }

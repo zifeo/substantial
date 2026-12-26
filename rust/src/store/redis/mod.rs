@@ -152,7 +152,7 @@ impl RedisLocation {
     }
 }
 
-fn decimal(text: &str) -> Option<u32> {
+pub(super) fn decimal(text: &str) -> Option<u32> {
     if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
@@ -173,7 +173,7 @@ fn node(part: &str) -> Option<(String, u16)> {
 }
 
 /// The namespace becomes the hash tag `{<ns>}` of every key, so it holds no brace.
-fn valid_namespace(namespace: &str) -> bool {
+pub(super) fn valid_namespace(namespace: &str) -> bool {
     let allowed = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-');
     namespace
         .split('/')

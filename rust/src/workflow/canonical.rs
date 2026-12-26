@@ -13,7 +13,7 @@ use crate::error::{Error, Result};
 /// rather than written as `null` or read rounded.
 pub(crate) fn to_json<T: ?Sized + Serialize>(value: &T) -> serde_json::Result<Vec<u8>> {
     value
-        .serialize(Check)
+        .serialize(Check { canonical: false })
         .map_err(<serde_json::Error as ser::Error>::custom)?;
     serde_json::to_vec(value)
 }
@@ -21,7 +21,7 @@ pub(crate) fn to_json<T: ?Sized + Serialize>(value: &T) -> serde_json::Result<Ve
 /// As [`to_json`], for a value given to a call: a message, a published value. A refused one
 /// raises `InvalidArgument`, as in every host.
 pub(crate) fn argument_json<T: ?Sized + Serialize>(value: &T, what: &str) -> Result<Vec<u8>> {
-    // § one z6zyx22ss.c@vcrsg
+    // § one z6zyx22ss.c@hp3jg
     to_json(value).map_err(|e| Error::InvalidArgument(format!("{what} is not JSON: {e}")))
 }
 
@@ -29,13 +29,14 @@ pub(crate) fn argument_json<T: ?Sized + Serialize>(value: &T, what: &str) -> Res
 pub(crate) fn input_object(input: impl Serialize) -> Result<Vec<u8>> {
     let not_json =
         |e: &dyn fmt::Display| Error::InvalidArgument(format!("the input is not JSON: {e}"));
-    // § aaev3rs1q@4sr24
-    input.serialize(Check).map_err(|e| not_json(&e))?;
+    // § aaev3rs1q@43947
+    let check = Check { canonical: true };
+    input.serialize(check).map_err(|e| not_json(&e))?;
     // Strict: with `serde_json/arbitrary_precision`, `Check` sees an integer as a string.
     let bytes = serde_jcs::strict::to_vec(&input).map_err(|e| not_json(&e))?;
     // § end aaev3rs1q
     match bytes.as_slice() {
-        // § e1dc4dar4.a@j3yz5
+        // § e1dc4dar4.a@06b1t
         b"null" => Ok(b"{}".to_vec()),
         [b'{', ..] => Ok(bytes),
         other => Err(Error::InvalidArgument(format!(
@@ -76,16 +77,29 @@ fn integer(magnitude: u128, shown: impl fmt::Display) -> Checked {
     Ok(())
 }
 
-fn float(value: f64) -> Checked {
-    // § one aaev3rs1q.a@s70ca, z6zyx22ss.d@dq65f
+/// From here on canonical JSON writes a double with an exponent, which every host reads as one.
+const EXPONENT: f64 = 1e21;
+
+fn float(value: f64, canonical: bool) -> Checked {
+    // § one aaev3rs1q.a@2jz6b, z6zyx22ss.d@rrms7
     if !value.is_finite() {
         return Err(Refused(format!("{value} is not a JSON number")));
+    }
+    // § one aaev3rs1q.d@jxazc
+    if canonical && value.abs() > SAFE as f64 && value.abs() < EXPONENT {
+        return Err(Refused(format!(
+            "{value:e} is written as an integer past 2^53 - 1, which no host writes again"
+        )));
     }
     Ok(())
 }
 
 /// Visits every number of a value, writing nothing.
-struct Check;
+#[derive(Clone, Copy)]
+struct Check {
+    /// Whether the value is written as canonical JSON.
+    canonical: bool,
+}
 
 macro_rules! fine {
     ($($method:ident($type:ty)),*) => {
@@ -138,10 +152,10 @@ impl ser::Serializer for Check {
     );
 
     fn serialize_f32(self, v: f32) -> Checked {
-        float(f64::from(v))
+        float(f64::from(v), self.canonical)
     }
     fn serialize_f64(self, v: f64) -> Checked {
-        float(v)
+        float(v, self.canonical)
     }
     fn serialize_none(self) -> Checked {
         Ok(())
@@ -213,7 +227,7 @@ impl ser::SerializeSeq for Check {
     type Ok = ();
     type Error = Refused;
     fn serialize_element<T: ?Sized + Serialize>(&mut self, v: &T) -> Checked {
-        v.serialize(Check)
+        v.serialize(*self)
     }
     fn end(self) -> Checked {
         Ok(())
@@ -224,7 +238,7 @@ impl ser::SerializeTuple for Check {
     type Ok = ();
     type Error = Refused;
     fn serialize_element<T: ?Sized + Serialize>(&mut self, v: &T) -> Checked {
-        v.serialize(Check)
+        v.serialize(*self)
     }
     fn end(self) -> Checked {
         Ok(())
@@ -235,7 +249,7 @@ impl ser::SerializeTupleStruct for Check {
     type Ok = ();
     type Error = Refused;
     fn serialize_field<T: ?Sized + Serialize>(&mut self, v: &T) -> Checked {
-        v.serialize(Check)
+        v.serialize(*self)
     }
     fn end(self) -> Checked {
         Ok(())
@@ -246,7 +260,7 @@ impl ser::SerializeTupleVariant for Check {
     type Ok = ();
     type Error = Refused;
     fn serialize_field<T: ?Sized + Serialize>(&mut self, v: &T) -> Checked {
-        v.serialize(Check)
+        v.serialize(*self)
     }
     fn end(self) -> Checked {
         Ok(())
@@ -261,7 +275,7 @@ impl ser::SerializeMap for Check {
         Ok(())
     }
     fn serialize_value<T: ?Sized + Serialize>(&mut self, v: &T) -> Checked {
-        v.serialize(Check)
+        v.serialize(*self)
     }
     fn end(self) -> Checked {
         Ok(())
@@ -272,7 +286,7 @@ impl ser::SerializeStruct for Check {
     type Ok = ();
     type Error = Refused;
     fn serialize_field<T: ?Sized + Serialize>(&mut self, _: &'static str, v: &T) -> Checked {
-        v.serialize(Check)
+        v.serialize(*self)
     }
     fn end(self) -> Checked {
         Ok(())
@@ -283,7 +297,7 @@ impl ser::SerializeStructVariant for Check {
     type Ok = ();
     type Error = Refused;
     fn serialize_field<T: ?Sized + Serialize>(&mut self, _: &'static str, v: &T) -> Checked {
-        v.serialize(Check)
+        v.serialize(*self)
     }
     fn end(self) -> Checked {
         Ok(())

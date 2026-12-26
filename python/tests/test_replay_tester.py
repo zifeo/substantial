@@ -93,7 +93,7 @@ async def test_new_code_replays_recorded_runs_and_writes_nothing_to_them() -> No
     # § awhhtbr5n.b@qphw9
     assert replayed_ran == [], "no step ran"
     # § end awhhtbr5n.b
-    # § awhhtbr5n.d@bw17p
+    # § awhhtbr5n.d@5ftvc
     assert await keys(store) == before, "the source is as it was"
 
 

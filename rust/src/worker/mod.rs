@@ -11,7 +11,7 @@ use std::sync::Arc;
 #[cfg(feature = "testing")]
 pub(crate) use agent::Agent;
 use agent::os_seed;
-pub(crate) use agent::{Event, Launch, OnDeath, Running, panicked};
+pub(crate) use agent::{Ends, Event, Launch, OnDeath, Running, panicked};
 
 use crate::clock::Clock;
 use crate::error::{Error, Result};
@@ -59,6 +59,7 @@ impl Worker {
         workflows: Vec<Untyped>,
         settings: Settings,
         died: OnDeath,
+        ends: Ends,
         metering: Metering,
         clock: Clock,
     ) -> Result<Self> {
@@ -69,6 +70,7 @@ impl Worker {
             workflows: &workflows,
             settings: &settings,
             died,
+            ends,
             clock,
             id: hex::encode(rand::random::<[u8; 8]>()),
             seed: os_seed(),
@@ -109,7 +111,7 @@ impl Worker {
                 ));
             }
         };
-        // § dh7y75pvn.a@m13fw
+        // § dh7y75pvn.a@cg1q9
         tokio::select! {
             () = running.task.returned() => {
                 running.ended()?;

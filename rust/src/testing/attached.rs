@@ -79,7 +79,7 @@ impl Attached {
         self.world.check_runtime()?;
         let store = Arc::new(FaultStore::new(self.world.clone(), None));
         let metering = self.world.metering.clone();
-        // § one bsw9tpftr@xfq4y
+        // § one bsw9tpftr@1zcyw
         // silcrow:follow
         attached(store, plan, metering, Some(self)).await
     }

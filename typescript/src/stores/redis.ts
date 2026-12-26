@@ -1,15 +1,14 @@
 // Redis store URLs; the adapter is in `redis_store.ts`, which needs `@redis/client`.
 import { ConfigError } from "../errors.ts";
 
+export { ATTEMPT_MS, CONNECT_MS, MAX_WAIT_SECONDS } from "./waiting.ts";
+
 export type Topology = "standalone" | "sentinel" | "cluster";
 
-export const CONNECT_MS = 5_000;
-export const ATTEMPT_MS = 60_000;
 /** How long a create waits for its AOF fsync on the primary and its replicas. */
 export const WAITAOF_MS = 5_000;
 /** How often `replicas=all` counts the replicas online again, so that one joining is waited for. */
 export const RECOUNT_EVERY_MS = 10_000;
-export const MAX_WAIT_SECONDS = 20;
 export const SCHEMES: Record<string, { topology: Topology; tls: boolean }> = {
   redis: { topology: "standalone", tls: false },
   rediss: { topology: "standalone", tls: true },

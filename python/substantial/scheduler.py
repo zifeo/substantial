@@ -170,7 +170,7 @@ class Shared:
         except CoreError as e:
             if e.kind == "INVALID" and call.WhichOneof("call") in _NAMED:
                 raise InvalidArgument(e.message) from None
-            # § vkpvtd54g.a@6w2vt
+            # § vkpvtd54g.a@dckge
             if e.kind == "ENDED":
                 self.ended_by_core = True
                 self.waits = []
@@ -243,7 +243,7 @@ class Shared:
     def bind(self, names: list[str], handler: Handler) -> None:
         """Binds `handler` to `names`: the messages consumed so far first, then each new one."""
         past = self.expect(run.Call(bind=run.Call.Bind(names=names)), "messages")
-        # § aeby9bgqd@1q0mh
+        # § aeby9bgqd@spjp9
         try:
             for m in past.messages:
                 handler(m)

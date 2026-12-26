@@ -639,7 +639,7 @@ export type AgentCommand_Committed = Message<"substantial.boundary.v1.AgentComma
   won: boolean;
 
   /**
-   * After a progress commit won, the messages that reached the run since its replay opened: the
+   * After a progress commit won, the messages it listed, if it did, that no replay was handed: the
    * host hands them to the run machine (RunRequest.arrived) before the replay goes on.
    *
    * @generated from field: repeated substantial.boundary.v1.InboxMessage inbox = 4;

@@ -90,6 +90,15 @@ async def test_drain_raises_the_workers_error(env: s.testing.Env) -> None:
         await failing.settle()
 
 
+async def test_drain_of_zero_serves_what_is_due_then_returns(env: s.testing.Env) -> None:
+    due = await env.start(order, {"order": "o1", "wait": 0})
+    later = await env.start(order, {"order": "o2", "wait": 1})
+    await env.worker([order], preset="script").drain(within=s.seconds(0))
+    assert await due.status() == "completed"
+    assert await later.status() == "suspended"
+    assert env.now == T0
+
+
 async def test_drain_checks_within(env: s.testing.Env) -> None:
     worker = env.worker([order], preset="script")
     with pytest.raises(s.InvalidArgument, match="within"):

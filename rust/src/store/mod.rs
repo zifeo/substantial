@@ -5,12 +5,17 @@ pub(crate) mod attempts;
 mod b3;
 mod credentials;
 mod fs;
+#[cfg(any(feature = "redis", feature = "sqlite", feature = "postgres"))]
+pub(crate) mod kept;
 mod memory;
 mod names;
 mod redis;
 pub(crate) mod retry;
 #[cfg(feature = "s3")]
 mod s3;
+mod sql;
+#[cfg(any(feature = "redis", feature = "sqlite", feature = "postgres"))]
+mod waiting;
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -28,6 +33,11 @@ pub use redis::RedisStore;
 pub use redis::{RedisLocation, Topology};
 #[cfg(feature = "s3")]
 pub use s3::{S3Location, S3Store};
+pub use sql::PostgresLocation;
+#[cfg(feature = "postgres")]
+pub use sql::PostgresStore;
+#[cfg(feature = "sqlite")]
+pub use sql::SqliteStore;
 
 use crate::error::{Error, Result};
 use crate::proto::boundary::v1::{self as b, op_result, store_op};
@@ -84,9 +94,12 @@ pub struct ListWait {
     /// Asks the answer to carry the values of the keys it lists, which a store that cannot leaves
     /// out.
     pub inline: bool,
+    /// Of a listing of one key, its prefix: waits for its end, a write that gave it an expiry or
+    /// its removal, rather than for any write. A store that cannot tell answers at any write.
+    pub ending: bool,
 }
 
-/// The longest a waiting listing of `b3://` or Redis is held.
+/// The longest a waiting listing is held.
 pub(crate) const MAX_WAIT_SECONDS: u32 = 20;
 
 /// What a listing of a key alone answered: its etag, and the key's value when the answer carried
@@ -98,18 +111,22 @@ pub(crate) struct Changed {
 
 /// The etag of a listing of `key` alone, waited on until it differs from `etag` or for
 /// `MAX_WAIT_SECONDS`, and answered at once without one, with the key's value when the store
-/// inlined it. A rewrite of the key changes the etag, so a wait on a chain's head sees each commit
-/// as it lands, in one request per `MAX_WAIT_SECONDS` meanwhile.
+/// inlined it. The etag changes with each rewrite of the key, which the wait sees; `ending`, the
+/// listing asks to wait for the key's end: a wait on a chain's head sees its end as it lands, and
+/// each commit before it on a store that cannot tell them apart, in one request per
+/// `MAX_WAIT_SECONDS`.
 pub(crate) async fn listing_changed(
     store: &dyn Store,
     key: &str,
     etag: Option<String>,
+    ending: bool,
 ) -> Result<Changed, StoreFailure> {
     let seconds = if etag.is_some() { MAX_WAIT_SECONDS } else { 0 };
     let wait = ListWait {
         etag,
         seconds,
         inline: true,
+        ending,
     };
     let mut page = store.list(key, None, 1, Some(wait)).await?;
     let etag = page
@@ -144,7 +161,7 @@ pub type StoreFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, StoreFailure
 /// The futures are boxed so that a store can be chosen at run time (`Arc<dyn Store>`), which
 /// `async fn` in a trait does not allow.
 pub trait Store: Send + Sync {
-    // § karttrcdb@97n01
+    // § karttrcdb@rh87w
     fn capabilities(&self) -> Capabilities;
     /// Connects, failing with `ConfigError` on a store the adapter cannot use; the operations
     /// connect too when it was not called.
@@ -157,7 +174,7 @@ pub trait Store: Send + Sync {
         expiry: Option<u32>,
     ) -> StoreFuture<'a, Create>;
     /// Replaces the value whose ETag is `etag`, atomically with every other operation on `key`.
-    // § one kkad6aqxp@dxqh9
+    // § one kkad6aqxp@97fk4
     fn cas<'a>(
         &'a self,
         key: &'a str,
@@ -208,7 +225,7 @@ pub(crate) fn digest_etag(bytes: &[u8]) -> String {
 /// Opens the adapter a URL names (I-16); the scheme alone picks it, nothing is detected.
 // § x2qrbh9jk@3qdhs
 pub fn open(url: &str, credentials: &Credentials, retry: StoreRetry) -> Result<Arc<dyn Store>> {
-    // § e9ern38bz@mrn9g
+    // § e9ern38bz@ehp43
     retry.validate()?;
     if let Some(ns) = url.strip_prefix("memory://") {
         refuse_query(url, ns)?;
@@ -236,13 +253,18 @@ pub fn open(url: &str, credentials: &Credentials, retry: StoreRetry) -> Result<A
     {
         return redis::open(url, credentials, retry);
     }
-    let planned = ["sqlite:", "postgres://", "mysql://"];
-    if let Some(scheme) = planned.iter().find(|scheme| url.starts_with(**scheme)) {
+    if url.starts_with("sqlite:") {
+        return sql::open_sqlite(url, credentials, retry);
+    }
+    if url.starts_with("postgres://") {
+        return sql::open_postgres(url, credentials, retry);
+    }
+    if url.starts_with("mysql://") {
         return Err(Error::ConfigError(format!(
-            "{scheme} stores are not available in this host yet; {SUPPORTED}"
+            "mysql:// stores are not available in this host yet; {SUPPORTED}"
         )));
     }
-    // § e9ern38bz.a@f69cb
+    // § e9ern38bz.a@tw61h
     Err(Error::ConfigError(format!(
         "unknown scheme in {url:?}; {SUPPORTED}"
     )))
@@ -264,8 +286,8 @@ fn open_s3(url: &str, _: &Credentials, _: StoreRetry) -> Result<Arc<dyn Store>> 
 }
 
 const SUPPORTED: &str = "the supported schemes are memory://, file:, s3://, s3+http://, b3://, \
-     b3+http://, redis://, rediss://, redis+sentinel://, rediss+sentinel://, redis+cluster:// and \
-     rediss+cluster://";
+     b3+http://, redis://, rediss://, redis+sentinel://, rediss+sentinel://, redis+cluster://, \
+     rediss+cluster://, sqlite: and postgres://";
 
 fn refuse_query(url: &str, rest: &str) -> Result<()> {
     // § e9ern38bz.b@9y53p
@@ -282,7 +304,7 @@ fn refuse_query(url: &str, rest: &str) -> Result<()> {
 
 /// Performs one `StoreOp` of the core and answers with its `OpResult`.
 pub(crate) async fn perform(store: &dyn Store, op: b::StoreOp) -> b::OpResult {
-    // § zemxe46k3.a@4b598
+    // § zemxe46k3.a@xx0ka
     let (result, attempts) = attempts::measured(perform_once(store, op)).await;
     b::OpResult {
         result: Some(result),
@@ -329,6 +351,7 @@ async fn perform_once(store: &dyn Store, op: b::StoreOp) -> op_result::Result {
                 etag: w.etag,
                 seconds: w.seconds,
                 inline: false,
+                ending: false,
             });
             match store
                 .list(&l.prefix, l.start_after.as_deref(), l.max_keys, wait)

@@ -4,7 +4,7 @@ import pytest
 
 from substantial._proto import agent, boundary, layout, run
 from substantial.core import WASM_NAME, Core, CoreModule, Kind, shipped_files
-from substantial.errors import CoreError, LayoutError, ModuleError, NonDeterminism
+from substantial.errors import CoreError, LayoutError, ModuleError, NonDeterminism, Trap
 from substantial.machines import AgentMachine, core_error
 
 
@@ -88,6 +88,16 @@ def test_undecodable_requests_and_unknown_machines_are_errors() -> None:
     assert agent_error(core, 123_456, next_request()).kind == invalid
     core.drop_machine(machine)
     assert agent_error(core, machine, next_request()).kind == invalid
+
+
+def test_a_trap_drops_the_instance() -> None:
+    core = Core.new()
+    machine = core.new_machine(Kind.AGENT, config().SerializeToString())
+    with pytest.raises(Trap, match="out of bounds"):
+        core._guard(core._free, -16, 8)
+    with pytest.raises(Trap, match="out of bounds"):
+        core.call(machine, next_request())
+    core.drop_machine(machine)
 
 
 def test_core_errors_map_to_host_errors() -> None:

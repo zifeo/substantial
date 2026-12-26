@@ -61,7 +61,7 @@ eachAdapter(
       const run = await sub.start(pipeline, undefined, { id: "p1" });
       assert.equal(await run.result({ timeout: LONG }), 1);
     }
-    // § one nq3jsk76s@b2qkh
+    // § one nq3jsk76s@22a63
     assert.equal(starts.get("pipeline"), 1, "the parent resumed on its child's end");
   },
   ["memory"],
@@ -77,7 +77,7 @@ eachAdapter(
       await using worker = script(sub, [waits]);
       const run = await sub.start(waits, undefined);
       await lingers(run);
-      // § one e7ebw8rxp@r8k2k
+      // § one e7ebw8rxp@6cj9j
       assert.equal(await run.holder(), worker.id);
       assert.equal(await run.status(), "suspended");
       await eventually("the linger ends", async () => (await run.holder()) === undefined);
@@ -137,7 +137,7 @@ eachAdapter(
 eachAdapter(
   "linger settings are checked",
   async (store) => {
-    // § q6qn4p3r6@ctz7c
+    // § q6qn4p3r6@tcrhf
     const sub = await createOn(store);
     assert.throws(() => script(sub, [waiter(seconds(1))], { lingering: 0 }), ConfigError);
     assert.throws(() => script(sub, [kid], { linger: seconds(1), lingering: 0 }), ConfigError);

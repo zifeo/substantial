@@ -6,7 +6,7 @@ import re
 
 from substantial.errors import InvalidArgument
 
-# § px8dv58y7@zzmr9
+# § px8dv58y7@wf802
 _KEY = re.compile(r"[a-z0-9._-]{1,100}")
 _NAME = re.compile(r"[A-Za-z0-9._-]{1,128}")
 # § end px8dv58y7

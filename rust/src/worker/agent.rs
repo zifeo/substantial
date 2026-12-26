@@ -52,6 +52,9 @@ pub(crate) enum Event {
 /// What a worker's death is told to: the waits in progress of its `Substantial`.
 pub(crate) type OnDeath = Arc<dyn Fn(&Error) + Send + Sync>;
 
+/// Told the head of each run whose end a worker wrote.
+pub(crate) type Ends = tokio::sync::broadcast::Sender<String>;
+
 /// The side of a running agent loop that the process talks to.
 pub(crate) struct Agent {
     events: Arc<Inbox<Event>>,
@@ -274,6 +277,7 @@ pub(crate) struct Launch<'a> {
     pub(crate) workflows: &'a Workflows,
     pub(crate) settings: &'a Settings,
     pub(crate) died: OnDeath,
+    pub(crate) ends: Ends,
     pub(crate) clock: Clock,
     pub(crate) id: String,
     /// The core's seed, each replay's derived from it.
@@ -320,6 +324,7 @@ impl Launch<'_> {
             settings: self.settings.clone(),
             clock: self.clock.clone(),
             metering: self.metering,
+            ends: self.ends,
         };
         let mut looped = build.agent_loop(&self.id, self.seed)?;
         let relay = Arc::new(Relay(Mutex::new(Current {
@@ -328,7 +333,7 @@ impl Launch<'_> {
             shutdown: false,
             drain: None,
         })));
-        // § cfdckf61n.c@w5tg7
+        // § cfdckf61n.c@5re15
         let mut retentions: Vec<u32> = self.workflows.retentions().collect();
         retentions.push(self.settings.retention);
         // A `create` or `open` a crash stops halfway leaves its probe keys, `probe/<id>/`, which
@@ -351,7 +356,7 @@ impl Launch<'_> {
                     return Ok(());
                 };
                 if !restart || !agent.served.load(Ordering::SeqCst) {
-                    // § pgv9r1j12.d@c9dhj
+                    // § pgv9r1j12.d@nf3gg
                     return Err(e);
                 }
                 match build.restart(&supervised, &died, &e)? {
@@ -380,7 +385,7 @@ impl Launch<'_> {
 }
 
 fn death(died: &OnDeath, id: &str, e: &Error) {
-    // § pgv9r1j12@0xhy7
+    // § pgv9r1j12@vw87b
     tracing::error!(worker = id, "worker died: {e}");
     died(e);
 }
@@ -392,6 +397,7 @@ struct Build {
     settings: Settings,
     clock: Clock,
     metering: Metering,
+    ends: Ends,
 }
 
 impl Build {
@@ -441,13 +447,14 @@ impl Build {
             clock: self.clock.clone(),
             agent,
             metering: self.metering.clone(),
+            ends: self.ends.clone(),
         })
     }
 
     /// A new loop in place of the dead one, under a new id, as a step_blocking thread of the dead
     /// loop may still run; none once a shutdown was asked.
     fn restart(&self, relay: &Relay, died: &OnDeath, e: &Error) -> Result<Option<AgentLoop>> {
-        // § pgv9r1j12.c@t9v3b
+        // § pgv9r1j12.c@9am18
         let id = hex::encode(rand::random::<[u8; 8]>());
         let looped = self
             .agent_loop(&id, os_seed())
@@ -573,6 +580,7 @@ struct AgentLoop {
     clock: Clock,
     agent: Arc<Agent>,
     metering: Metering,
+    ends: Ends,
 }
 
 impl AgentLoop {
@@ -588,14 +596,30 @@ impl AgentLoop {
         loop {
             match self.machine.next(self.clock.now())? {
                 Command::Store(b::agent_command::Store { id, op }) => {
-                    // § pgv9r1j12.b@8et2j
+                    // § pgv9r1j12.b@gb272
                     let (store, events) = (self.store.clone(), events.clone());
+                    let ends = self.ends.clone();
                     let op =
                         op.ok_or_else(|| Error::Protocol("store command without op".into()))?;
+                    // Only an end's write carries an expiry; the wait reads the end from the store.
+                    let end = match &op.op {
+                        Some(b::store_op::Op::Cas(c)) if c.expiry_days.is_some() => {
+                            Some(c.key.clone())
+                        }
+                        _ => None,
+                    };
                     ops.push(self.clock.spawn(format_args!("store op"), async move {
                         let performed = AssertUnwindSafe(store::perform(&*store, op));
                         events.push(match performed.catch_unwind().await {
-                            Ok(result) => Event::Feed(id, result),
+                            Ok(result) => {
+                                let written =
+                                    matches!(result.result, Some(b::op_result::Result::Written(_)));
+                                if let Some(key) = end.filter(|_| written) {
+                                    // No receiver, no wait in progress.
+                                    let _ = ends.send(key);
+                                }
+                                Event::Feed(id, result)
+                            }
                             Err(panic) => Event::Panicked(panicked(&*panic)),
                         });
                     }));
@@ -638,7 +662,7 @@ impl AgentLoop {
                 Command::Claimed(run) => self.replays.tell(&run, ToReplay::Claimed),
                 Command::Skewed(skewed) => {
                     let (segment_at, now) = (time(skewed.segment_at), time(skewed.now));
-                    // § yp7fv5sa7.c@veckm
+                    // § yp7fv5sa7.c@tkbt1
                     tracing::error!(
                         run = skewed.run,
                         current = skewed.current,
@@ -670,7 +694,7 @@ impl AgentLoop {
                     }
                     let Some(event) = events.pop() else {
                         if past_grace.is_some_and(|ends| self.clock.elapsed() >= ends) {
-                            // § dh7y75pvn.b@n3975
+                            // § dh7y75pvn.b@r3fbh
                             self.replays.stop_all();
                             grace_ends = Some(self.clock.elapsed() + grace);
                         }
@@ -692,7 +716,7 @@ impl AgentLoop {
                         }
                         Event::WakeWorkflow(workflow) => self.machine.wake_workflow(workflow)?,
                         Event::Shutdown(g) if grace_ends.is_none() => {
-                            // § dh7y75pvn@5rdkj
+                            // § dh7y75pvn@nbs34
                             grace = i64::try_from(millis(g)).expect("a grace fits in i64 ms");
                             grace_ends = Some(self.clock.elapsed() + grace);
                             self.machine.shutdown()?;

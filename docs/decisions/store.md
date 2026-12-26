@@ -76,4 +76,10 @@ An outage must surface as an error rather than a hang, and the bound on a create
 
 **§ <a id="x2qrbh9jk">x2qrbh9jk</a> An adapter is scoped to its namespace, its keys relative to it, and declares whether its listings can wait: the URL scheme names the adapter, and nothing is detected.**
 
-- (a) The adapter's other requests go on while a listing is held waiting: its connections are uncapped, in every host.
+- (a) ~~The adapter's other requests go on while a listing is held waiting: its connections are uncapped, in every host.~~
+
+A Postgres server accepts 100 connections by default, shared by every process and by the application, so there the first limit reached would be the server's, for everyone. How many is the operator's to say, who knows how many processes run and what the server accepts, so the URL names it.
+
+- (b) A Postgres store opens at most the number of connections its URL names, and every listing that waits shares one of them.
+
+- (c) The adapter's other requests go on while a listing is held waiting: its connections are uncapped, in every host, on every store but Postgres.

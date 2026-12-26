@@ -150,7 +150,7 @@ message AgentCommand {
     string run = 1;
     uint64 n = 2;
     bool won = 3;
-    // After a progress commit won, the messages that reached the run since its replay opened: the
+    // After a progress commit won, the messages it listed, if it did, that no replay was handed: the
     // host hands them to the run machine (RunRequest.arrived) before the replay goes on.
     repeated InboxMessage inbox = 4;
     // After a progress commit won, the chain's cost as the agent now knows it, for

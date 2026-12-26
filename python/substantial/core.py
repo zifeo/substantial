@@ -5,9 +5,12 @@ from __future__ import annotations
 import functools
 import hashlib
 import importlib.metadata
+from collections.abc import Callable
+from ctypes import POINTER, byref
 from enum import IntEnum
 
 import wasmtime
+from wasmtime import _ffi as ffi
 
 from substantial.errors import ModuleError, ProtocolError, Trap
 
@@ -18,7 +21,7 @@ _U64 = 0xFFFF_FFFF_FFFF_FFFF
 
 
 class Kind(IntEnum):
-    # § fsvns3j6x.a@jqsxa
+    # § fsvns3j6x.a@qyt0p
     RUN = 1
     AGENT = 2
     PLAN = 3
@@ -66,10 +69,10 @@ class CoreModule:
         try:
             self._module = wasmtime.Module(self._engine, wasm)
         except wasmtime.WasmtimeError as e:
-            # § hs5x9cc61@fx0cg
+            # § hs5x9cc61@qkvfe
             raise ModuleError(str(e)) from e
         if self._module.imports:
-            # § gpzydmca3@ehwd9
+            # § gpzydmca3@tyv5f
             raise ModuleError("the core must import nothing")
 
     @staticmethod
@@ -85,6 +88,40 @@ class CoreModule:
 def _i32(value: int) -> int:
     """A u32 as the signed i32 wasmtime takes."""
     return value - (1 << 32) if value >= 1 << 31 else value
+
+
+def _direct(store: wasmtime.Store, func: wasmtime.Func) -> Callable[..., int | None]:
+    """`func` called through wasmtime's C API, its arguments all i32, as every export of the core.
+
+    `Func.__call__` reads the signature again at each call, which costs several times the call
+    itself. The arrays are used again at each call: calls come from one thread and never nest, the
+    core importing nothing.
+    """
+    signature = func.type(store)
+    count, answers = len(signature.params), len(signature.results)
+    params = (ffi.wasmtime_val_t * count)()
+    results = (ffi.wasmtime_val_t * answers)()
+    for param in params:
+        param.kind = ffi.WASMTIME_I32.value
+    context, target = store._context(), byref(func._func)
+
+    def invoke(*args: int) -> int | None:
+        trap = POINTER(ffi.wasm_trap_t)()
+        for param, arg in zip(params, args, strict=True):
+            param.of.i32 = arg
+        error = ffi.wasmtime_func_call(
+            context, target, params, count, results, answers, byref(trap)
+        )
+        if error:
+            raise wasmtime.WasmtimeError._from_ptr(error)
+        if trap:
+            raise wasmtime.Trap._from_ptr(trap)
+        if not answers:
+            return None
+        value = results[0]
+        return value.of.i64 if value.kind == ffi.WASMTIME_I64.value else value.of.i32
+
+    return invoke
 
 
 class Core:
@@ -105,29 +142,32 @@ class Core:
         def export(name: str, kind: type) -> object:
             item = exports.get(name)
             if not isinstance(item, kind):
-                # § hs5x9cc61@3f0sk
+                # § hs5x9cc61@j7658
                 raise ModuleError(f"missing export {name}")
             return item
 
+        def function(name: str) -> Callable[..., int | None]:
+            return _direct(self._store, export(name, wasmtime.Func))  # type: ignore[arg-type]
+
         self._memory = export("memory", wasmtime.Memory)
-        self._alloc = export("sub_alloc", wasmtime.Func)
-        self._free = export("sub_free", wasmtime.Func)
-        self._new = export("sub_new", wasmtime.Func)
-        self._call = export("sub_call", wasmtime.Func)
-        self._refused = export("sub_refused", wasmtime.Func)
-        self._drop = export("sub_drop", wasmtime.Func)
+        self._alloc = function("sub_alloc")
+        self._free = function("sub_free")
+        self._new = function("sub_new")
+        self._call = function("sub_call")
+        self._refused = function("sub_refused")
+        self._drop = function("sub_drop")
 
     @staticmethod
     def new() -> Core:
         """An instance of the shipped module."""
         return CoreModule.shipped().instantiate()
 
-    def _guard(self, func: object, *args: int) -> int:
-        # § b80k2s0e4@f7p3j
+    def _guard(self, func: Callable[..., int | None], *args: int) -> int:
+        # § b80k2s0e4@syzte
         if self._trapped is not None:
             raise Trap(self._trapped)
         try:
-            return func(self._store, *args)  # type: ignore[operator]
+            return func(*args)  # type: ignore[return-value]
         except (wasmtime.Trap, wasmtime.WasmtimeError) as e:
             self._trapped = str(e)
             raise Trap(self._trapped) from e

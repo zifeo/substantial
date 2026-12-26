@@ -81,7 +81,7 @@ async fn a_replay_whose_commit_keeps_failing_is_dropped_and_tried_again_once_its
     })
     .await;
     let started = Instant::now();
-    // § t916k65mb.a@q82v7
+    // § t916k65mb.a@tfpjb
     store.failing_segments.store(false, Ordering::SeqCst);
     let value: i32 = run.result().timeout(LONG).await.unwrap();
     assert_eq!(value, 1);
@@ -353,6 +353,25 @@ async fn a_dropped_worker_stops_serving() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_end_written_by_a_worker_of_the_handle_ends_the_wait_at_once() {
+    let sub = Substantial::create("memory://worker-end-told")
+        .await
+        .unwrap();
+    let one = Workflow::without_input("one-step", |c: substantial::Context| async move {
+        c.step("first", || async { Ok::<_, Error>(1) }).await
+    });
+    let run = sub.start(&one, ()).await.unwrap();
+    let result = tokio::spawn(run.result().timeout(LONG).into_future());
+    // The polls are 5 s apart by then, the next one 5 s away.
+    tokio::time::sleep(Duration::from_millis(5200)).await;
+    let started = Instant::now();
+    let worker = script(&sub, &one).start().unwrap();
+    assert_eq!(result.await.unwrap().unwrap(), 1);
+    assert!(started.elapsed() < Duration::from_millis(2500));
+    worker.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn result_polls_up_to_max_interval() {
     use std::sync::atomic::AtomicUsize;
     use substantial::{Context, Observed};
@@ -418,7 +437,7 @@ async fn a_worker_whose_clock_is_behind_a_runs_last_segment_leaves_it_alone() {
     ahead.shutdown().await.unwrap();
     let right = script(&sub, &waiting).start().unwrap();
     run.send("go", 1).await.unwrap();
-    // § kr6b4hm8k@6w8h4
+    // § kr6b4hm8k@7rdjk
     eventually("the skew told", async || !told.lock().unwrap().is_empty()).await;
     let skew = told.lock().unwrap()[0].clone();
     assert_eq!(skew.run, run.chain());
@@ -461,7 +480,7 @@ async fn a_message_from_a_sender_whose_clock_is_ahead_is_consumed_at_once() {
     let to = serde_json::json!({ "to": run.chain() });
     let sender = sub.start(&sending, to).await.unwrap();
     sender.result().timeout(LONG).await.unwrap();
-    // § d9vmk6y6y.e@rd8ad
+    // § d9vmk6y6y.e@y0eqp
     assert_eq!(run.result().timeout(LONG).await.unwrap(), 7);
     // § end d9vmk6y6y.e
     ahead.shutdown().await.unwrap();

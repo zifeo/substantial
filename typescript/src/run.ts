@@ -4,9 +4,11 @@ import { create } from "@bufbuild/protobuf";
 import { type Budget, budgetProto } from "./cost.ts";
 import { Duration, delay, MAX_TIMER_MS } from "./durations.ts";
 import {
+  type Failure,
   InvalidArgument,
   onlyOptions,
   ProtocolError,
+  RunBlocked,
   RunEnded,
   RunFailed,
   RunNotFound,
@@ -89,8 +91,29 @@ export interface Namespace {
   wake(workflow: string): void;
   /** Rejected with the error of the next worker of the namespace that dies. */
   died(): Promise<never>;
+  /** Told the ends the workers of the namespace write. */
+  readonly ends: Ends;
   now(): layout.Time;
   ulid(ms: number): string;
+}
+
+/** The waits for the end of a run, by the head they wait on. */
+export class Ends {
+  readonly #waits = new Map<string, Set<() => void>>();
+
+  /** Calls `wake` at each end written at `key`, until the function returned is called. */
+  watch(key: string, wake: () => void): () => void {
+    const waits = this.#waits.get(key) ?? new Set();
+    this.#waits.set(key, waits.add(wake));
+    return () => {
+      waits.delete(wake);
+      if (waits.size === 0) this.#waits.delete(key);
+    };
+  }
+
+  tell(key: string): void {
+    for (const wake of this.#waits.get(key) ?? []) wake();
+  }
 }
 
 /** Aborts `controller` with `reason()` once `deadline` of `performance.now()` passed, past the
@@ -113,10 +136,11 @@ async function changed(
   store: Store,
   key: string,
   etag: string | undefined,
+  ending: boolean,
   signal: AbortSignal,
 ): Promise<Changed> {
   try {
-    return await listingChanged(store, key, etag, signal);
+    return await listingChanged(store, key, etag, ending, signal);
   } catch (e) {
     if (e instanceof ObserverRaised) throw e.error;
     throw e instanceof StoreFailure ? new StoreError(e.message) : e;
@@ -142,7 +166,21 @@ export interface ResultOptions {
   /** The longest wait between two polls, whose interval doubles up to it, 30 s when not given;
    * a store whose listings wait does not poll. */
   readonly maxInterval?: Duration;
+  /** `RunBlocked` once the run is blocked by an error of its code, at once if it is already;
+   * without it, the wait goes on until a fix is deployed. */
+  readonly raiseOnBlock?: boolean;
 }
+
+/** `raiseOnBlock`, checked; false when not given. */
+export function raisesOnBlock(raiseOnBlock: unknown): boolean {
+  if (raiseOnBlock !== undefined && typeof raiseOnBlock !== "boolean") {
+    throw new InvalidArgument(`raiseOnBlock is a boolean, not ${raiseOnBlock}`);
+  }
+  return raiseOnBlock === true;
+}
+
+/** How long before its timeout, at most, a `result` reads whether the run is blocked. */
+const LAST_LOOK_MS = 500;
 
 /** The longest wait between two polls of `result`, in ms. */
 export function maxIntervalMs(maxInterval: unknown): number {
@@ -196,6 +234,19 @@ export function ended(run: Run, last?: string): Promise<Ended> {
   return endedOf(run, last);
 }
 
+let raiseBlockOf: (run: Run) => Promise<void>;
+let timedOutOf: (run: Run, timeout: Duration) => Promise<WaitTimeout>;
+
+/** Throws `RunBlocked` if the run is blocked, read once. */
+export function raiseIfBlocked(run: Run): Promise<void> {
+  return raiseBlockOf(run);
+}
+
+/** The `WaitTimeout` of a run that did not end within `timeout`, naming what blocks it, read once. */
+export function timedOut(run: Run, timeout: Duration): Promise<WaitTimeout> {
+  return timedOutOf(run, timeout);
+}
+
 /** A handle on a chain: `run.chain`; its actions reach the chain's last run. */
 export class Run<O = unknown> {
   readonly workflow: AnyWorkflow;
@@ -210,6 +261,8 @@ export class Run<O = unknown> {
 
   static {
     endedOf = (run, last) => run.#ended(last);
+    raiseBlockOf = (run) => run.#raiseIfBlocked();
+    timedOutOf = async (run, timeout) => run.#timedOut(timeout, await run.#blocked());
   }
 
   toString(): string {
@@ -226,13 +279,13 @@ export class Run<O = unknown> {
     const at = this.#ns.now();
     const chain = checkKey("run id", this.chain);
     const id = options.id === undefined ? undefined : checkKey("message id", options.id);
-    // § wtwx1e769@gt85y
+    // § wtwx1e769@wmd31
     const ord = this.#ns.ulid(Number(at.ms));
     const send = {
       prefix: "",
       chain,
       name: checkSentName(name),
-      // § one h8wg39cct.a@qcwd8
+      // § one h8wg39cct.a@1ezv0
       value: jsonValue(encodeJson(value, "the message")),
       // § one wtwx1e769.a@9hq2m
       id: id ?? ord,
@@ -268,18 +321,42 @@ export class Run<O = unknown> {
   }
 
   /** The chain's state as `status` reads it, one get of its head. */
-  async #state(): Promise<plan.RunState_Of> {
+  async #state(signal?: AbortSignal): Promise<plan.RunState_Of> {
     const value = {
       prefix: "",
       chain: checkKey("run id", this.chain),
       now: this.#ns.now(),
     };
     const input = create(plan.PlanInputSchema, { plan: { case: "status", value } });
-    const state = outcomeOf("status", await this.#ns.plan(input), "status").state;
+    const state = outcomeOf(
+      "status",
+      await this.#ns.plan(input, undefined, signal),
+      "status",
+    ).state;
     if (state.case === "noChain") throw this.#notFound();
     if (state.case === "failed") throw new StoreError(state.value.message);
     if (state.case !== "status") throw new ProtocolError("an empty run state");
     return state.value;
+  }
+
+  async #raiseIfBlocked(signal?: AbortSignal): Promise<void> {
+    const { run, blocked } = await this.#state(signal);
+    if (blocked === undefined) return;
+    // § hzew2nw4v.a@2hytn
+    if (blocked.error === undefined || blocked.retryAt === undefined) {
+      throw new ProtocolError(`run ${run} blocked without its error`);
+    }
+    throw new RunBlocked(run, failureFrom(blocked.error), new Date(Number(blocked.retryAt.ms)));
+  }
+
+  async #blocked(signal?: AbortSignal): Promise<Failure | undefined> {
+    const error = (await this.#state(signal)).blocked?.error;
+    return error === undefined ? undefined : failureFrom(error);
+  }
+
+  #timedOut(timeout: Duration | undefined, blocked: Failure | undefined): WaitTimeout {
+    // § hzew2nw4v.b@8ftw4
+    return new WaitTimeout(`run ${this.chain} did not end within ${timeout}`, blocked);
   }
 
   async status(): Promise<RunStatus> {
@@ -359,31 +436,56 @@ export class Run<O = unknown> {
 
   /** The value the chain ended with, waited for through its continuations; throws `RunFailed`
    * if it failed or was cancelled, and the error of a worker of this namespace that dies
-   * meanwhile. Polls double their interval up to `maxInterval`. */
+   * meanwhile. A run blocked by an error of its code has not ended: the wait goes on until a fix is
+   * deployed, or with `raiseOnBlock` throws `RunBlocked`. Polls double their interval up to
+   * `maxInterval`. */
   async result(options: ResultOptions = {}): Promise<O> {
-    onlyOptions(options, ["timeout", "maxInterval"], "result");
+    onlyOptions(options, ["timeout", "maxInterval", "raiseOnBlock"], "result");
     const { timeout } = options;
     if (timeout !== undefined && !(timeout instanceof Duration)) {
       throw new InvalidArgument(`timeout is a Duration, not ${timeout}`);
     }
     const cap = maxIntervalMs(options.maxInterval);
+    const raises = raisesOnBlock(options.raiseOnBlock);
     const deadline = timeout === undefined ? undefined : performance.now() + timeout.ms;
-    const timedOut = () => new WaitTimeout(`run ${this.chain} did not end within ${timeout}`);
+    let blocked: Failure | undefined;
+    const timedOut = () => this.#timedOut(timeout, blocked);
     // Cuts the whole wait at the deadline: the read or listing in flight is abandoned, and no
     // other starts.
-    // § hnjtggsx7@jw243
+    // § hnjtggsx7@kgtgs
     const cut = new AbortController();
     const expired = new Promise<never>((_, reject) => {
       cut.signal.addEventListener("abort", () => reject(cut.signal.reason), { once: true });
     });
     expired.catch(() => {});
     const disarm = deadline === undefined ? () => {} : abortAt(cut, deadline, timedOut);
+    // What blocks the run just before the deadline, which cuts this read as any other.
+    const look =
+      timeout === undefined
+        ? undefined
+        : delay(timeout.ms - Math.min(LAST_LOOK_MS, timeout.ms / 2));
+    const looked = (look?.promise ?? new Promise<void>(() => {})).then(async () => {
+      if (cut.signal.aborted) return;
+      try {
+        blocked = await abandonedOn(cut.signal, () => this.#blocked(cut.signal));
+      } catch (e) {
+        if (!(cut.signal.aborted || e instanceof StoreError || e instanceof RunNotFound)) throw e;
+      }
+    });
+    // An error of the observer fails the wait, as at any other read.
+    const failed = new Promise<never>((_, reject) => {
+      looked.catch(reject);
+    });
     try {
       return await Promise.race([
-        abandonedOn(cut.signal, () => this.#wait(cap, deadline, timedOut, cut.signal, expired)),
+        abandonedOn(cut.signal, () =>
+          this.#wait(cap, raises, deadline, timedOut, cut.signal, expired),
+        ),
         expired,
+        failed,
       ]);
     } finally {
+      look?.cancel();
       disarm();
       cut.abort();
     }
@@ -392,13 +494,14 @@ export class Run<O = unknown> {
 
   async #wait(
     cap: number,
+    raises: boolean,
     deadline: number | undefined,
     timedOut: () => WaitTimeout,
     signal: AbortSignal,
     expired: Promise<never>,
   ): Promise<O> {
     const died = this.#ns.died();
-    // § y025f8qen@3c7qx
+    // § y025f8qen@weeq4
     let wait = Math.min(10, cap);
     // § end y025f8qen
     let last: string | undefined;
@@ -407,49 +510,78 @@ export class Run<O = unknown> {
     let ended: Exclude<Ended, { done: true }> | undefined;
     /** A wait that ends on the same etag saw no write of the head: no read. */
     let same = false;
-    for (;;) {
-      // § y025f8qen@szk06
-      if (!same || ended === undefined) {
-        // § y025f8qen.b@wfyfc
-        const read = await this.#ended(last, head, signal);
-        head = undefined;
-        if (read.done) return read.value as O;
-        // § end y025f8qen.b
-        ended = read;
-        last = ended.run;
+    /** Whether a worker of this namespace wrote the end since the last read. */
+    let written = false;
+    let wake = () => {};
+    let unwatch: (() => void) | undefined;
+    try {
+      for (;;) {
+        // § y025f8qen@0r8ww
+        if (!same || ended === undefined) {
+          // § y025f8qen.b@kqbjf
+          const read = await this.#ended(last, head, signal);
+          head = undefined;
+          if (read.done) return read.value as O;
+          // § end y025f8qen.b
+          ended = read;
+          last = ended.run;
+          // § one y025f8qen.j@qdrcr
+          if (raises) await this.#raiseIfBlocked(signal);
+        }
+        same = false;
+        const { resultKey } = ended;
+        // An end written since the read above is seen by the next one, which the first wait is too
+        // short to hold back.
+        unwatch ??= this.#ns.ends.watch(resultKey, () => {
+          written = true;
+          wake();
+        });
+        const left =
+          deadline === undefined ? Number.POSITIVE_INFINITY : deadline - performance.now();
+        if (left <= 0) throw timedOut();
+        const { store } = this.#ns;
+        // § y025f8qen.h@77982
+        const pause = delay(store.capabilities.wait ? left : Math.min(wait, left));
+        // Ends the waiting listings once the race is settled, as Python cancels them.
+        const settled = new AbortController();
+        const told = new Promise<void>((resolve) => {
+          wake = resolve;
+          if (written) resolve();
+        });
+        const ends: Promise<unknown>[] = [pause.promise, died, expired, told];
+        if (store.capabilities.wait) {
+          // The first listing waits for nothing: it takes the etag the next one waits on, and the
+          // read after it sees any commit that landed before it.
+          // § one hnjtggsx7.a@x0ncg
+          const over = AbortSignal.any([settled.signal, signal]);
+          const listed = changed(store, resultKey, etag, !raises, over);
+          ends.push(
+            listed.then((next) => {
+              same = next.etag === etag;
+              etag = next.etag;
+              // § y025f8qen.f@g21rf
+              // A head from a listing that saw no change could reach a read the deadline forces.
+              head = same || next.value === undefined ? undefined : [resultKey, next.value];
+            }),
+          );
+        } else wait = Math.min(wait * 2, cap);
+        // § end y025f8qen.h
+        try {
+          await Promise.race(ends);
+        } finally {
+          pause.cancel();
+          settled.abort();
+        }
+        if (written) {
+          // § y025f8qen.i@bghvn
+          written = false;
+          same = false;
+          // The listing may have answered with the head before the end.
+          head = undefined;
+        }
       }
-      same = false;
-      const { resultKey } = ended;
-      const left = deadline === undefined ? Number.POSITIVE_INFINITY : deadline - performance.now();
-      if (left <= 0) throw timedOut();
-      const { store } = this.#ns;
-      // § y025f8qen.g@at873
-      const pause = delay(store.capabilities.wait ? left : Math.min(wait, left));
-      // Ends the waiting listings once the race is settled, as Python cancels them.
-      const settled = new AbortController();
-      const ends: Promise<unknown>[] = [pause.promise, died, expired];
-      if (store.capabilities.wait) {
-        // The first listing waits for nothing: it takes the etag the next one waits on, and the
-        // read after it sees any commit that landed before it.
-        // § one hnjtggsx7.a@1nb49
-        const listed = changed(store, resultKey, etag, AbortSignal.any([settled.signal, signal]));
-        ends.push(
-          listed.then((next) => {
-            same = next.etag === etag;
-            etag = next.etag;
-            // § y025f8qen.f@43e7e
-            // A head from a listing that saw no change could reach a read the deadline forces.
-            head = same || next.value === undefined ? undefined : [resultKey, next.value];
-          }),
-        );
-      } else wait = Math.min(wait * 2, cap);
-      // § end y025f8qen.g
-      try {
-        await Promise.race(ends);
-      } finally {
-        pause.cancel();
-        settled.abort();
-      }
+    } finally {
+      unwatch?.();
     }
   }
 
@@ -467,7 +599,7 @@ export class Run<O = unknown> {
     switch (result.case) {
       case "notEnded":
         return { done: false, run: result.value.run, resultKey: result.value.resultKey };
-      // § one hnjtggsx7.a@ekzkz
+      // § one hnjtggsx7.a@4skwj
       case "noChain":
         throw this.#notFound();
       case "failed":

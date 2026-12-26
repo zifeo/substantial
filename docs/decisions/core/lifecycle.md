@@ -92,11 +92,15 @@ A cancellation is visible to the code, which may catch it and still run steps or
 
 A step left to run after a cancel keeps its worker busy for a result no one wants, such as a long transcription on a GPU, so a cancel interrupts it, an extension of the calls a cancel already resolves rather than a change of them. A cancel's due entry is tagged apart from other messages, so a worker learns of it from the listings it already makes, a full worker's included. A worker at its `concurrency` lists only the first page of due entries, so a cancel behind a longer backlog reaches its run when the run's step ends or a slot frees.
 
-- (e) A cancel reaches a run whose replay is in progress at its worker's next listing of the run's workflow, within `max_idle`, or at its next commit if sooner, unless more than a page of due entries sorts ahead of it on a worker at its `concurrency`.
+- (e) ~~A cancel reaches a run whose replay is in progress at its worker's next listing of the run's workflow, within `max_idle`, or at its next commit if sooner, unless more than a page of due entries sorts ahead of it on a worker at its `concurrency`.~~
 
 - (f) A step attempt running when a cancel reaches its replay is abandoned, its outcome never recorded, and its call raises `Cancelled`; an undo in flight runs to its end.
 
 - (g) A cancel that reaches a replay in progress is consumed before the run's messages not yet handed to that replay, even ones sent before it.
+
+Commits that follow each other faster than one a second share one look at the run's messages ([bte3wkz77](messages.md#bte3wkz77)), so a cancel waits for that look rather than for the next commit.
+
+- (h) A cancel reaches a run whose replay is in progress at its worker's next listing of the run's workflow, within `max_idle`, or at the first commit a second after the last look at its messages if sooner, unless more than a page of due entries sorts ahead of it on a worker at its `concurrency`.
 
 A child left running by a parent that ended keeps working, and spending, for a result no one awaits, so every end cancels the children still running. A child that must outlive its parent, a job a request only kicks off, says so where it is started.
 

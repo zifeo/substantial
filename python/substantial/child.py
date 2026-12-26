@@ -40,14 +40,14 @@ def input_object(input: dict[str, Any] | None) -> bytes:
     # § end e1dc4dar4.a
     try:
         # § aaev3rs1q@9dmch
-        # § one z6zyx22ss.a@twbhp
+        # § one z6zyx22ss.a@aamce
         # silcrow:follow
-        check_json(input)
+        check_json(input, canonical=True)
         data = rfc8785.dumps(input)
     except (ValueError, rfc8785.CanonicalizationError) as e:
-        # § one aaev3rs1q.a@cprqb, aaev3rs1q.c@amzkq
+        # § one aaev3rs1q.a@7h966, aaev3rs1q.c@r670b
         raise InvalidArgument(f"the input is not JSON: {e}") from None
-    # § one h8wg39cct.c@eehxn
+    # § one h8wg39cct.c@v33z9
     # silcrow:follow
     return checked(data)
 
@@ -56,7 +56,7 @@ def effective_budget(
     budget: Mapping[str, int] | None, workflow: Workflow[..., Any]
 ) -> layout.Budget | None:
     """The start's own budget, else its workflow's, else none."""
-    # § evdz71nzb.a@9msdq
+    # § evdz71nzb.a@2baf2
     if budget is not None:
         return budget_proto(budget)
     if workflow.budget is not None:
@@ -148,7 +148,7 @@ def start[R](
     if not isinstance(workflow, Workflow):
         # § bxb0ygj7m@7zqd7
         raise InvalidArgument(f"start takes a workflow, not {workflow!r}")
-    # § aaev3rs1q.b@q7byf
+    # § aaev3rs1q.b@e0fhr
     data = run.Call.Start(
         workflow=workflow.name,
         input=json_value(input_object(input)),

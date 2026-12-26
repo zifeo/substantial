@@ -612,17 +612,17 @@ async fn block(
     shared: &Shared,
     mut error: Failure,
 ) -> replay_end::End {
-    // § dxgjekysz.e@0002q
+    // § dxgjekysz.e@rqkgh
     if error.kind == "NonDeterminism" && !error.message.ends_with(NEW_VERSION) {
         error.message = format!("{}; {NEW_VERSION}", error.message);
     }
-    // § awhhtbr5n.b@1je4x
+    // § awhhtbr5n.b@14761
     if host.clock.checks_only() {
         host.clock.checked(shared.run(), Some(error.to_string()));
         host.clock.wait(&[], None).await;
     }
     // § end awhhtbr5n.b
-    // § yp7fv5sa7.c@d10bj
+    // § yp7fv5sa7.c@6yyc9
     tracing::warn!("run {} blocked: {error}", shared.run());
     let (workflow, run) = (workflow.name().to_owned(), shared.run().to_owned());
     let end = replay_end::End::Blocked(error.clone().into());
@@ -645,7 +645,7 @@ fn near_limit(
     shared: &Shared,
     limit: b::LimitUse,
 ) {
-    // § yp7fv5sa7.c@71gjk
+    // § yp7fv5sa7.c@dq55m
     tracing::warn!(
         "run {} near its {} limit: {} of {}",
         shared.run(),
@@ -724,7 +724,7 @@ fn end_run(shared: &Shared, result: Result<Vec<u8>>) -> Result<Result<(), Failur
 /// Whether an error that leaves the code ends its run failed: a recorded outcome of a verb, the
 /// same at every replay, or the code's own `Fail`.
 fn ends(e: &Error) -> bool {
-    // § dxgjekysz.d@qhfzs
+    // § dxgjekysz.d@32brh
     matches!(
         e,
         Error::Fail(_)
@@ -735,7 +735,7 @@ fn ends(e: &Error) -> bool {
             | Error::UndoFailed { .. }
             | Error::HistoryTooLarge(_)
             | Error::RunFailed { .. }
-            | Error::WaitTimeout
+            | Error::WaitTimeout { .. }
             | Error::RunNotFound { .. }
             | Error::RunEnded { .. }
     )

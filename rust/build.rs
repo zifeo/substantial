@@ -30,17 +30,21 @@ fn main() {
     precompile(&root);
 }
 
-/// Compiles the core for the target once, here, so that a process loads it instead of running
-/// Cranelift at start: unoptimized, as in a dependent's debug build, that takes seconds. The
-/// wasm is copied next to it, so that the bytes the host verifies are the ones compiled.
+/// Compiles the core for the target once, here, so that a process loads it without a compiler of
+/// its own: Cranelift takes more room in a program than all the rest of the host. The wasm is
+/// copied next to it, so that the bytes the host verifies are the ones compiled.
 fn precompile(root: &std::path::Path) {
     let out = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
     let wasm = std::fs::read(root.join("wasm/substantial.wasm")).expect("read the core");
     let target = std::env::var("TARGET").expect("TARGET");
+    // Named by the error of a core that does not load.
+    println!("cargo:rustc-env=SUBSTANTIAL_TARGET={target}");
     let mut config = wasmtime::Config::new();
     config
         .target(&target)
         .expect("a target wasmtime compiles for");
+    // As the engine that loads it (`src/core/module.rs`).
+    config.concurrency_support(false);
     let engine = wasmtime::Engine::new(&config).expect("a wasmtime engine");
     let compiled = engine
         .precompile_module(&wasm)

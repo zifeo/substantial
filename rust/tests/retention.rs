@@ -452,13 +452,16 @@ async fn child_gone(
     while run.status().await.unwrap() != RunStatus::Suspended {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
+    let entries = async || {
+        let listed = store.list("queues/unserved/", None, 100, None).await;
+        listed.unwrap().keys
+    };
+    // The parent reads suspended before the child it starts exists, its due entry the last.
+    while entries().await.is_empty() {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
     store.delete("runs/kid").await.unwrap();
-    for key in store
-        .list("queues/unserved/", None, 100, None)
-        .await
-        .unwrap()
-        .keys
-    {
+    for key in entries().await {
         store.delete(&key).await.unwrap();
     }
     (store, sub, worker)
@@ -466,7 +469,7 @@ async fn child_gone(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_cancel_reaching_a_child_past_its_retention_is_dropped() {
-    // § n0ge6zsws@drym2
+    // § n0ge6zsws@crr5t
     let (store, sub, worker) = child_gone("retention-cancel-gone").await;
     let run = sub.run(owing(), "p");
     run.send("go", 1).await.unwrap();
@@ -478,7 +481,7 @@ async fn a_cancel_reaching_a_child_past_its_retention_is_dropped() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_cancel_never_reaches_a_run_that_took_its_child_s_id() {
-    // § n0ge6zsws@mw54k
+    // § n0ge6zsws@ng8ge
     let (_store, sub, worker) = child_gone("retention-cancel-retaken").await;
     let run = sub.run(owing(), "p");
     let stranger = sub.start(lingering(), ()).id("kid").await.unwrap();

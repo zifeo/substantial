@@ -195,7 +195,7 @@ impl S3Store {
         };
         // No cap, as in every host: the SDK's default client, hyper's pool, opens a
         // connection per request in flight, so a waiting listing queues nothing behind it.
-        // § x2qrbh9jk.a@rfxqw
+        // § x2qrbh9jk.c@t5fsr
         // Pinned, not the newest: a newer one needs a newer SDK than the floor this crate declares.
         #[allow(deprecated)]
         let config = config
@@ -218,7 +218,7 @@ impl S3Store {
             retry,
             refresh,
         })
-        // § end x2qrbh9jk.a
+        // § end x2qrbh9jk.c
     }
 
     /// Refreshes the provider's keys if they near their expiry; a provider's error fails the
@@ -390,7 +390,7 @@ impl S3Store {
         self.fresh().await?;
         let mut keys = Vec::new();
         let mut after = start_after.map(|s| self.full(s));
-        // § dfd6vt90h.c@a9cay
+        // § dfd6vt90h.c@513qz
         while (keys.len() as u32) < max_keys {
             let page = (max_keys - keys.len() as u32).min(PAGE);
             let out = self
@@ -424,7 +424,7 @@ impl S3Store {
         max_keys: u32,
         wait: &ListWait,
     ) -> Result<Listing, Fault> {
-        // § gvqb04830.d@qfgye
+        // § gvqb04830.d@54kkm
         self.fresh().await?;
         let send = |inline| async move {
             let page = self.page(prefix, start_after.map(|s| self.full(s)), max_keys);
@@ -510,7 +510,7 @@ const RETENTION_TAG: &str = "substantial-retention";
 
 /// Whether `rule` expires, after `days`, the keys under `prefix` tagged with that expiry.
 fn expires(rule: &LifecycleRule, prefix: &str, days: u32) -> bool {
-    // § cfdckf61n@a8535
+    // § cfdckf61n@3479b
     let value = format!("{days}d");
     let tagged =
         |tags: &[Tag]| matches!(tags, [tag] if tag.key() == RETENTION_TAG && tag.value() == value);

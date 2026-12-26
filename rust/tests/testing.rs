@@ -338,7 +338,7 @@ async fn result_settles_and_never_moves_the_clock() {
         other => panic!("{other:?}"),
     }
     let late = run.result().timeout(days(3)).await;
-    assert!(matches!(late, Err(Error::WaitTimeout)), "{late:?}");
+    assert!(matches!(late, Err(Error::WaitTimeout { .. })), "{late:?}");
     assert_eq!(env.now(), t0());
     env.advance(days(2)).await.unwrap();
     let ended = run.result().timeout(seconds(1)).await.unwrap();

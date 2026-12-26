@@ -2,13 +2,7 @@ import { createInput, type Host, opening, openOn, Substantial } from "../client.
 import type { CoreModule } from "../core.ts";
 import type { Prices } from "../cost.ts";
 import { Duration } from "../durations.ts";
-import {
-  InvalidArgument,
-  onlyOptions,
-  RunFailed,
-  SubstantialError,
-  WaitTimeout,
-} from "../errors.ts";
+import { InvalidArgument, onlyOptions, RunFailed, SubstantialError } from "../errors.ts";
 import { Metering, type Observed } from "../observe.ts";
 import type { layout } from "../proto.ts";
 import {
@@ -19,6 +13,9 @@ import {
   type ResultOptions,
   Run,
   type RunStatus,
+  raiseIfBlocked,
+  raisesOnBlock,
+  timedOut,
 } from "../run.ts";
 import type { WorkerOptions } from "../settings.ts";
 import type { Store } from "../stores/store.ts";
@@ -43,15 +40,16 @@ class EnvRun<O> extends Run<O> {
   }
 
   /** Settles, then the value the chain ended with; `Stuck` naming what it waits on if it has not
-   * ended, `WaitTimeout` instead when a `timeout` is given. The clock does not move, and nothing
-   * polls: `maxInterval` is only checked. */
+   * ended, `WaitTimeout` instead when a `timeout` is given, `RunBlocked` first with
+   * `raiseOnBlock`. The clock does not move, and nothing polls: `maxInterval` is only checked. */
   override async result(options: ResultOptions = {}): Promise<O> {
-    onlyOptions(options, ["timeout", "maxInterval"], "result");
+    onlyOptions(options, ["timeout", "maxInterval", "raiseOnBlock"], "result");
     const { timeout } = options;
     if (timeout !== undefined && !(timeout instanceof Duration)) {
       throw new InvalidArgument(`timeout is a Duration, not ${timeout}`);
     }
     maxIntervalMs(options.maxInterval);
+    const raises = raisesOnBlock(options.raiseOnBlock);
     const world = this.#world;
     await world.env.settle();
     let end: Ended;
@@ -64,8 +62,8 @@ class EnvRun<O> extends Run<O> {
       throw e;
     }
     if (end.done) return end.value as O;
-    if (timeout !== undefined)
-      throw new WaitTimeout(`run ${this.chain} did not end within ${timeout}`);
+    if (raises) await raiseIfBlocked(this);
+    if (timeout !== undefined) throw await timedOut(this, timeout);
     throw new Stuck(`run ${this.chain} has not ended: it waits on ${waitsOn(world, end.run)}`);
   }
 

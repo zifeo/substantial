@@ -93,7 +93,7 @@ impl Context {
     pub fn publish(&self, key: &str, value: impl Serialize) -> Result<()> {
         // § one px8dv58y7.a@1pveq
         check_key("published key", key)?;
-        // § h8wg39cct.c@b3mcd
+        // § h8wg39cct.c@ds29r
         let published = layout::Published {
             key: key.to_owned(),
             value: Some(json(super::argument_json(&value, "the value")?)?),
@@ -200,7 +200,7 @@ impl<T: DeserializeOwned + 'static> IntoFuture for Receive<T> {
                 })?;
                 counts.lock().expect(POISONED).bound = true;
             }
-            // § p6tzbmjaq@ffmjt
+            // § p6tzbmjaq@0eabb
             let claimed = Arc::new(AtomicBool::new(false));
             // Claiming in the predicate keeps two receives woken by one message from both taking
             // it.
@@ -219,9 +219,9 @@ impl<T: DeserializeOwned + 'static> IntoFuture for Receive<T> {
             if !claim() {
                 ctx.wait_until(claim).timeout(timeout).await?;
             }
-            // § p6tzbmjaq@5g896
+            // § p6tzbmjaq@pkc59
             if !claimed.load(Ordering::Relaxed) {
-                return Err(Error::WaitTimeout);
+                return Err(Error::WaitTimeout { blocked: None });
             }
             decode(ctx.resolved(Call::Receive(name)).await?)
             // § end p6tzbmjaq

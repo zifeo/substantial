@@ -84,7 +84,7 @@ async fn status_moves_from_pending_to_the_end() {
         .await;
         let early = run.result().timeout(Duration::from_millis(50)).await;
         assert!(
-            matches!(early, Err(Error::WaitTimeout)),
+            matches!(early, Err(Error::WaitTimeout { .. })),
             "{}: {early:?}",
             ns.name
         );
@@ -476,11 +476,11 @@ async fn a_cancel_reaches_a_run_looping_on_steps() {
             other => panic!("{}: {other:?}", ns.name),
         }
         // No step starts once the cancel reached the run, within the worker's max_idle of 50 ms
-        // or at its next commit, with room for the store's latency.
+        // or at a commit at most a second later, with room for the store's latency.
         let last = *ticks.lock().unwrap().last().unwrap();
         let after = last.saturating_duration_since(cancelled);
-        // § vmk2ydwta.e@b76w1
-        assert!(after < Duration::from_secs(1), "{}: {after:?}", ns.name);
+        // § vmk2ydwta.h@c36md
+        assert!(after < Duration::from_secs(2), "{}: {after:?}", ns.name);
         worker.shutdown().await.unwrap();
     }
 }

@@ -1,6 +1,6 @@
 {
   "name": "substantial",
-  "version": "0.6.3",
+  "version": "0.7.0",
   "description": "Brokerless durable execution: the TypeScript host of the Substantial core",
   "license": "MPL-2.0",
   "repository": {
@@ -15,8 +15,10 @@
     "durable execution",
     "workflow",
     "state machine",
+    "postgres",
     "redis",
     "s3",
+    "sqlite",
     "wasm"
   ],
   "type": "module",
@@ -36,7 +38,9 @@
     "wasm/SHA256SUMS",
     "redis/create.lua",
     "redis/cas.lua",
-    "redis/delete.lua"
+    "redis/delete.lua",
+    "sql/postgres.sql",
+    "sql/sqlite.sql"
   ],
   "scripts": {
     "build": "tsc -p typescript/tsconfig.build.json",
@@ -52,13 +56,17 @@
   },
   "peerDependencies": {
     "@aws-sdk/client-s3": ">=3.916.0",
-    "@redis/client": ">=6.3.0"
+    "@redis/client": ">=6.3.0",
+    "pg": ">=8.23.1"
   },
   "peerDependenciesMeta": {
     "@aws-sdk/client-s3": {
       "optional": true
     },
     "@redis/client": {
+      "optional": true
+    },
+    "pg": {
       "optional": true
     }
   },
@@ -69,6 +77,8 @@
     "@bufbuild/protoc-gen-es": "^2.17.0",
     "@redis/client": "^6.4.0",
     "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "pg": "^8.23.1",
     "publint": "^0.3.25",
     "typescript": "^7.1.2"
   }

@@ -42,11 +42,11 @@ export function stepSignal(): AbortSignal {
  * `Abandoned` once the worker abandoned the attempt, as `stepSignal()` is aborted, so that a body
  * that cannot pass the signal on unwinds at its next heartbeat. */
 export function heartbeat(): void {
-  // § vvp37rp40.a@psj1z
+  // § vvp37rp40.a@t4j6v
   const running = attempts.getStore();
   if (running === undefined) throw new NotInWorkflow("heartbeat is called inside a step");
   if (running.signal.aborted) {
-    // § vvp37rp40.c@28ne1
+    // § vvp37rp40.c@qkxjr
     throw new Abandoned();
   }
   running.beat();
@@ -61,12 +61,12 @@ export function charge(currency: string, nano: bigint): void {
   if (typeof currency !== "string") {
     throw new InvalidArgument(`a currency is a string, not ${String(currency)}`);
   }
-  // § one cvnf47vy8.a@bhac4
+  // § one cvnf47vy8.a@s3r0k
   if (typeof nano !== "bigint" || nano < 0n || nano > MAX) {
     const shown = typeof nano === "bigint" ? `${nano}n` : String(nano);
     throw new InvalidArgument(`a charge is a bigint from 0n to ${MAX}n, not ${shown}`);
   }
-  // § one cvnf47vy8@ejsvt
+  // § one cvnf47vy8@9kww3
   running.charges.push(create(layout.AmountSchema, { currency, nano }));
 }
 
@@ -133,7 +133,7 @@ export function callStep<T>(
   args: unknown[],
   options: DeclaredStepOptions<unknown[], unknown>,
 ): Promise<T> {
-  // § wv67rmrjm@hdkww
+  // § wv67rmrjm@865ey
   if (typeof name !== "string") throw new InvalidArgument(`a step name is a string, not ${name}`);
   if (typeof fn !== "function") throw new InvalidArgument(`a step runs a function, not ${fn}`);
   const { retry, timeout, heartbeatTimeout, decode, undo } = options;
@@ -148,17 +148,17 @@ export function callStep<T>(
     ...(policy === undefined ? {} : { retry: policy }),
   });
   const call = makeCall({ case: "step", value: { name, options: stepOptions } });
-  // § vjy5p3exq@x7xsd
+  // § vjy5p3exq@td2w8
   const decoded = (value: Parameters<typeof decodeValue>[0]) => {
     const json = decodeValue(value);
     return decode === undefined ? json : decode(json);
   };
   // § end vjy5p3exq
   const body: StepBody = () => fn(...args);
-  // § vvp37rp40@cjn7z
+  // § vvp37rp40@534zx
   const heartbeatMs = (heartbeatTimeout ?? shared.heartbeatTimeout)?.ms;
   // § end vvp37rp40
-  // § a5c1mfs8d@zgme4
+  // § a5c1mfs8d@10pct
   const undoSpec =
     undo === undefined
       ? undefined
@@ -166,7 +166,7 @@ export function callStep<T>(
           body: (value: unknown) => () => undo(value, ...args),
           retry: policy,
           timeoutMs,
-          // § one vvp37rp40.b@8thq3
+          // § one vvp37rp40.b@ajbrk
           heartbeatMs,
         };
   // § end a5c1mfs8d
@@ -239,13 +239,13 @@ export async function attempt(
   // § cvnf47vy8@4ags5
   const charged = [...charges];
   if (outcome === "silent") {
-    // § vvp37rp40@nt6xr
+    // § vvp37rp40@6ddxc
     const silent = failure("StepTimeout", `no heartbeat within ${heartbeatMs} ms`, true);
     return { outcome: silent, charges: charged, abandoned: false };
   }
   // § v4n6ja42e@brnpd
   if (outcome !== undefined) return { outcome, charges: charged, abandoned: false };
-  // § one aym52h8ch@ksafc, epxcjcz4s@qsbfz
+  // § one aym52h8ch@cw6t7, epxcjcz4s@9azn5
   const timedOut = failure("StepTimeout", `attempt past ${timeoutMs} ms`, true);
   return { outcome: timedOut, charges: charged, abandoned: abandoned.aborted };
   // § end v4n6ja42e
@@ -255,12 +255,12 @@ async function outcomeOf(
   body: StepBody,
   running: { key: string; signal: AbortSignal; charges: layout.Amount[]; beat: () => void },
 ): Promise<run.Outcome> {
-  // § epxcjcz4s@dse3p
+  // § epxcjcz4s@m87b7
   let value: unknown;
   try {
     value = await current.exit(() => attempts.run(running, async () => await body()));
   } catch (e) {
-    // § epxcjcz4s.a@2e6qw
+    // § epxcjcz4s.a@7wa97
     return failure(typeName(e), messageOf(e), !(e instanceof Permanent));
   }
   let text: string;
@@ -273,7 +273,7 @@ async function outcomeOf(
   try {
     json = capped(new TextEncoder().encode(text), "the step's value");
   } catch (e) {
-    // § h8wg39cct.b@fgap1
+    // § h8wg39cct.b@4e1zn
     return failure(typeName(e), messageOf(e), false);
   }
   return create(run.OutcomeSchema, { outcome: { case: "value", value: jsonValue(json) } });

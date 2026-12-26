@@ -172,7 +172,7 @@ impl Module {
     /// a Wasm workflow loaded after its worker started, such as the one its input names by digest: every
     /// replay of the run must find the same module under that name.
     pub async fn run(&self, ctx: Context, input: serde_json::Value) -> Result<serde_json::Value> {
-        // § c53nbqaa7.a@px5r8
+        // § c53nbqaa7.a@29nyw
         // The run's history names no module: the one given replays its code against it.
         let state = CodeState {
             ctx,
@@ -282,12 +282,12 @@ pub(super) fn linker(engine: &Engine) -> wasmtime::Result<Linker<CodeState>> {
         "wait",
         |mut store, (calls,): (Vec<Resource<ModuleCall>>,)| {
             Box::new(async move {
-                // § gtezqzzdn.c@zbhyc
+                // § gtezqzzdn.c@jc09y
                 if calls.is_empty() {
                     wasmtime::bail!("a wait on no call, which nothing would end");
                 }
                 // § end gtezqzzdn.c
-                // § gtezqzzdn@0gyrq
+                // § gtezqzzdn@s16fy
                 let ended = std::future::poll_fn(|cx| {
                     let table = &mut store.data_mut().table;
                     let mut ended = Vec::new();
@@ -296,7 +296,7 @@ pub(super) fn linker(engine: &Engine) -> wasmtime::Result<Linker<CodeState>> {
                             Ok(pending) => pending,
                             Err(e) => return Poll::Ready(Err(wasmtime::Error::from(e))),
                         };
-                        // § gtezqzzdn.c@3ayzx
+                        // § gtezqzzdn.c@cr37s
                         if pending.future.is_none() && pending.ended.is_none() {
                             return Poll::Ready(Err(wasmtime::format_err!(
                                 "a wait on a call already taken, which nothing would end"
@@ -309,7 +309,7 @@ pub(super) fn linker(engine: &Engine) -> wasmtime::Result<Linker<CodeState>> {
                             pending.future = None;
                             pending.ended = Some(outcome);
                         }
-                        // § one gtezqzzdn.b@7qmdz
+                        // § one gtezqzzdn.b@ywx08
                         if pending.ended.is_some() {
                             ended.push(
                                 u32::try_from(i).expect("a wait names fewer than 2^32 calls"),
@@ -334,9 +334,9 @@ pub(super) fn linker(engine: &Engine) -> wasmtime::Result<Linker<CodeState>> {
             let (ctx, module) = (store.data().ctx.clone(), store.data().module.clone());
             Box::new(async move {
                 // The arguments cross to the step's instance: checked here, as every value is.
-                // § ea0fw6qrw@geamn
+                // § ea0fw6qrw@96z29
                 if let Err(e) = module_value(&args) {
-                    // § one ea0fw6qrw.b@3zyn1
+                    // § one ea0fw6qrw.b@x1e7y
                     let refused =
                         Error::InvalidArgument(format!("the step's arguments are not JSON: {e}"));
                     return start(&mut store, async move { Err(refused) }).await;
@@ -406,7 +406,7 @@ pub(super) fn linker(engine: &Engine) -> wasmtime::Result<Linker<CodeState>> {
             let ctx = store.data().ctx.clone();
             Box::new(async move {
                 start(&mut store, async move {
-                    // § one ea0fw6qrw.b@tb928
+                    // § one ea0fw6qrw.b@pb2cw
                     let value = module_value(&value).map_err(|e| {
                         Error::InvalidArgument(format!("the message is not JSON: {e}"))
                     })?;
@@ -444,7 +444,7 @@ pub(super) fn linker(engine: &Engine) -> wasmtime::Result<Linker<CodeState>> {
     i.func_wrap("publish", |mut store, (key, value): (String, String)| {
         new_time(&mut store);
         let state = store.data_mut();
-        // § one ea0fw6qrw.b@r7w1z
+        // § one ea0fw6qrw.b@tshsj
         let published = module_value(&value)
             .map_err(|e| Error::InvalidArgument(format!("the published value is not JSON: {e}")))
             .and_then(|value| state.ctx.publish(&key, value));
@@ -476,7 +476,7 @@ pub(super) fn linker(engine: &Engine) -> wasmtime::Result<Linker<CodeState>> {
             store.data_mut().panic = Some(message);
             Ok(())
         })?;
-    // § mry4d64zv.a@37b2y
+    // § mry4d64zv.a@wb8ms
     linker.instance(ATTEMPT)?.func_wrap(
         "step-key",
         |_, (): ()| -> wasmtime::Result<(String,)> {

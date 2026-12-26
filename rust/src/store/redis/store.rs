@@ -2,13 +2,12 @@
 
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use ::redis::Value;
 use ::redis::aio::MultiplexedConnection;
 use bytes::Bytes;
 use futures::future::BoxFuture;
-use sha2::{Digest, Sha256};
 use tokio::time::Instant;
 
 use super::RedisLocation;
@@ -21,12 +20,16 @@ use super::notify::Notifications;
 use crate::error::{Error, Result};
 use crate::settings::StoreRetry;
 use crate::store::credentials::Credentials;
-use crate::store::retry::{self, Fault};
+use crate::store::kept::{Kept, ranges};
+use crate::store::retry::{self, Failed, Fault};
+use crate::store::waiting::page_etag;
 use crate::store::{
     Capabilities, Cas, Create, DAY_MS, ListWait, Listing, Object, Store, StoreFailure, StoreFuture,
     check_days,
 };
 
+/// What `cas.lua` answers when it wrote nothing and needs the whole value.
+const SEND_WHOLE: i64 = 2;
 /// The longest a waiting listing waits.
 const MAX_WAIT_SECONDS: u32 = 20;
 
@@ -54,15 +57,10 @@ pub(super) struct Shared {
     etags: String,
     channel: String,
     publish: &'static str,
+    kept: Mutex<Kept>,
     current: Mutex<Option<Arc<Primary>>>,
     connecting: tokio::sync::Mutex<()>,
     waitaof_ms: AtomicU64,
-}
-
-/// How an attempt failed: a fault, or a server the adapter cannot use.
-enum Classified {
-    Fault(Fault),
-    Config(String),
 }
 
 impl Shared {
@@ -99,7 +97,7 @@ impl Shared {
         create: bool,
         primary: Option<&Arc<Primary>>,
         failure: Failure,
-    ) -> Classified {
+    ) -> Failed {
         let e = match failure {
             Failure::Fault(f) => {
                 // A primary found with no replica online or short of a WAITAOF may be failing
@@ -107,25 +105,25 @@ impl Shared {
                 if let Some(primary) = primary {
                     self.lost(primary);
                 }
-                return Classified::Fault(f);
+                return Failed::Fault(f);
             }
-            Failure::Config(m) => return Classified::Config(m),
+            Failure::Config(m) => return Failed::Config(m),
             Failure::Provider(m) => {
-                return Classified::Fault(Fault::Permanent(format!("{what}: {m}")));
+                return Failed::Fault(Fault::Permanent(format!("{what}: {m}")));
             }
             Failure::Redis(e) => e,
         };
         let text = format!("{what}: {e}");
         if refused(&e) {
-            return Classified::Fault(Fault::Permanent(text));
+            return Failed::Fault(Fault::Permanent(text));
         }
         if let Some(primary) = primary {
             self.lost(primary);
         }
         if answered(&e) || primary.is_none() || !create {
-            Classified::Fault(Fault::Transient(text))
+            Failed::Fault(Fault::Transient(text))
         } else {
-            Classified::Fault(Fault::Ambiguous(text))
+            Failed::Fault(Fault::Ambiguous(text))
         }
     }
 
@@ -134,7 +132,7 @@ impl Shared {
         what: &str,
         create: bool,
         op: F,
-    ) -> Result<T, Classified>
+    ) -> Result<T, Failed>
     where
         F: FnOnce(Arc<Primary>) -> Fut,
         Fut: Future<Output = Result<T, Failure>>,
@@ -143,7 +141,7 @@ impl Shared {
             Ok(Ok(primary)) => primary,
             Ok(Err(e)) => return Err(self.classify(what, create, None, e)),
             Err(_) => {
-                return Err(Classified::Fault(Fault::Transient(format!(
+                return Err(Failed::Fault(Fault::Transient(format!(
                     "{what}: no primary within {} s",
                     ATTEMPT_TIMEOUT.as_secs()
                 ))));
@@ -155,7 +153,7 @@ impl Shared {
             Err(_) => {
                 self.lost(&primary);
                 let text = format!("{what}: no answer within {} s", ATTEMPT_TIMEOUT.as_secs());
-                Err(Classified::Fault(if create {
+                Err(Failed::Fault(if create {
                     Fault::Ambiguous(text)
                 } else {
                     Fault::Transient(text)
@@ -173,8 +171,8 @@ impl Shared {
         self.attempt_classified(what, create, op)
             .await
             .map_err(|e| match e {
-                Classified::Fault(f) => f,
-                Classified::Config(m) => Fault::Permanent(m),
+                Failed::Fault(f) => f,
+                Failed::Config(m) => Fault::Permanent(m),
             })
     }
 
@@ -275,6 +273,10 @@ impl Shared {
         Ok(replicas)
     }
 
+    fn kept(&self) -> MutexGuard<'_, Kept> {
+        self.kept.lock().expect("never poisoned")
+    }
+
     fn key(&self, key: &str) -> String {
         format!("{}{key}", self.object)
     }
@@ -288,6 +290,7 @@ impl Shared {
     ) -> Result<Create, Failure> {
         let mut lease = primary.lease(&self.connector).await?;
         self.replicas(&primary, &mut lease.conn).await?;
+        let etag = sha1_etag(data);
         let created: i64 = ::redis::cmd("EVALSHA")
             .arg(&CREATE.sha)
             .arg(5)
@@ -301,21 +304,19 @@ impl Shared {
             .arg(&self.channel)
             .arg(self.publish)
             .arg(expiry_ms(expiry))
+            .arg(&etag)
             .query_async(&mut lease.conn)
             .await?;
-        let outcome = if created == 1 {
-            Create::Created {
-                etag: sha1_etag(data),
-            }
-        } else {
-            Create::Exists
-        };
         let what = format!("create {key}");
-        let landed = matches!(outcome, Create::Created { .. });
+        let landed = created == 1;
         self.durable(&primary, &mut lease.conn, &what, landed)
             .await?;
         lease.keep();
-        Ok(outcome)
+        if !landed {
+            return Ok(Create::Exists);
+        }
+        self.kept().wrote(key, &etag, data, expiry);
+        Ok(Create::Created { etag })
     }
 
     async fn put_if_match(
@@ -326,37 +327,57 @@ impl Shared {
         etag: &str,
         expiry: Option<u32>,
     ) -> Result<Cas, Failure> {
-        // § rz3se15bd@6cda3
+        // § rz3se15bd@zxdc1
         let mut lease = primary.lease(&self.connector).await?;
         self.replicas(&primary, &mut lease.conn).await?;
-        let written: i64 = ::redis::cmd("EVALSHA")
-            .arg(&CAS.sha)
-            .arg(5)
-            .arg(self.key(key))
-            .arg(&self.index)
-            .arg(&self.fence)
-            .arg(&self.expiries)
-            .arg(&self.etags)
-            .arg(key)
-            .arg(data.as_ref())
-            .arg(etag)
-            .arg(expiry_ms(expiry))
-            .arg(&self.channel)
-            .arg(self.publish)
-            .query_async(&mut lease.conn)
-            .await?;
+        let new = sha1_etag(data);
+        let script = |bytes: &[u8]| {
+            let mut cmd = ::redis::cmd("EVALSHA");
+            cmd.arg(&CAS.sha)
+                .arg(5)
+                .arg(self.key(key))
+                .arg(&self.index)
+                .arg(&self.fence)
+                .arg(&self.expiries)
+                .arg(&self.etags)
+                .arg(key)
+                .arg(bytes)
+                .arg(etag)
+                .arg(expiry_ms(expiry))
+                .arg(&self.channel)
+                .arg(self.publish)
+                .arg(&new);
+            cmd
+        };
+        let mut written = SEND_WHOLE;
+        // § one ksfa1x0et@se35t
+        let over = self.kept().get(key, etag);
+        // § one naqfm5qr4.a@kzdbt
+        if let Some(over) = over.filter(|over| expiry.is_none() && data.len() >= over.len()) {
+            let mut cmd = script(&[]);
+            cmd.arg(over.len());
+            for (at, range) in ranges(data, &over) {
+                cmd.arg(at).arg(range);
+            }
+            written = cmd.query_async(&mut lease.conn).await?;
+        }
+        if written == SEND_WHOLE {
+            written = script(data).query_async(&mut lease.conn).await?;
+        }
         let outcome = match written {
-            1 => Cas::Written {
-                etag: sha1_etag(data),
-            },
+            1 => Cas::Written { etag: new.clone() },
             _ => Cas::Mismatch,
         };
         let what = format!("cas {key}");
-        // § one htbc4k715.g@sx2eb
+        // § one htbc4k715.g@b4tkd
         let written = matches!(outcome, Cas::Written { .. });
         self.durable(&primary, &mut lease.conn, &what, written)
             .await?;
         lease.keep();
+        match written {
+            true => self.kept().wrote(key, &new, data, expiry),
+            false => self.kept().forget(key),
+        }
         Ok(outcome)
     }
 
@@ -451,6 +472,26 @@ impl Shared {
         Ok(etags)
     }
 
+    /// The ETag of `key` the scripts keep, and whether it expires.
+    async fn kept_of(
+        &self,
+        primary: Arc<Primary>,
+        key: &str,
+    ) -> Result<(Vec<Option<Vec<u8>>>, bool), Failure> {
+        let mut lease = primary.lease(&self.connector).await?;
+        let (etags, instants): (_, Vec<Option<f64>>) = ::redis::pipe()
+            .cmd("HMGET")
+            .arg(&self.etags)
+            .arg(key)
+            .cmd("ZMSCORE")
+            .arg(&self.expiries)
+            .arg(key)
+            .query_async(&mut lease.conn)
+            .await?;
+        lease.keep();
+        Ok((etags, instants.iter().any(Option::is_some)))
+    }
+
     async fn remove(&self, primary: Arc<Primary>, key: &str) -> Result<(), Failure> {
         // § htbc4k715.a@4mpdd
         let mut lease = primary.lease(&self.connector).await?;
@@ -481,24 +522,10 @@ fn expiry_ms(expiry: Option<u32>) -> u64 {
     expiry.map_or(0, |d| u64::from(d) * DAY_MS)
 }
 
-/// The ETag of a value: the digest the compare-and-set script computes with `redis.sha1hex`.
+/// The ETag of a value: the digest the scripts keep, which `redis.sha1hex` computes too.
 fn sha1_etag(bytes: &[u8]) -> String {
     use sha1::Digest;
     hex::encode(sha1::Sha1::digest(bytes))
-}
-
-/// The etag of a waiting listing's page: its keys, their ETags, and whether more follow, so a page
-/// changes when a key under it is added, removed or rewritten; as every host computes it.
-fn etag(keys: &[String], etags: &[Option<Vec<u8>>], more: bool) -> String {
-    let mut digest = Sha256::new();
-    for (key, etag) in keys.iter().zip(etags) {
-        for part in [key.as_bytes(), etag.as_deref().unwrap_or_default()] {
-            digest.update((part.len() as u64).to_be_bytes());
-            digest.update(part);
-        }
-    }
-    digest.update([u8::from(more)]);
-    hex::encode(digest.finalize())[..16].to_owned()
 }
 
 impl RedisStore {
@@ -509,7 +536,7 @@ impl RedisStore {
     ) -> Result<Self> {
         retry.validate()?;
         let auth = credentials.redis()?;
-        // § htbc4k715.d@qgthz
+        // § htbc4k715.d@jmhvk
         let tag = format!("{{{}}}", location.namespace);
         let cluster = location.topology == Topology::Cluster;
         let channel = format!("{tag}:c");
@@ -524,6 +551,7 @@ impl RedisStore {
             etags: format!("{tag}:t"),
             channel,
             publish: if cluster { "SPUBLISH" } else { "PUBLISH" },
+            kept: Mutex::default(),
             current: Mutex::default(),
             connecting: tokio::sync::Mutex::default(),
             waitaof_ms: AtomicU64::new(WAITAOF_MS),
@@ -584,13 +612,34 @@ impl RedisStore {
                 0 => None,
                 _ => Some(shared.notifications.watch(shared, prefix).await?),
             };
-            let page = |p| shared.page(p, prefix, start_after, u64::from(max_keys) + 1);
-            let mut keys = shared.attempt(&what, false, page).await?;
+            let most = u64::from(max_keys) + 1;
+            let page = async |p: Arc<Primary>| {
+                if !wait.ending {
+                    let page = shared.page(p, prefix, start_after, most).await?;
+                    return Ok((page, None));
+                }
+                // Read before the page, whose fence then covers them: an end a failover takes
+                // back is never answered.
+                let kept = shared.kept_of(p.clone(), prefix).await?;
+                let page = shared.page(p, prefix, start_after, most).await?;
+                Ok((page, Some(kept)))
+            };
+            let (mut keys, kept) = shared.attempt(&what, false, page).await?;
             let more = keys.len() > max_keys as usize;
             keys.truncate(max_keys as usize);
-            let etags = |p| shared.etags_of(p, &keys);
-            let etags = shared.attempt(&what, false, etags).await?;
-            let etag = etag(&keys, &etags, more);
+            let (etags, live) = match kept {
+                Some((etags, expires)) => {
+                    let listed = keys.first().is_some_and(|key| key == prefix);
+                    (etags, listed && !expires)
+                }
+                None => {
+                    let etags = |p| shared.etags_of(p, &keys);
+                    (shared.attempt(&what, false, etags).await?, false)
+                }
+            };
+            let listed = keys.iter().zip(&etags);
+            let etag = page_etag(listed.map(|(k, e)| (k.as_str(), e.as_deref())), more);
+            // § h66mjjpt2@264aq
             let listing = Listing {
                 keys,
                 etag: Some(etag),
@@ -599,7 +648,7 @@ impl RedisStore {
             let Some(watch) = watch else {
                 return Ok(listing);
             };
-            if listing.etag != wait.etag
+            if (listing.etag != wait.etag && !live)
                 || tokio::time::timeout_at(deadline, watch.woken())
                     .await
                     .is_err()
@@ -629,8 +678,8 @@ impl Store for RedisStore {
                 let attempt = shared.attempt_classified("connect", false, |_| async { Ok(()) });
                 match attempt.await {
                     Ok(()) => Ok(()),
-                    Err(Classified::Fault(f)) => Err(f),
-                    Err(Classified::Config(m)) => {
+                    Err(Failed::Fault(f)) => Err(f),
+                    Err(Failed::Config(m)) => {
                         *config.lock().expect("never poisoned") = Some(m.clone());
                         Err(Fault::Permanent(m))
                     }
@@ -723,6 +772,7 @@ impl Store for RedisStore {
         Box::pin(async move {
             let shared = &self.shared;
             let what = format!("delete {key}");
+            shared.kept().forget(key);
             let attempt = || shared.attempt(&what, false, |p| shared.remove(p, key));
             retry::with_retry(shared.retry, attempt, tokio::time::sleep).await
         })
@@ -732,46 +782,6 @@ impl Store for RedisStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn etags_tell_pages_apart() {
-        let page = |keys: &[&str]| keys.iter().map(|k| k.to_string()).collect::<Vec<_>>();
-        let none = |n: usize| vec![None; n];
-        let tag = |t: &str| vec![Some(t.as_bytes().to_vec())];
-        assert_eq!(etag(&page(&["a"]), &none(1), false).len(), 16);
-        assert_ne!(
-            etag(&page(&["a"]), &none(1), false),
-            etag(&page(&["a"]), &none(1), true)
-        );
-        assert_ne!(
-            etag(&page(&["ab"]), &none(1), false),
-            etag(&page(&["a", "b"]), &none(2), false)
-        );
-        assert_ne!(
-            etag(&page(&["a"]), &tag("1"), false),
-            etag(&page(&["a"]), &tag("2"), false)
-        );
-        assert_eq!(etag(&page(&[]), &[], false), etag(&page(&[]), &[], false));
-    }
-
-    /// The bytes Python's `_page_etag` hashes, so that every host's listing etags agree.
-    #[test]
-    fn etags_are_the_hosts_shared_digest() {
-        let keys = ["runs/a".to_owned(), "runs/b".to_owned()];
-        let etags = [Some(b"0123".to_vec()), None];
-        let mut bytes = Vec::new();
-        for (key, etag) in [("runs/a", &b"0123"[..]), ("runs/b", &b""[..])] {
-            for part in [key.as_bytes(), etag] {
-                bytes.extend((part.len() as u64).to_be_bytes());
-                bytes.extend(part);
-            }
-        }
-        bytes.push(1);
-        let expected = &hex::encode(Sha256::digest(&bytes))[..16];
-        assert_eq!(etag(&keys, &etags, true), expected);
-        // Python's `_page_etag(["runs/a", "runs/b"], [b"0123", None], True)`.
-        assert_eq!(expected, "ea4628c48d64bf4d");
-    }
 
     #[test]
     fn scripts_ship_with_their_hashes() {

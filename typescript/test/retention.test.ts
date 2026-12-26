@@ -194,7 +194,7 @@ test(
     const run = await env.start(adopting, {}, { id: "p" });
     assert.equal(await run.result(), 2);
     const child = env.run(kept, "child");
-    // § a1ys7at7p@6ahj1
+    // § a1ys7at7p@485rv
     // The parent's own retention is 30 days, its child's 90.
     await env.advance(s.milliseconds(s.days(30).ms + s.minutes(1).ms));
     await notFound(run.status());
@@ -226,7 +226,7 @@ test(
     });
     const run = await env.start(continuing, {}, { id: "p" });
     assert.equal(await run.result(), 1);
-    // § a1ys7at7p.c@vkk1h
+    // § a1ys7at7p.c@r679q
     await env.advance(s.milliseconds(s.days(1).ms + s.minutes(1).ms));
     assert.deepEqual(keys(env, "archives/"), [], "the continued run");
     await notFound(run.status());
@@ -234,7 +234,7 @@ test(
     assert.equal(await kid.status(), "suspended");
     // § end a1ys7at7p.c
     // Its end tells a parent its retention removed: the notice is deleted unconsumed.
-    // § n0ge6zsws@2w96m
+    // § n0ge6zsws@a2zqv
     await kid.send("go", 2);
     assert.equal(await kid.result(), 2);
     await env.settle();
@@ -263,7 +263,7 @@ test(
     assert.equal(await parent.result(), 0);
     await env.advance(s.milliseconds(s.days(1).ms + s.minutes(1).ms));
     await notFound(parent.status());
-    // § n0ge6zsws@gq29c
+    // § n0ge6zsws@vy2h6
     const stranger = await env.start(lingering, undefined, { id: "p" });
     await env.settle();
     const kid = env.run(lingering, "kid");
@@ -339,15 +339,16 @@ async function childGone(name: string) {
   await sub.start(owing, undefined, { id: "p" });
   const run = sub.run(owing, "p");
   await eventually("the wait", async () => (await run.status()) === "suspended");
+  const entries = async () => (await store.list("queues/unserved/", { maxKeys: 100 })).keys;
+  // The parent reads suspended before the child it starts exists, its due entry the last.
+  await eventually("the child", async () => (await entries()).length > 0);
   await store.delete("runs/kid");
-  for (const key of (await store.list("queues/unserved/", { maxKeys: 100 })).keys) {
-    await store.delete(key);
-  }
+  for (const key of await entries()) await store.delete(key);
   return { store, sub, worker, run };
 }
 
 test("a cancel reaching a child past its retention is dropped", async () => {
-  // § n0ge6zsws@7mvgh
+  // § n0ge6zsws@na76p
   const { store, worker, run } = await childGone("retention-cancel-gone");
   await run.send("go", 1);
   assert.equal(await run.result({ timeout: LONG }), 1);
@@ -357,7 +358,7 @@ test("a cancel reaching a child past its retention is dropped", async () => {
 });
 
 test("a cancel never reaches a run that took its child's id", async () => {
-  // § n0ge6zsws@0a0xc
+  // § n0ge6zsws@wywpd
   const { sub, worker, run } = await childGone("retention-cancel-retaken");
   const stranger = await sub.start(lingering, undefined, { id: "kid" });
   await run.send("go", 1);

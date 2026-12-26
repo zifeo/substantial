@@ -23,6 +23,7 @@ fn wait(etag: Option<&str>, seconds: u32) -> Option<ListWait> {
         etag: etag.map(str::to_owned),
         seconds,
         inline: false,
+        ending: false,
     })
 }
 
@@ -32,6 +33,7 @@ fn inline(etag: Option<&str>, seconds: u32) -> Option<ListWait> {
         etag: etag.map(str::to_owned),
         seconds,
         inline: true,
+        ending: false,
     })
 }
 
@@ -110,7 +112,7 @@ async fn a_count_that_differs_from_the_bodies_is_a_store_failure() {
     five_keys(&*s).await;
     b3.inline(Inline::Miscounted);
     let failure = s.list("q/", None, 10, inline(None, 0)).await.unwrap_err();
-    // § x24qvbnpt.a@s4m1g
+    // § x24qvbnpt.a@hgxmb
     assert!(failure.message.contains("x-b3-inline-count"), "{failure}");
     assert_eq!(b3.listed().len(), 1, "not retried");
 }
@@ -123,7 +125,7 @@ async fn a_server_refusing_bodies_answers_listings_without_them() {
         .await
         .unwrap();
     b3.inline(Inline::Refused);
-    // § x24qvbnpt.b@kk0w1
+    // § x24qvbnpt.b@8zyhv
     let listed = s.list("q/", None, 10, inline(None, 0)).await.unwrap();
     assert_eq!(listed.keys, ["q/a"]);
     assert!(listed.etag.is_some() && listed.inline.is_empty());
@@ -484,7 +486,7 @@ async fn a_result_wait_ended_on_the_same_etag_reads_nothing() {
         head.len() - changed >= 2,
         "listings that ended unchanged: {head:?}"
     );
-    // § y025f8qen.g@3abp0
+    // § y025f8qen.h@q67gp
     assert_eq!(got, 1 + changed, "a read after each change alone");
     tokio::time::timeout(Duration::from_secs(30), worker.shutdown())
         .await

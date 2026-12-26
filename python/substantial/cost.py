@@ -11,7 +11,7 @@ from substantial._proto import layout, run
 from substantial.errors import ConfigError, InvalidArgument, ProtocolError
 
 # The largest amount or limit, as the core counts them.
-# § one cvnf47vy8.a@kvpq3
+# § one cvnf47vy8.a@bdzmy
 MAX = (1 << 63) - 1
 
 _KINDS = ("create", "cas", "get", "list", "delete")

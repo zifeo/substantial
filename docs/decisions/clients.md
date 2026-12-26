@@ -56,7 +56,19 @@ A listing of the head that carries the head's value read it from the state the l
 
 - (f) Its listing asks for the head's value, and the read after a listing that carried it takes that value without a get, counting no request.
 
-- (g) On a store whose listings wait, it holds a waiting listing of its chain's head instead of polling, and reads the head again each time the listing returns with another etag, which it does as soon as the head is rewritten.
+- (g) ~~On a store whose listings wait, it holds a waiting listing of its chain's head instead of polling, and reads the head again each time the listing returns with another etag, which it does as soon as the head is rewritten.~~
+
+A run commits after each step, and a client that waits wants only its end. Reading the head at every commit made a client read a run of 100 steps of 2 KB 100 times, 10.7 MB in all, and took about 40 % of the processor time of the run on Postgres and Redis. The end is the one write of a head that carries an expiry ([r4rsq6spn](store.md#r4rsq6spn)), so a store can tell it from the others without reading the head. An end with effects gets its expiry once they are done, so a wait returns after them, and at the end of its listing, at most 20 s, if the worker died before.
+
+- (h) On a store whose listings wait, it holds a waiting listing of its chain's head instead of polling, asks it to wait for the end, and reads the head again each time it returns with another etag: once the run ended or its chain was removed where the store tells it ([h66mjjpt2](adapters.md#h66mjjpt2)), at every rewrite elsewhere.
+
+A worker in the same process as the client knows the end before any store can tell it, and a poll may be 30 s away by then.
+
+- (i) The end a worker of its own `Substantial` writes has the wait read the head at once, on every store.
+
+A block is no end, so a wait that must tell of one ([hzew2nw4v.a](#hzew2nw4v)) wakes at each write of the head, and pays for it.
+
+- (j) Given `raise_on_block`, it asks its listing for every rewrite of the head, and reads the run's status after each read that finds no end.
 
 ## Status, listing, history and retry
 
@@ -65,6 +77,14 @@ A listing of the head that carries the head's value read it from the state the l
 A blocked run waits for a fix of its code, which only a person deploys, so it must be found without reading logs.
 
 **§ <a id="hzew2nw4v">hzew2nw4v</a> A blocked run's `status` is `blocked`, and `runs` lists it as waiting on a fix, with the error of its latest block and when it is tried again.**
+
+A block is not an end: a deploy brings the fix and the run goes on, so by default a wait for its result waits for that too, which is what a service wants. A program run by hand has nobody to deploy behind it: it asks to be told. It is told at once of a run blocked before it asked, since no worker may be left to try it again.
+
+- (a) `result` given `raise_on_block` raises `RunBlocked`, with the error and when the run is tried again, once the run's status is `blocked`.
+
+A caller whose wait times out would ask next why the run did not end. The wait reads the run's status itself just before its timeout, never after: the timeout stays the moment it returns, whatever the store does.
+
+- (b) The `WaitTimeout` of a `result` holds the error that blocked the run just before the timeout, if one did.
 
 A run that ended may need its later work done again, after a bug in a step that completed: a reset gives the chain a new run that keeps the run's history up to a point and runs the code live from there.
 

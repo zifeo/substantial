@@ -44,6 +44,8 @@ const TOMBSTONE = -1;
  * once it is this old itself; an operation that decides on a read stops and reads again once it
  * is this old: an older read could predate the removal of a version it relies on. */
 const SUPERSEDED_KEPT_MS = 600_000;
+/** Where an opener probes the store: under an id of its own, which no one else ever uses. */
+const PROBES = "probe/";
 const encoder = new TextEncoder();
 
 function componentError(c: string): string | undefined {
@@ -94,7 +96,7 @@ async function isDir(path: string): Promise<boolean> {
 /** Creates the missing directories between `root` and `directory`, each fsynced in its parent;
  * false when a sweep removed one of them meanwhile, for the caller to try again. */
 async function ensureDirs(root: string, directory: string): Promise<boolean> {
-  // § c7pz5rk26.b@fmvwq
+  // § c7pz5rk26.b@zzy54
   const missing: string[] = [];
   for (let at = directory; at !== root && !(await isDir(at)); at = dirname(at)) {
     missing.push(at);
@@ -170,7 +172,7 @@ interface Version {
 
 /** A version, `undefined` when it is missing. */
 async function readVersion(path: string): Promise<Version | undefined> {
-  // § qf98sbvzj@cj0rk
+  // § qf98sbvzj@pgyrz
   let file: Uint8Array;
   try {
     file = new Uint8Array(await readFile(path));
@@ -212,7 +214,7 @@ interface Latest {
  * start, and the next ones are found by name. A version gone when read was superseded, and is
  * listed again. */
 async function latest(directory: string): Promise<Latest | undefined> {
-  // § j4b9rkhg8.c@z2sxj
+  // § j4b9rkhg8.c@q3a5x
   for (;;) {
     const started = performance.now();
     const listed = await versions(directory);
@@ -264,7 +266,7 @@ type Linked = "linked" | "taken" | "no directory";
 /** Writes version `n` of the key directory by linking `tmp` to it, which fails if the version
  * exists. */
 async function linkVersion(tmp: string, directory: string, n: number): Promise<Linked> {
-  // § j4b9rkhg8@8q6tk
+  // § j4b9rkhg8@9469q
   const path = join(directory, version(n));
   try {
     await link(tmp, path);
@@ -298,16 +300,37 @@ async function linkedAt(path: string): Promise<number | undefined> {
 /** Removes the versions below the latest whose successor is `SUPERSEDED_KEPT_MS` old at `now`,
  * the store's clock, the lowest first, so a version is gone only once every version below it is. */
 async function clean(directory: string, now: number): Promise<void> {
-  // § j4b9rkhg8.b@wtcj7
+  // § j4b9rkhg8.b@t60n5
   const listed = await versions(directory);
   for (let i = 0; i + 1 < listed.length; i += 1) {
     const [low, high] = [listed[i] as number, listed[i + 1] as number];
     const linked = await linkedAt(join(directory, version(high)));
     if (high !== low + 1 || linked === undefined || linked > now - SUPERSEDED_KEPT_MS) return;
+    await removeVersion(join(directory, version(low)));
+  }
+}
+
+/** Empties the versions of `directory` below `n`, a version whose link is durable: their values go,
+ * their names and headers stay until `clean` removes them, which is what an operation in flight
+ * decides on. A read that meets an emptied value finds the next version there, and reads that one.
+ *
+ * From the highest down to the first emptied already. Emptied in place, never by writing the name
+ * again, which could bring back one `clean` removed. An error is left alone: the write it follows
+ * is done, and the version goes later, whole. */
+async function emptyBelow(directory: string, n: number): Promise<void> {
+  // § j4b9rkhg8.e@hfw6q
+  for (const low of (await versions(directory)).reverse()) {
+    if (low >= n) continue;
     try {
-      await unlink(join(directory, version(low)));
-    } catch (e) {
-      if (code(e) !== "ENOENT") throw new Transient(`delete ${directory}: ${describe(e)}`);
+      const handle = await open(join(directory, version(low)), "r+");
+      try {
+        if ((await handle.stat()).size <= HEADER) return;
+        await handle.truncate(HEADER);
+      } finally {
+        await handle.close();
+      }
+    } catch {
+      return;
     }
   }
 }
@@ -341,7 +364,7 @@ async function createKey(
   at: number,
   now: number,
 ): Promise<Create> {
-  // § c7pz5rk26@az6kd
+  // § c7pz5rk26@6g9vm
   checkKey(key);
   const directory = join(root, ...key.split("/"));
   // § one j4b9rkhg8.d@ybvz1
@@ -355,6 +378,7 @@ async function createKey(
   }
   if (created === undefined) return "exists";
   await clean(directory, now);
+  await emptyBelow(directory, created);
   return { etag: etagOf(inc, created) };
 }
 
@@ -366,7 +390,7 @@ async function casKey(
   at: number,
   now: number,
 ): Promise<Cas> {
-  // § j4b9rkhg8@bh2xv
+  // § j4b9rkhg8@et0pj
   checkKey(key);
   const directory = join(root, ...key.split("/"));
   const parsed = parseEtag(etag);
@@ -389,11 +413,12 @@ async function casKey(
     await unlink(tmp).catch(() => {});
   }
   await clean(directory, now);
+  await emptyBelow(directory, n + 1);
   return { etag: etagOf(incBytes, n + 1) };
 }
 
 async function getKey(root: string, key: string, now: number): Promise<StoreObject | undefined> {
-  // § dfd6vt90h.a@ks4xp
+  // § dfd6vt90h.a@hhjck
   checkKey(key);
   const found = await latest(join(root, ...key.split("/")));
   if (found === undefined || gone(found.version.at, now)) return undefined;
@@ -409,8 +434,9 @@ async function bury(
   now: number,
   onlyExpired: boolean,
 ): Promise<boolean> {
-  // § j4b9rkhg8.a@3cr66
+  // § j4b9rkhg8.a@c1bed
   let tmp: string | undefined;
+  let tombstone: number;
   try {
     for (;;) {
       const started = performance.now();
@@ -421,7 +447,8 @@ async function bury(
       if (!wanted) return false;
       tmp ??= await writeTemporary(root, new Uint8Array(), TOMBSTONE, found.version.inc);
       if (performance.now() - started >= SUPERSEDED_KEPT_MS) continue;
-      const linked = await linkVersion(tmp, directory, found.n + 1);
+      tombstone = found.n + 1;
+      const linked = await linkVersion(tmp, directory, tombstone);
       if (linked === "no directory") return false;
       if (linked === "linked") break;
     }
@@ -429,13 +456,43 @@ async function bury(
     if (tmp !== undefined) await unlink(tmp).catch(() => {});
   }
   await clean(directory, now);
+  await emptyBelow(directory, tombstone);
   return true;
 }
 
 async function deleteKey(root: string, key: string, now: number): Promise<void> {
-  // § dfd6vt90h.d@ddg3r
+  // § dfd6vt90h.d@ra8qk
   checkKey(key);
-  await bury(root, join(root, ...key.split("/")), now, false);
+  const directory = join(root, ...key.split("/"));
+  if (key.startsWith(PROBES)) {
+    // § w8a4smsae.b@jx7qm
+    for (const n of await versions(directory)) await removeVersion(join(directory, version(n)));
+    await prune(root, directory);
+    return;
+    // § end w8a4smsae.b
+  }
+  await bury(root, directory, now, false);
+}
+
+async function removeVersion(path: string): Promise<void> {
+  try {
+    await unlink(path);
+  } catch (e) {
+    if (code(e) !== "ENOENT") throw new Transient(`delete ${path}: ${describe(e)}`);
+  }
+}
+
+/** Removes `directory`, then each parent left empty, up to the root. */
+async function prune(root: string, directory: string): Promise<void> {
+  // § w8a4smsae.a@sfsr2
+  for (let at = directory; at !== root; at = dirname(at)) {
+    try {
+      await rmdir(at);
+    } catch {
+      // Not empty, as a key or a parent of keys, or removed by another sweep.
+      return;
+    }
+  }
 }
 
 /** Removes the directory of a key whose only version is a tombstone `SUPERSEDED_KEPT_MS` old,
@@ -445,7 +502,7 @@ async function deleteKey(root: string, key: string, now: number): Promise<void> 
  * directory goes only by `rmdir`, which fails while it holds anything, so it never takes a
  * version linked into it; a link that finds its directory gone makes it again. */
 async function reclaim(root: string, directory: string, now: number): Promise<void> {
-  // § w8a4smsae@0he2s
+  // § w8a4smsae@tqvdn
   const listed = await versions(directory);
   if (listed.length === 1) {
     const path = join(directory, version(listed[0] as number));
@@ -458,17 +515,9 @@ async function reclaim(root: string, directory: string, now: number): Promise<vo
       if (code(e) !== "ENOENT") throw new Transient(`read ${path}: ${describe(e)}`);
     }
     if (!(buried && linked !== undefined && linked <= now - SUPERSEDED_KEPT_MS)) return;
-    await unlink(path).catch(() => {});
+    await removeVersion(path);
   }
-  // § one w8a4smsae.a@amgda
-  for (let at = directory; at !== root; at = dirname(at)) {
-    try {
-      await rmdir(at);
-    } catch {
-      // Not empty, as a key or a parent of keys, or removed by another sweep.
-      return;
-    }
-  }
+  await prune(root, directory);
 }
 
 /** The directories under `directory` that could hold a key, the store's own skipped at the root,
@@ -495,7 +544,7 @@ async function keyDirs(directory: string, top: boolean, out: string[]): Promise<
  * buried long enough with their empty parents; how many keys it buried. Every step is a link
  * that may fail or a removal that may find nothing, so sweeps of several processes may overlap. */
 async function sweep(root: string, now: number): Promise<number> {
-  // § qf98sbvzj.a@h1mt3
+  // § qf98sbvzj.a@0nzvz
   const directories: string[] = [];
   await keyDirs(root, true, directories);
   let buried = 0;
@@ -622,7 +671,8 @@ export class FsStore implements Store {
 
   async create(key: string, data: Uint8Array, expiry: number | undefined): Promise<Create> {
     checkDays(expiry);
-    const bytes = data.slice();
+    // A `Buffer`'s own `slice` shares its memory.
+    const bytes = new Uint8Array(data);
     return retry.create(
       this.#retry,
       bytes,
@@ -637,7 +687,8 @@ export class FsStore implements Store {
 
   async cas(key: string, data: Uint8Array, etag: string, expiry: number | undefined): Promise<Cas> {
     checkDays(expiry);
-    const bytes = data.slice();
+    // A `Buffer`'s own `slice` shares its memory.
+    const bytes = new Uint8Array(data);
     return retry.cas(
       this.#retry,
       bytes,

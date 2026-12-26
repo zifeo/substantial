@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import math
+import random
+import struct
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -217,6 +219,80 @@ async def test_a_value_json_cannot_hold_is_refused_never_written_as_another() ->
             error = await blocked_with(sub, await sub.start(holding, {"i": i}))
             assert error.type == "Json", error
             # § end dxgjekysz.a
+
+
+def _doubles() -> list[float]:
+    """Doubles of every magnitude, from random bits, then of the magnitudes code handles most; the
+    first is one that a hasty parser reads as its neighbor."""
+    found = [12.393315929284107, 5e-324, 1.7976931348623157e308, -0.0]
+    while len(found) < 20_000:
+        (any_,) = struct.unpack("d", random.randbytes(8))
+        if math.isfinite(any_):
+            found.append(any_)
+        found.append(random.random() * 100)
+    return found
+
+
+def _same(what: str, given: list[float], got: list[float]) -> None:
+    pairs = zip(given, got, strict=True)
+    # A canonical input may write a double as an integer, which `json` reads as one.
+    changed = [(a, b) for a, b in pairs if struct.pack("d", a) != struct.pack("d", float(b))]
+    assert not changed, f"{what}: {len(changed)} of {len(given)} doubles changed, {changed[0]}"
+
+
+async def test_a_double_comes_back_with_the_same_bits() -> None:
+    given = _doubles()
+    # A canonical input has no negative zero, and none past 2^53 written as an integer.
+    inputs = [v for v in given if v != 0 and not 2**53 <= abs(v) < 1e21]
+
+    @workflow
+    async def child_echo(c: Context, x: list[float]) -> list[float]:
+        return x
+
+    @workflow
+    async def echo(c: Context, x: list[float]) -> dict[str, list[float]]:
+        message = await c.receive("doubles")
+        c.publish("doubles", message)
+        value = await c.step("give", lambda: given)
+        kid = await (await c.start(child_echo, {"x": x})).result()
+        return {"input": x, "message": message, "step": value, "child": kid}
+
+    sub = await Substantial.create("memory://values-doubles")
+    run = await sub.start(echo, {"x": inputs})
+    await run.send("doubles", given)
+    # § e1dc4dar4.b@2b2m7
+    async with script(sub, [echo, child_echo]):
+        result = await run.result(timeout=LONG)
+    _same("input", inputs, result["input"])
+    _same("child", inputs, result["child"])
+    _same("message", given, result["message"])
+    _same("step", given, result["step"])
+    _same("published", given, await run.read("doubles"))
+    # What the core reads and writes again itself.
+    shown = [e for e in await run.history() if isinstance(e.data.get("value"), list)]
+    assert sorted(e.kind for e in shown) == ["message", "published", "step"]
+    for event in shown:
+        _same(f"history's {event.kind}", given, event.data["value"])
+
+
+async def test_an_input_whose_double_is_written_as_an_integer_past_2_53_is_refused() -> None:
+    """The canonical JSON of 1e16 is an integer past 2^53 - 1, which no host writes again: the run
+    that read it would block at its first call that carries it on."""
+
+    @workflow
+    async def echo(c: Context, x: list[float]) -> list[float]:
+        return x
+
+    sub = await Substantial.create("memory://values-large")
+    # § aaev3rs1q.d@1taw3
+    for x in (1e16, -1e16, float(2**53), 9.99e20):
+        with pytest.raises(InvalidArgument, match=r"past 2\^53 - 1"):
+            await sub.start(echo, {"x": [x]})
+    # § end aaev3rs1q.d
+    # The largest integer, and doubles canonical JSON writes with an exponent.
+    async with script(sub, [echo]):
+        for x in (float(2**53 - 1), 1e21, -1e300):
+            assert await (await sub.start(echo, {"x": [x]})).result(timeout=LONG) == [x]
 
 
 def test_a_duration_past_the_longest_is_refused() -> None:

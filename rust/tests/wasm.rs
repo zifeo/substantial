@@ -233,21 +233,21 @@ async fn a_wasm_workflow_past_its_bounds_traps_and_its_worker_goes_on() {
         let step_memory = start("step-memory").await.unwrap();
         let code_memory = start("code-memory").await.unwrap();
         let within = start("within").await.unwrap();
-        // § byxbyrk1c.b@qvpag
+        // § byxbyrk1c.b@2v0de
         let error = blocked(&sub, &workflow, code_time.chain()).await;
         assert_eq!(error.kind, "WasmTrap", "{}: {error:?}", ns.name);
         // § end byxbyrk1c.b
-        // § byxbyrk1c.c@qn6y1
+        // § byxbyrk1c.c@21nfn
         let cause = step_time.result().timeout(LONG).await.unwrap();
         assert_eq!(cause, "StepTimeout", "{}", ns.name);
         // § end byxbyrk1c.c
-        // § byxbyrk1c.a@ztxnc
+        // § byxbyrk1c.a@6y4xe
         let cause = step_memory.result().timeout(LONG).await.unwrap();
         assert_eq!(cause, "WasmTrap", "{}", ns.name);
         let error = blocked(&sub, &workflow, code_memory.chain()).await;
         assert_eq!(error.kind, "WasmTrap", "{}: {error:?}", ns.name);
         // § end byxbyrk1c.a
-        // § jy9pjegjy.b@6db8t
+        // § jy9pjegjy.b@trk39
         // A step tried thrice if it failed retryably.
         let kinds = kinds(&step_memory).await;
         assert!(
@@ -299,6 +299,36 @@ async fn a_wasm_workflow_awaits_its_calls_through_any_combinator() {
         // § end gtezqzzdn
         worker.shutdown().await.unwrap();
     }
+}
+
+/// The SDK reads JSON in the module, with a parser of its own build.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_wasm_workflow_reads_a_double_with_the_same_bits() {
+    let module = Module::new(&component("edges"), BOUNDS, |_| Ok(())).unwrap();
+    let mut given = vec![12.393315929284107, 5e-324, f64::MAX];
+    given.extend((0..2_000).map(|_| rand::random::<f64>() * 100.0));
+    given.extend(
+        (0..2_000)
+            .map(|_| f64::from_bits(rand::random()))
+            .filter(|v| v.is_finite()),
+    );
+    let bits: Vec<String> = given.iter().map(|v| v.to_bits().to_string()).collect();
+    let sub = substantial::Substantial::create("memory://wasm-doubles")
+        .await
+        .unwrap();
+    let workflow = module.workflow("edges");
+    let worker = script(&sub, workflow.clone()).start().unwrap();
+    let input = serde_json::json!({ "edge": "doubles" });
+    let run = sub.start(&workflow, input).await.unwrap();
+    run.send("doubles", &given).await.unwrap();
+    let read = run.result().timeout(LONG).await.unwrap();
+    let read: Vec<&str> = read.as_str().unwrap().split(' ').collect();
+    // § e1dc4dar4.b@7gdfe
+    let changed = (bits.iter().chain(&bits).zip(&read))
+        .filter(|(a, b)| a != *b)
+        .count();
+    assert_eq!((read.len(), changed), (2 * bits.len(), 0));
+    worker.shutdown().await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -720,7 +750,7 @@ async fn a_wasm_workflow_blocks_on_what_json_cannot_hold_and_fails_as_its_steps_
             let input = serde_json::json!({ "failure": failure });
             sub.start(&workflow, input).id(failure)
         };
-        // § ea0fw6qrw.b@1rk83
+        // § ea0fw6qrw.b@bcz9z
         for (failure, kind) in [
             ("nan-result", "Json"),
             ("nan-message", "InvalidArgument"),
@@ -732,7 +762,7 @@ async fn a_wasm_workflow_blocks_on_what_json_cannot_hold_and_fails_as_its_steps_
             assert_eq!(error.kind, kind, "{}: {failure}", ns.name);
         }
         // § end ea0fw6qrw.b
-        // § ztt9a58wy.c@akwq2
+        // § ztt9a58wy.c@1b04x
         for (failure, cause, retried) in [
             ("nan-value", ("Json", false), false),
             ("step-error", ("Error", true), true),
@@ -753,7 +783,7 @@ async fn a_wasm_workflow_blocks_on_what_json_cannot_hold_and_fails_as_its_steps_
             assert_eq!(was_retried, retried, "{}: {failure} {kinds:?}", ns.name);
         }
         // § end ztt9a58wy.c
-        // § q2x1ma914@exga6
+        // § q2x1ma914@r3971
         let run = start("own-failure").await.unwrap();
         let native = native_run.result().timeout(LONG).await;
         let Err(Error::RunFailed { error: native, .. }) = native else {

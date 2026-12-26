@@ -1,4 +1,4 @@
-"""Stores and helpers shared by the tests. The S3 and Redis stores are those of
+"""Stores and helpers shared by the tests. The S3, Redis and Postgres stores are those of
 `dev/compose.yaml`, at the URLs of `dev/stores.env` unless the environment sets them; a test that
 needs one it cannot reach fails."""
 
@@ -38,10 +38,11 @@ REDIS_URLS = {
     "redis-sentinel": "SUBSTANTIAL_REDIS_SENTINEL_URL",
     "redis-cluster": "SUBSTANTIAL_REDIS_CLUSTER_URL",
 }
-ADAPTERS = ["memory", "file", "s3", *REDIS_URLS]
+ADAPTERS = ["memory", "file", "s3", *REDIS_URLS, "sqlite", "postgres"]
 # The adapters a test applies to, so no case is generated only to be skipped.
 PLAIN_LISTINGS = ["memory", "file", "s3"]
-KEYED_BY_NAME = ["file", "s3", *REDIS_URLS]
+KEYED_BY_NAME = ["file", "s3", *REDIS_URLS, "postgres"]
+POSTGRES_URL = "SUBSTANTIAL_POSTGRES_URL"
 # Shared by every test process on the machine, as the Redis containers are.
 FAILOVER_LOCK = Path(tempfile.gettempdir()) / "substantial-tests-failover.lock"
 
@@ -111,6 +112,12 @@ def require_redis(topology: str) -> str:
     return f"{path}/{secrets.token_hex(8)}?{query}"
 
 
+def require_postgres() -> str:
+    """A fresh namespace under the one `SUBSTANTIAL_POSTGRES_URL` names."""
+    path, _, query = reached(POSTGRES_URL).partition("?")
+    return f"{path}/{secrets.token_hex(8)}?{query}"
+
+
 def fresh_store(adapter: str, tmp_path: Path) -> Store:
     """A fresh namespace in an adapter of this host."""
     if adapter == "memory":
@@ -119,6 +126,10 @@ def fresh_store(adapter: str, tmp_path: Path) -> Store:
         return FsStore(tmp_path / f"ns-{secrets.token_hex(4)}")
     if adapter in REDIS_URLS:
         return open_store(require_redis(adapter), None)
+    if adapter == "sqlite":
+        return open_store(f"sqlite:{tmp_path / f'ns-{secrets.token_hex(4)}.db'}", None)
+    if adapter == "postgres":
+        return open_store(require_postgres(), "env")
     return open_store(require_s3(), "env")
 
 

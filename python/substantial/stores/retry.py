@@ -22,7 +22,7 @@ class StoreRetry:
 
 
 # The policy of every adapter (I-26).
-# § one zemxe46k3@bqzwg
+# § one zemxe46k3@z953w
 STORE_RETRY = StoreRetry(attempts=5, initial=timedelta(milliseconds=100), max=timedelta(seconds=5))
 
 

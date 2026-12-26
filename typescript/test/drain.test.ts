@@ -101,6 +101,17 @@ test(
 );
 
 test(
+  "drain of zero serves what is due then returns",
+  withEnv(async (env) => {
+    const due = await env.start(order, { order: "o1", wait: 0 });
+    const later = await env.start(order, { order: "o2", wait: 1 });
+    await env.worker([order], script).drain({ within: s.seconds(0) });
+    assert.equal(await due.status(), "completed");
+    assert.equal(await later.status(), "suspended");
+  }),
+);
+
+test(
   "drain checks within",
   withEnv(async (env) => {
     const worker = env.worker([order], script);

@@ -21,6 +21,7 @@ from substantial.observe import Metering, ObserverRaised, Scan, Skewed, rfc3339,
 from substantial.replay import Channel, Replay, dropped, replay
 from substantial.settings import Settings
 from substantial.stores import Store, perform
+from substantial.stores.waiting import Waiters
 from substantial.workflow import Workflows
 
 log = logging.getLogger("substantial")
@@ -188,6 +189,7 @@ class Worker:
         settings: Settings,
         died: Callable[[BaseException], None],
         metering: Metering,
+        ends: Waiters,
         clock: Clock = REAL,
         id: str | None = None,
         seed: bytes | None = None,
@@ -200,6 +202,8 @@ class Worker:
         self._died = died
         # The prices and observer of its `Substantial`, whose store is observed already.
         self._metering = metering
+        # The `result` waits of its `Substantial`, woken as an end is written.
+        self._ends = ends
         self._store = store
         self._workflows = workflows
         self._settings = settings
@@ -354,7 +358,7 @@ class Worker:
         of a crashed worker whose claim expires by then, then stops as `shutdown` does once
         nothing is due by then and nothing is in flight; raises the worker's error if it died.
         Starts the worker if it was not."""
-        # § cjtegwkna@fyf2q
+        # § cjtegwkna@jf3fn
         if not isinstance(within, timedelta) or within < timedelta(0):
             raise InvalidArgument(f"within is a timedelta, not negative, not {within!r}")
         task = self._task if self._task is not None else self._start()
@@ -371,7 +375,7 @@ class Worker:
 
     async def serve(self) -> None:
         """Runs until a SIGTERM or a Ctrl-C (SIGINT), or until cancelled, then shuts down."""
-        # § dh7y75pvn.a@mdf6a
+        # § dh7y75pvn.a@h376x
         task = self._start()
         loop = asyncio.get_running_loop()
         # § one k6m3smdpk@gp4bt
@@ -420,7 +424,11 @@ class Worker:
 
         async def store_op(op_id: int, op: boundary.StoreOp) -> None:
             try:
-                events.put_nowait(("feed", op_id, await perform(self._store, op)))
+                answer = await perform(self._store, op)
+                # Only an end's write carries an expiry; the wait reads the end from the store.
+                if answer.HasField("written") and op.cas.HasField("expiry_days"):
+                    self._ends.wake([op.cas.key])
+                events.put_nowait(("feed", op_id, answer))
             except ObserverRaised as e:
                 events.put_nowait(("died", e.error))
 
@@ -428,7 +436,7 @@ class Worker:
             # A start reserves only while the loop runs: in a `testing.Env`, while it settles.
             self._machine = machine
             if first:
-                # § cfdckf61n.c@qq77n
+                # § cfdckf61n.c@w6279
                 retentions = [r for r in self._workflows.retentions.values() if r is not None]
                 # Before it serves anything: a run written with a retention no rule expires
                 # would never be removed. A `create` or `open` a crash stops halfway leaves its
@@ -474,7 +482,7 @@ class Worker:
                         await clock.wait({events.signal()}, at)
                     if events.empty():
                         if past_grace and clock.elapsed() >= grace_ends:  # type: ignore[operator]
-                            # § dh7y75pvn.b@8k5es
+                            # § dh7y75pvn.b@h25cf
                             replays.stop_all()
                             grace_ends = clock.elapsed() + grace
                         continue
@@ -504,7 +512,7 @@ class Worker:
                     elif kind == "drain":
                         machine.drain(layout.Time(ms=event[1]))
                     elif kind == "shutdown" and grace_ends is None:
-                        # § dh7y75pvn@ck57f
+                        # § dh7y75pvn@phegm
                         grace = millis(self._settings.shutdown_grace)
                         grace_ends = clock.elapsed() + grace
                         machine.shutdown()

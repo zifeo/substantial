@@ -10,9 +10,9 @@ of the third host's `watch-<language>`, served by that host's watcher, awaits th
 client started and the worker serves. Then each host starts the same id, without a budget, with
 the same input written its own way, keys in
 another order or `200.0` for `200`, and must get the same run, the input being canonical JSON.
-Uses a `file:` store, the S3 one `SUBSTANTIAL_S3_URL` names and the Redis one
-`SUBSTANTIAL_REDIS_URL` names, those of dev/compose.yaml at the URLs of dev/stores.env unless the
-environment sets them.
+Uses a `file:` and a `sqlite:` store, the S3 one `SUBSTANTIAL_S3_URL` names, the Redis one
+`SUBSTANTIAL_REDIS_URL` names and the Postgres one `SUBSTANTIAL_POSTGRES_URL` names, those of
+dev/compose.yaml at the URLs of dev/stores.env unless the environment sets them.
 
     docker compose -f dev/compose.yaml up -d --wait
     uv run dev/cross/run.py
@@ -39,6 +39,8 @@ STORES = ROOT / "dev" / "stores.env"
 UP = "docker compose -f dev/compose.yaml up -d --wait"
 CLIENT_TIMEOUT_S = 90
 SHUTDOWN_TIMEOUT_S = 30
+# Each pair runs three processes.
+PAIRS_AT_ONCE = 12
 
 
 def output(*cmd: str) -> str:
@@ -46,8 +48,9 @@ def output(*cmd: str) -> str:
 
 
 def commands() -> dict[str, list[str]]:
+    features = "redis,sqlite,postgres"
     subprocess.run(
-        ["cargo", "build", "-q", "-p", "substantial", "--example", "cross", "--features", "redis"],
+        ["cargo", "build", "-q", "-p", "substantial", "--example", "cross", "--features", features],
         cwd=ROOT,
         check=True,
     )
@@ -145,7 +148,7 @@ def pair(cmds: dict[str, list[str]], client: str, worker: str, url: str, logs: P
         return failure + worker_log
     if ran.returncode != 0:
         return f"the client exited with {ran.returncode}\n{ran.stdout}{ran.stderr}{worker_log}"
-    # § sqbjc1adw@9c9ez
+    # § sqbjc1adw@ywsx5
     expected = {
         "result": {
             "greeting": "hello ada",
@@ -183,22 +186,22 @@ def pair(cmds: dict[str, list[str]], client: str, worker: str, url: str, logs: P
         )
 
     history, over = got.get("history") or [], got.get("over") or {}
-    # § one ap5tfnrja.d@awps1
+    # § one ap5tfnrja.d@gd1n5
     if got.get("result") != expected["result"]:
         return differs("result", expected["result"], got.get("result"))
-    # § one eqpe8dchq@p034r
+    # § one eqpe8dchq@gjm33
     if history[:3] != ["step", "timer", "fired"]:
         return differs("the sleep", ["step", "timer", "fired"], history[:3])
-    # § one bq8tt3bh7@fswth
+    # § one bq8tt3bh7@kw7gt
     if history != expected["history"]:
         return differs("history", expected["history"], history)
-    # § one j2xzy4akb@d855j
+    # § one j2xzy4akb@0hpkx
     if over.get("type") != "BudgetExceeded":
         return differs("the budget's failure", "BudgetExceeded", over.get("type"))
-    # § one fkgsx3gvk.b@pr3ab
+    # § one fkgsx3gvk.b@nq0yq
     if over != expected["over"]:
         return differs("the budget's details", expected["over"], over)
-    # § one gzga227zz@ghx4y
+    # § one gzga227zz@b5gdf
     if got.get("watched") != expected["watched"]:
         return differs("watched", expected["watched"], got.get("watched"))
     if got != expected:
@@ -222,7 +225,7 @@ def same_input(cmds: dict[str, list[str]], url: str) -> str | None:
             got = json.loads(ran.stdout.strip().splitlines()[-1])
         except (IndexError, json.JSONDecodeError):
             got = None
-        # § jbkv4v0we.d@fp1qe
+        # § jbkv4v0we.d@as2kp
         if ran.returncode != 0 or got != expected:
             return f"{host}: expected {json.dumps(expected)}\n     got {ran.stdout}{ran.stderr}"
     return None
@@ -232,32 +235,34 @@ def main() -> None:
     load_stores()
     reached("SUBSTANTIAL_S3_URL")
     reached("SUBSTANTIAL_REDIS_URL")
+    reached("SUBSTANTIAL_POSTGRES_URL")
     cmds = commands()
     with tempfile.TemporaryDirectory(prefix="substantial-cross-") as tmp:
         logs = Path(tmp)
         pairs = list(permutations(cmds, 2))
-        cases = [("file", c, w, f"file:{logs / f'{c}-{w}'}") for c, w in pairs]
-        cases += [("s3", c, w, fresh_url("SUBSTANTIAL_S3_URL")) for c, w in pairs]
-        cases += [("redis", c, w, fresh_url("SUBSTANTIAL_REDIS_URL")) for c, w in pairs]
-        inputs = [
-            ("file", f"file:{logs / 'same-input'}"),
-            ("s3", fresh_url("SUBSTANTIAL_S3_URL")),
-            ("redis", fresh_url("SUBSTANTIAL_REDIS_URL")),
-        ]
+        stores = {
+            "file": lambda name: f"file:{logs / name}",
+            "sqlite": lambda name: f"sqlite:{logs / name}.db",
+            "s3": lambda _: fresh_url("SUBSTANTIAL_S3_URL"),
+            "redis": lambda _: fresh_url("SUBSTANTIAL_REDIS_URL"),
+            "postgres": lambda _: fresh_url("SUBSTANTIAL_POSTGRES_URL"),
+        }
+        cases = [(store, c, w, url(f"{c}-{w}")) for store, url in stores.items() for c, w in pairs]
+        inputs = [(store, url("same-input")) for store, url in stores.items()]
         started = time.monotonic()
-        with ThreadPoolExecutor(len(cases) + len(inputs)) as pool:
+        with ThreadPoolExecutor(PAIRS_AT_ONCE) as pool:
             pairs_done = pool.map(lambda case: pair(cmds, *case[1:], logs), cases)
             inputs_done = pool.map(lambda case: same_input(cmds, case[1]), inputs)
             failures = list(pairs_done)
             input_failures = list(inputs_done)
         for (store, client, worker, _), failure in zip(cases, failures, strict=True):
             verdict = "ok" if failure is None else "FAILED"
-            print(f"{store:5} {client:>10} client, {worker:<10} worker: {verdict}")
+            print(f"{store:8} {client:>10} client, {worker:<10} worker: {verdict}")
             if failure is not None:
                 print(failure)
         for (store, _), failure in zip(inputs, input_failures, strict=True):
             verdict = "ok" if failure is None else "FAILED"
-            print(f"{store:5} the same input written by each host: {verdict}")
+            print(f"{store:8} the same input written by each host: {verdict}")
             if failure is not None:
                 print(failure)
         print(f"{len(cases)} pairs in {time.monotonic() - started:.1f} s")
