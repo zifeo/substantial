@@ -31,6 +31,7 @@ Substantial 0.7.0 stores runs in SQLite and Postgres in every host, makes fewer 
 
 - `create` and `open` no longer refuse a sound store, with "the store accepted two creates", when the connection drops while they probe it.
 - A Redis Sentinel or cluster store no longer fails with a `ConfigError` on "no AOF" when it meets a former primary that is loading its new primary's data: it asks again for the primary.
+- A Redis store no longer fails with a `ConfigError` on "no AOF" when it meets a server that has just started and still reads its data: it asks again.
 - In Rust, a `rediss://` URL no longer panics in a crate built with the `redis` feature and without `s3`.
 - `history` gives every double of a value as it was recorded: about one in five came back as its neighbor, `12.393315929284109` for `12.393315929284107`, in every host. So did the values a Wasm workflow in Rust reads, its input, messages and step values: build it again on this release. The Rust crate asks for exact doubles itself, instead of relying on a dependency that does.
 - In Python and Rust, `start`, a child's start and `continue_as_new` refuse an input holding a double from 2^53 up to 1e21, such as `1e16`, with `InvalidArgument`: canonical JSON writes it as an integer past 2^53 - 1, and the run blocked at the first call that carried it on.

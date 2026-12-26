@@ -442,6 +442,20 @@ test("a replica that loads is asked for again, not refused", () => {
   assert.throws(() => checkServer("standalone", "h:1", info("slave", "1", "0")), ConfigError);
 });
 
+test("a server that loads its data is asked again, not refused", () => {
+  // What Valkey 9.2 answers while it reads its AOF at start.
+  for (const topology of ["standalone", "sentinel", "cluster"] as const) {
+    const info = new Map([
+      ["role", "master"],
+      ["loading", "1"],
+      ["aof_enabled", "0"],
+      ["maxmemory_policy", "noeviction"],
+      ["cluster_enabled", topology === "cluster" ? "1" : "0"],
+    ]);
+    assert.throws(() => checkServer(topology, "h:1", info), Transient);
+  }
+});
+
 test("a user denied waitaof is refused as such", async () => {
   const server = await admin();
   const { name, drop } = await user(server, "+@all", "-waitaof");

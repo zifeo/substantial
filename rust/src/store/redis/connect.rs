@@ -376,12 +376,17 @@ impl Connector {
 
     /// The checks at open (I-26): a server that loses or evicts keys is not a store.
     fn check(&self, at: &str, info: &InfoDict) -> Result<(), Failure> {
-        // § htbc4k715.b@exrw3
+        // § htbc4k715.b@9dph3
         let topology = self.location.topology;
         let primary = info.get::<String>("role").as_deref() == Some("master");
         // First: a replica turns its AOF off while it loads what its primary sends it.
         if !primary && topology != Topology::Standalone {
             return Err(Fault::Transient(format!("{at} is no longer the primary")).into());
+        }
+        // A server that starts turns its AOF off while it reads it.
+        // § one htbc4k715.h@ffdde
+        if info.get::<i64>("loading") == Some(1) {
+            return Err(Fault::Transient(format!("{at} is loading its data")).into());
         }
         if info.get::<i64>("aof_enabled") != Some(1) {
             return Err(Failure::Config(format!(
@@ -459,5 +464,23 @@ mod tests {
             check(alone, "slave", 1, 0),
             Err(Failure::Config(_))
         ));
+    }
+
+    /// What Valkey 9.2 answers while it reads its AOF at start.
+    #[test]
+    fn a_server_that_loads_its_data_is_asked_again_not_refused() {
+        for (url, cluster) in [
+            ("redis://h:1/ns?db=0&replicas=0", 0),
+            ("redis+sentinel://h:1/ns?master=m&db=0&replicas=all", 0),
+            ("redis+cluster://h:1/ns?replicas=all", 1),
+        ] {
+            let info = InfoDict::new(&format!(
+                "role:master\r\nloading:1\r\naof_enabled:0\r\nmaxmemory_policy:noeviction\r\ncluster_enabled:{cluster}\r\n"
+            ));
+            let auth = Credentials::None.redis().unwrap();
+            let checked =
+                Connector::new(RedisLocation::parse(url).unwrap(), auth).check("h:1", &info);
+            assert!(matches!(checked, Err(Failure::Fault(Fault::Transient(_)))));
+        }
     }
 }

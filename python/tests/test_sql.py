@@ -537,13 +537,18 @@ async def test_postgres_opens_at_most_its_connections(raw) -> None:
     async with fresh_database(raw) as name:
         store = open_store(on_database(name), "env")
         await store.open()
-        waits = [asyncio.create_task(waiting(store, f"due/{i}/", seconds=5)) for i in range(40)]
+        # The etag of an empty page, asked once: a listing that asked for its own after the writes
+        # below would wait for another change.
+        page = {"start_after": None, "max_keys": 10}
+        empty = (await store.list("due/", **page, wait=ListWait(seconds=0))).etag
+        wait = ListWait(seconds=5, etag=empty)
+        waits = [asyncio.create_task(store.list(f"due/{i}/", **page, wait=wait)) for i in range(40)]
         await asyncio.gather(*(store.create(f"runs/{i}", b"v", expiry=None) for i in range(40)))
         count = "SELECT count(*) FROM pg_stat_activity WHERE datname = $1"
         assert await raw.fetchval(count, name) == 3
         started = time.monotonic()
         await asyncio.gather(*(store.create(f"due/{i}/x", b"", expiry=None) for i in range(40)))
-        assert [await w for w in waits] == [[f"due/{i}/x"] for i in range(40)]
+        assert [(await w).keys for w in waits] == [[f"due/{i}/x"] for i in range(40)]
         assert time.monotonic() - started < 4, "woken, not at the end of the wait"
         await store.close()
 

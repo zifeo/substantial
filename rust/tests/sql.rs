@@ -737,9 +737,18 @@ async fn postgres_opens_at_most_its_connections() {
     on_fresh_database(&raw, async |name| {
         let store = internal::open(&on_database(name), &postgres_credentials(), retry()).unwrap();
         store.open().await.unwrap();
-        let prefix = |i: u32| format!("due/{i}/");
+        // The etag of an empty page, asked once: a listing that asked for its own after the
+        // writes below would wait for another change.
+        let page = store.list("due/", None, 10, wait(0, None)).await.unwrap();
         let waits: Vec<_> = (0..40)
-            .map(|i| waiting(store.clone(), &prefix(i), 5))
+            .map(|i| {
+                let (store, empty) = (store.clone(), page.etag.clone());
+                tokio::spawn(async move {
+                    let prefix = format!("due/{i}/");
+                    let listing = store.list(&prefix, None, 10, wait(5, empty));
+                    listing.await.unwrap().keys
+                })
+            })
             .collect();
         let write = async |key: String| store.create(&key, Bytes::new(), None).await.unwrap();
         futures::future::join_all((0..40).map(|i| write(format!("runs/{i}")))).await;
