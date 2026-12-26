@@ -198,7 +198,7 @@ eachAdapter(
     await run.send("note", "hi", { id: "m".repeat(100) });
     assert.equal(await run.result({ timeout: LONG }), "hi");
   },
-  ["file", "s3"],
+  ["file", "s3", "sqlite", "postgres"],
 );
 
 eachAdapter("a step name outside the rules blocks the run", async (store) => {

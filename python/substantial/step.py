@@ -164,7 +164,7 @@ def call_step(
         u = undo
         undo_options = run.StepOptions()
         undo_options.CopyFrom(options)
-        # § a5c1mfs8d@f1crc
+        # § a5c1mfs8d@td1tr
         undo_spec = (lambda value: body_of(u, (value, *args), kwargs), undo_options, heartbeat_ms)
         # § end a5c1mfs8d
         options.undo = True
@@ -172,7 +172,7 @@ def call_step(
     if saga is not None:
         options.saga = saga
     call = run.Call(step=run.Call.Step(name=name, options=options))
-    # § one wv67rmrjm@sg6y6, vjy5p3exq@bph3q
+    # § one wv67rmrjm@434gt, vjy5p3exq@jxet1
     spec = StepSpec(body_of(fn, args, kwargs), undo_spec, heartbeat_ms)
     return shared.future(call, decode_json, spec)
 
@@ -294,27 +294,27 @@ async def attempt(
         # Late, or cancelled: by a cancel that resolved its call, a shutdown, a dropped replay.
         running.abandoned = not isinstance(ended, run.Outcome)
     if ended == "timeout":
-        # § one aym52h8ch@ncjkg, v4n6ja42e@4hw8m
+        # § one aym52h8ch@w1msv, v4n6ja42e@92pfd
         outcome = _failure("StepTimeout", f"attempt past {timeout_ms} ms", True)
     elif ended == "silent":
-        # § one vvp37rp40@eapv4
+        # § one vvp37rp40@j3jh5
         outcome = _failure("StepTimeout", f"no heartbeat within {heartbeat_ms} ms", True)
     else:
         outcome = ended
     # A copy: an attempt left running in its thread charges on, past its end.
-    # § one cvnf47vy8@91arg
+    # § one cvnf47vy8@dzhf9
     return outcome, list(running.charges)
 
 
 async def _outcome(body: StepBody) -> run.Outcome:
-    # § epxcjcz4s@j498q
+    # § epxcjcz4s@namsc
     try:
         value = await body()
         # A sync function such as `lambda: charge(card)` may return a coroutine to await.
         if inspect.isawaitable(value):
             value = await value
     except Permanent as e:
-        # § epxcjcz4s.a@tnj56
+        # § epxcjcz4s.a@c1pa3
         return _failure(type(e).__name__, str(e), False)
     # An abandoned body that unwinds, its outcome dropped: an outcome all the same, so that no task
     # is left with an error no one reads.
@@ -327,5 +327,5 @@ async def _outcome(body: StepBody) -> run.Outcome:
     try:
         return run.Outcome(value=json_value(data))
     except ValueTooLarge as e:
-        # § h8wg39cct.b@j6yz8
+        # § h8wg39cct.b@30k9y
         return _failure(type(e).__name__, str(e), False)

@@ -156,9 +156,6 @@ async def test_create_states_what_is_unknown_or_not_built() -> None:
     for url in ["file//tmp/x", "/tmp/x", "ftp://host/x"]:
         with pytest.raises(ConfigError, match=r"^unknown scheme .* memory://, file:, s3://"):
             await Substantial.create(url)
-    for url in ["sqlite:x.db", "postgres://u@h/db"]:
-        with pytest.raises(ConfigError, match="not available in this host yet"):
-            await Substantial.create(url)
     with pytest.raises(ConfigError, match="give an absolute or relative path"):
         await Substantial.create("file:~/x")
 

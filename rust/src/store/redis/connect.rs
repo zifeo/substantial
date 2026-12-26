@@ -15,8 +15,8 @@ use tokio::time::Instant;
 use super::{RedisLocation, Topology};
 use crate::store::credentials::RedisAuth;
 use crate::store::retry::Fault;
+use crate::store::waiting::CONNECT_TIMEOUT;
 
-pub(super) const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 pub(super) const ATTEMPT_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long a create waits for its AOF fsync on the primary and its replicas.
 pub(super) const WAITAOF_MS: u64 = 5000;
@@ -135,7 +135,7 @@ impl Primary {
     /// An idle connection, or a new one: each operation has its own, since `WAITAOF` blocks the
     /// connection it is sent on and covers the writes sent on it before.
     pub(super) async fn lease(&self, connector: &Connector) -> Result<Lease<'_>, Failure> {
-        // § x2qrbh9jk.a@202ed
+        // § x2qrbh9jk.c@gara4
         let idle = self.idle.lock().expect("never poisoned").pop();
         let conn = match idle {
             Some(conn) => conn,
@@ -197,6 +197,10 @@ impl Connector {
         push: Option<UnboundedSender<PushInfo>>,
     ) -> Result<MultiplexedConnection, Failure> {
         let addr = if self.location.tls {
+            // rustls panics when it must choose a provider: an application may bring none, or two.
+            if rustls::crypto::CryptoProvider::get_default().is_none() {
+                let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+            }
             ConnectionAddr::TcpTls {
                 host: host.to_owned(),
                 port,
@@ -335,7 +339,7 @@ impl Connector {
                 // A primary demoted between INFO and WAITAOF refuses WAITAOF as a replica: a
                 // failover in progress, not a Redis too old, so the node is checked again first.
                 self.check(&at, &InfoDict::new(&node_info(&mut conn).await?))?;
-                // § htbc4k715.b@4vhtc
+                // § htbc4k715.b@486g2
                 return Err(Failure::Config(format!(
                     "{at} has no WAITAOF, which needs Redis 7.2: {e}"
                 )));
@@ -372,8 +376,13 @@ impl Connector {
 
     /// The checks at open (I-26): a server that loses or evicts keys is not a store.
     fn check(&self, at: &str, info: &InfoDict) -> Result<(), Failure> {
-        // § htbc4k715.b@p3z1c
+        // § htbc4k715.b@exrw3
         let topology = self.location.topology;
+        let primary = info.get::<String>("role").as_deref() == Some("master");
+        // First: a replica turns its AOF off while it loads what its primary sends it.
+        if !primary && topology != Topology::Standalone {
+            return Err(Fault::Transient(format!("{at} is no longer the primary")).into());
+        }
         if info.get::<i64>("aof_enabled") != Some(1) {
             return Err(Failure::Config(format!(
                 "{at} has no AOF: set appendonly yes and appendfsync always"
@@ -391,13 +400,10 @@ impl Connector {
             let not = if cluster { "" } else { "not " };
             return Err(Failure::Config(format!("{at} is {not}a cluster node")));
         }
-        if info.get::<String>("role").as_deref() != Some("master") {
-            if topology == Topology::Standalone {
-                return Err(Failure::Config(format!(
-                    "{at} is a replica: name its primary"
-                )));
-            }
-            return Err(Fault::Transient(format!("{at} is no longer the primary")).into());
+        if !primary {
+            return Err(Failure::Config(format!(
+                "{at} is a replica: name its primary"
+            )));
         }
         Ok(())
     }
@@ -418,5 +424,40 @@ impl Connector {
             }
         }
         online
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::Credentials;
+
+    /// A former primary back as a replica: its AOF is off while its primary's data loads.
+    #[test]
+    fn a_replica_that_loads_is_asked_for_again_not_refused() {
+        let check = |url: &str, role: &str, aof: u8, cluster: u8| {
+            let info = InfoDict::new(&format!(
+                "role:{role}\r\naof_enabled:{aof}\r\nmaxmemory_policy:noeviction\r\ncluster_enabled:{cluster}\r\n"
+            ));
+            let auth = Credentials::None.redis().unwrap();
+            Connector::new(RedisLocation::parse(url).unwrap(), auth).check("h:1", &info)
+        };
+        for (url, cluster) in [
+            ("redis+sentinel://h:1/ns?master=m&db=0&replicas=all", 0),
+            ("redis+cluster://h:1/ns?replicas=all", 1),
+        ] {
+            let loading = check(url, "slave", 0, cluster);
+            assert!(matches!(loading, Err(Failure::Fault(Fault::Transient(_)))));
+            assert!(matches!(
+                check(url, "master", 0, cluster),
+                Err(Failure::Config(_))
+            ));
+            assert!(check(url, "master", 1, cluster).is_ok());
+        }
+        let alone = "redis://h:1/ns?db=0&replicas=0";
+        assert!(matches!(
+            check(alone, "slave", 1, 0),
+            Err(Failure::Config(_))
+        ));
     }
 }

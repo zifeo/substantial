@@ -7,7 +7,6 @@ import asyncio
 import hashlib
 import importlib.metadata
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import Any
 
 from redis.asyncio import Redis
@@ -18,15 +17,15 @@ from redis.exceptions import AuthenticationError, NoPermissionError, RedisError,
 
 from substantial.errors import ConfigError, ModuleError
 from substantial.stores.credentials import (
-    REFRESH_BEFORE,
     CredentialsArg,
     Password,
+    ProvidedPassword,
     Provider,
-    provide,
     resolve_password,
 )
-from substantial.stores.redis import ATTEMPT_TIMEOUT, CONNECT_TIMEOUT, WAITAOF_MS, RedisLocation
+from substantial.stores.redis import ATTEMPT_TIMEOUT, WAITAOF_MS, RedisLocation
 from substantial.stores.retry import Permanent, Transient
+from substantial.stores.waiting import CONNECT_TIMEOUT
 
 
 @dataclass(frozen=True)
@@ -47,7 +46,7 @@ class Script:
         return Script(text, hashlib.sha1(text).hexdigest())
 
 
-# § htbc4k715.f@6bqee
+# § htbc4k715.f@c5x47
 CREATE = Script.shipped("create.lua")
 CAS = Script.shipped("cas.lua")
 DELETE = Script.shipped("delete.lua")
@@ -55,34 +54,17 @@ INFO = ("INFO", "persistence", "memory", "replication", "cluster")
 # § end htbc4k715.f
 
 
-class ProviderFailed(Exception):
-    pass
-
-
 class _Provided(CredentialProvider):
-    """A provider's password, asked for at the first connection and again by any connection made
-    within `REFRESH_BEFORE` of its `expires_at`; connections already open keep theirs."""
+    """A provider's password, for redis-py."""
 
     def __init__(self, provider: Provider) -> None:
-        self._provider = provider
-        self._password: Password | None = None
-        self._lock = asyncio.Lock()
+        self._provided = ProvidedPassword(provider)
 
     def get_credentials(self) -> tuple[str, ...]:
         raise NotImplementedError("the Redis store authenticates asynchronously")
 
     async def get_credentials_async(self) -> tuple[str, ...]:
-        async with self._lock:
-            # § kesrnhfsp.c@r3b3n
-            p = self._password
-            if p is None or (
-                p.expires_at is not None and datetime.now(UTC) >= p.expires_at - REFRESH_BEFORE
-            ):
-                try:
-                    p = await provide(self._provider, Password)
-                except Exception as e:
-                    raise ProviderFailed(f"credentials provider: {type(e).__name__}: {e}") from e
-                self._password = p
+        p = await self._provided.get()
         return (p.password,) if p.username is None else (p.username, p.password)
 
 
@@ -114,7 +96,7 @@ class Connector:
         host, _, port = where.rpartition(":")
         # No cap, as in every host: redis-py 8 caps a pool at 100 connections unless given
         # `max_connections`, and raises past it, so it is given one no process reaches.
-        # § x2qrbh9jk.a@mpt5r
+        # § x2qrbh9jk.c@8g0zz
         return Redis(
             host=host.strip("[]"),
             port=int(port),
@@ -127,7 +109,7 @@ class Connector:
             protocol=2,
             **(self._auth if auth else {}),
         )
-        # § end x2qrbh9jk.a
+        # § end x2qrbh9jk.c
 
     async def _address(self) -> str:
         """Where the primary is: the server, or what the sentinels or the cluster nodes say."""
@@ -189,7 +171,10 @@ class Connector:
     def _check(self, where: str, info: dict[str, Any]) -> None:
         """The checks at open (I-26): a server that loses or evicts keys is not a store."""
         topology = self._location.topology
-        # § htbc4k715.b@h6vq5
+        # § htbc4k715.b@c9gt8
+        # First: a replica turns its AOF off while it loads what its primary sends it.
+        if info.get("role") != "master" and topology != "standalone":
+            raise Transient(f"{where} is no longer the primary")
         if info.get("aof_enabled") != 1:
             raise ConfigError(f"{where} has no AOF: set appendonly yes and appendfsync always")
         policy = info.get("maxmemory_policy")
@@ -198,9 +183,7 @@ class Connector:
         if (info.get("cluster_enabled") == 1) != (topology == "cluster"):
             raise ConfigError(f"{where} is {'' if topology != 'cluster' else 'not '}a cluster node")
         if info.get("role") != "master":
-            if topology == "standalone":
-                raise ConfigError(f"{where} is a replica: name its primary")
-            raise Transient(f"{where} is no longer the primary")
+            raise ConfigError(f"{where} is a replica: name its primary")
 
     def replicas(self, info: dict[str, Any]) -> int:
         """The replicas a create waits for: those of the URL, or every one online."""

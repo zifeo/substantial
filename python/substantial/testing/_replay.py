@@ -51,7 +51,7 @@ async def replay(
     copied into an environment's namespace in memory, by get alone, and replayed there
     up to the end of its history, with no step run, and nothing is written to the source. `runs`
     are run ids: for a chain that continued, its run that is live (`RunInfo.run`)."""
-    # § awhhtbr5n@es9eb
+    # § awhhtbr5n@nfda3
     if isinstance(runs, str) or not runs:
         raise InvalidArgument("a replay names at least one run")
     store = open_store(source, credentials)

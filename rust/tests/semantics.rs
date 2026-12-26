@@ -37,7 +37,7 @@ async fn now_sleep_until_and_step_keys() {
             "timed-1/keyed/1",
             "timed-1/keyed/2",
         ];
-        // § rbwstdetg.a@bmtes
+        // § rbwstdetg.a@fkfq7
         assert_eq!(keys, expected, "{}", ns.name);
         worker.shutdown().await.unwrap();
     }
@@ -407,7 +407,7 @@ async fn a_workflow_fails_with_fail_and_blocks_on_its_other_errors() {
         let run = sub.start(&own, ()).await.unwrap();
         let expected = (RunStatus::Failed, "Refused".into(), "not today".into());
         assert_eq!(failure(run.result().timeout(LONG).await), expected);
-        // § dxgjekysz.d@qd26e
+        // § dxgjekysz.d@2qkga
         let run = sub.start(&parsing, ()).await.unwrap();
         let error = blocked(&sub, &parsing, run.chain()).await;
         let message = "parsing the count: invalid digit found in string";

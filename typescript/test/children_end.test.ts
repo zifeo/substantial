@@ -38,11 +38,11 @@ test(
     const run = await env.start(leaving, { fail: false, abandon: false }, { id: "parent" });
     assert.equal(await run.result(), "child");
     await env.settle();
-    // § fca4h4ker@9sftp
+    // § fca4h4ker@8cpnx
     const [status, reason] = await childEnd(env);
     assert.equal(status, "cancelled");
     // § end fca4h4ker
-    // § fca4h4ker.b@r2x9w
+    // § fca4h4ker.b@5e5hr
     const expected = `the parent run ${run.chain} completed`;
     assert.equal(reason, expected);
     // § end fca4h4ker.b
@@ -57,7 +57,7 @@ test(
     await assert.rejects(run.result(), s.RunFailed);
     await env.settle();
     const [status, reason] = await childEnd(env);
-    // § one fca4h4ker.b@zt5fw
+    // § one fca4h4ker.b@25cna
     assert.deepEqual([status, reason], ["cancelled", `the parent run ${run.chain} failed`]);
   }),
 );
@@ -70,7 +70,7 @@ test(
     assert.equal(await run.result(), "child");
     await env.settle();
     const child = env.run(waiter, "child");
-    // § fca4h4ker@yp1d2
+    // § fca4h4ker@ta2r4
     const status = await child.status();
     assert.equal(status, "suspended");
     // § end fca4h4ker

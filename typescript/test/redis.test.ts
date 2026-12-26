@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { test } from "node:test";
 import * as redis from "@redis/client";
 import { createClient } from "@redis/client";
+import { createOn } from "../src/client.ts";
 import {
   ConfigError,
   type Context,
@@ -19,9 +20,20 @@ import {
 } from "../src/mod.ts";
 import { openStore } from "../src/stores/open.ts";
 import { parseRedisUrl, type RedisLocation, WAITAOF_MS } from "../src/stores/redis.ts";
-import { RedisStore } from "../src/stores/redis_store.ts";
+import { checkServer, RedisStore } from "../src/stores/redis_store.ts";
+import { Transient } from "../src/stores/retry.ts";
 import { StoreFailure } from "../src/stores/store.ts";
-import { eachAdapter, eventually, kind, LONG, redisUrl, script, token, value } from "./helpers.ts";
+import {
+  eachAdapter,
+  eventually,
+  kind,
+  LONG,
+  Recording,
+  redisUrl,
+  script,
+  token,
+  value,
+} from "./helpers.ts";
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 
@@ -230,6 +242,110 @@ eachAdapter(
   ["redis", "redis-sentinel", "redis-cluster"],
 );
 
+eachAdapter(
+  "a wait for an end passes over the writes before it",
+  async (store) => {
+    const created = await store.create("runs/c", bytes("0"), undefined);
+    // Its prefix alone: neither its end nor its write is that of `runs/c`.
+    await store.create("runs/c2", bytes("0"), 1);
+    const first = await store.list("runs/c", { maxKeys: 1, wait: { seconds: 0 } });
+    const wait = { seconds: 20, etag: first.etag, ending: true };
+    let done = false;
+    const held = store.list("runs/c", { maxKeys: 1, wait }).finally(() => {
+      done = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const etag = (created as { etag: string }).etag;
+    const written = await store.cas("runs/c", bytes("1"), etag, undefined);
+    assert.notEqual(written, "mismatch");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.ok(!done, "a write without an expiry is no end");
+    const began = performance.now();
+    await store.cas("runs/c", bytes("2"), (written as { etag: string }).etag, 30);
+    const ended = await held;
+    assert.deepEqual(ended.keys, ["runs/c"]);
+    assert.notEqual(ended.etag, first.etag);
+    // Landed before the wait began, an end is answered at once; so is a removal.
+    assert.equal((await store.list("runs/c", { maxKeys: 1, wait })).etag, ended.etag);
+    await store.delete("runs/c");
+    assert.deepEqual((await store.list("runs/c", { maxKeys: 1, wait })).keys, ["runs/c2"]);
+    assert.ok(performance.now() - began < 10_000, "none at its deadline");
+  },
+  ["redis", "redis-sentinel", "redis-cluster"],
+);
+
+test("a client elsewhere reads a head at most three times, however many its commits", async () => {
+  const steps = workflow("steps-waited", async (c: Context) => {
+    for (let i = 0; i < 12; i++) await c.step(`s${i}`, () => i);
+    return 12;
+  });
+  const store = await openStore(await redisUrl("redis"), undefined);
+  const client = new Recording(store);
+  // Two handles, as two processes: the worker of one tells nothing to the waits of the other.
+  const [sub, other] = [await createOn(store), await createOn(client)];
+  const run = await sub.start(steps);
+  const got = client.got.length;
+  const result = other.run(steps, run.chain).result({ timeout: LONG });
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  const worker = script(sub, [steps]);
+  assert.equal(await result, 12);
+  assert.ok(client.got.length - got <= 3, `${client.got.length - got} reads`);
+  await worker.shutdown();
+  await store.close();
+});
+
+/** Bytes changed behind the store's back tell which part of a value a cas wrote. */
+test("a cas over its own write sends what differs", async () => {
+  const url = await redisUrl("redis");
+  const { nodes, namespace } = parseRedisUrl(url);
+  const [host, port] = nodes[0] as [string, number];
+  const admin = createClient({ socket: { host, port } });
+  await admin.connect();
+  const [one, two] = [await openStore(url, undefined), await openStore(url, undefined)];
+  const at = `{${namespace}}:o:k`;
+  const held = async () => {
+    const found = await value(two, "k");
+    return found && Buffer.from(found).toString();
+  };
+  const set = (text: string) => admin.set(at, text);
+  const write = async (on: typeof one, text: string, named: string, expiry?: number) => {
+    const done = await on.cas("k", bytes(text), named, expiry);
+    assert.notEqual(done, "mismatch");
+    return (done as { etag: string }).etag;
+  };
+  try {
+    const first = "0".repeat(5000);
+    const created = await one.create("k", bytes(first), undefined);
+    assert.notEqual(created, "exists");
+    const grown = `1${first.slice(1)}tail`;
+    await set("x".repeat(5000));
+    let named = await write(one, grown, (created as { etag: string }).etag);
+    const parts = `${grown.slice(0, 1024)}${"x".repeat(3072)}${grown.slice(4096)}`;
+    assert.equal(await held(), parts, "the first part and the last alone");
+
+    await set(grown.slice(0, 4000));
+    named = await write(one, `${grown}!`, named);
+    assert.equal(await held(), `${grown}!`, "onto a value of another length");
+    named = await write(one, grown.slice(0, 3000), named);
+    assert.equal(await held(), grown.slice(0, 3000), "a value that shrinks");
+    named = await write(two, first, named);
+    await set("x".repeat(5000));
+    named = await write(one, grown, named);
+    assert.equal(await held(), grown, "over the write of another store");
+    await set("x".repeat(5004));
+    named = await write(one, grown, named, 1);
+    assert.equal(await held(), grown, "a value given an expiry");
+
+    // A key gone while its ETag is still kept: written by ranges, it would come back full of zeros.
+    named = await write(one, first, named);
+    await admin.del(at);
+    assert.equal(await one.cas("k", bytes(grown), named, undefined), "mismatch");
+    assert.equal(await held(), undefined);
+  } finally {
+    await Promise.all([one.close(), two.close(), admin.close()]);
+  }
+});
+
 test("more than 100 waiting listings leave the store answering", async () => {
   const store = await openStore(await redisUrl("redis"), undefined);
   try {
@@ -247,11 +363,11 @@ test("more than 100 waiting listings leave the store answering", async () => {
     );
     await new Promise((resolve) => setTimeout(resolve, 500));
     const began = performance.now();
-    // § x2qrbh9jk.a@kkg55
+    // § x2qrbh9jk.c@yaydb
     assert.equal(await value(store, "other/a"), undefined);
     assert.equal(kind(await store.create("other/a", bytes("a"), undefined)), "created");
     assert.ok(performance.now() - began < 1000, `${performance.now() - began} ms`);
-    // § end x2qrbh9jk.a
+    // § end x2qrbh9jk.c
     assert.equal(returned, 0, "the listings were held meanwhile");
     await Promise.all(held);
   } finally {
@@ -306,6 +422,25 @@ async function user(
   await server.sendCommand(["ACL", "SETUSER", name, "on", ">right", "~*", "&*", ...commands]);
   return { name, drop: async () => void (await server.sendCommand(["ACL", "DELUSER", name])) };
 }
+
+test("a replica that loads is asked for again, not refused", () => {
+  // A former primary back as a replica, as its primary's data loads: its AOF is off until then.
+  const info = (role: string, aof: string, cluster: string) =>
+    new Map([
+      ["role", role],
+      ["aof_enabled", aof],
+      ["maxmemory_policy", "noeviction"],
+      ["cluster_enabled", cluster],
+    ]);
+  for (const [topology, cluster] of [
+    ["sentinel", "0"],
+    ["cluster", "1"],
+  ] as const) {
+    assert.throws(() => checkServer(topology, "h:1", info("slave", "0", cluster)), Transient);
+    assert.throws(() => checkServer(topology, "h:1", info("master", "0", cluster)), ConfigError);
+  }
+  assert.throws(() => checkServer("standalone", "h:1", info("slave", "1", "0")), ConfigError);
+});
 
 test("a user denied waitaof is refused as such", async () => {
   const server = await admin();

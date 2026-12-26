@@ -242,13 +242,13 @@ export class RunContext implements Context {
     if (decode !== undefined && typeof decode !== "function") {
       throw new InvalidArgument("decode is a function");
     }
-    // § one c5kkpjdz5.a@2rgde
+    // § one c5kkpjdz5.a@zskjk
     const deadline = (await this.now()).getTime() + timeout.ms;
     for (;;) {
       // Not ready is the recorded `null`, which `decode` never sees.
-      // § one c5kkpjdz5.b@6jyhg
+      // § one c5kkpjdz5.b@gzsmy
       const value = await this.step(name, fn, retry === undefined ? {} : { retry });
-      // § c5kkpjdz5@5sdgp
+      // § c5kkpjdz5@yqr45
       if (value !== null && value !== undefined) {
         return decode === undefined ? (value as T) : decode(value);
       }
@@ -309,13 +309,13 @@ export class RunContext implements Context {
     };
     const counts = this.#shared.receivesOf(name);
     if (timeout !== undefined) {
-      // § one p6tzbmjaq.a@2ks39
+      // § one p6tzbmjaq.a@g2ryx
       if (counts.plain > 0) throw bothPending(name);
       return this.#receiveWithin(name, timeout, decoded, counts);
     }
-    // § one p6tzbmjaq.a@9krm7
+    // § one p6tzbmjaq.a@dap0z
     if (counts.timed > 0) throw bothPending(name);
-    // § p6tzbmjaq@h0rrx
+    // § p6tzbmjaq@vcvhv
     const received = this.#shared.future<T>(makeCall({ case: "receive", value: name }), decoded);
     counts.taken += 1;
     // § end p6tzbmjaq
@@ -354,7 +354,7 @@ export class RunContext implements Context {
       });
       counts.bound = true;
     }
-    // § p6tzbmjaq@93x2t
+    // § p6tzbmjaq@m4mrf
     let claimed = false;
     // Claiming in the predicate keeps two receives woken by one message from both taking it.
     const claim = () => {
@@ -442,7 +442,7 @@ export class RunContext implements Context {
     const { workflow } = known(options, ["workflow"], "continueAsNew");
     // § one aaev3rs1q.b@577br
     const data = inputObject(input);
-    // § gjnefe4w6@6g4gk
+    // § gjnefe4w6@bg3y9
     if (workflow === undefined) throw new ContinuedAsNew(undefined, undefined, data);
     if (!(workflow instanceof Workflow)) {
       throw new InvalidArgument(`continueAsNew takes a workflow, not ${workflow}`);
@@ -451,7 +451,7 @@ export class RunContext implements Context {
   }
 
   async cancel(reason: string): Promise<never> {
-    // § dxgjekysz.c@x3dmv
+    // § dxgjekysz.c@kb6je
     throw new Cancelled(text(reason, "a reason"));
   }
 }

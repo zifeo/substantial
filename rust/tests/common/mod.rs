@@ -431,8 +431,8 @@ pub struct Namespace {
 }
 
 /// The lock every test process of the machine takes, whatever its host, as Python's
-/// `failover_exclusion` does: shared by a test that uses the Redis stores, exclusive by one that
-/// stops their containers or changes a server's configuration. The kernel releases it if the
+/// `failover_exclusion` does: shared by a test that uses the Redis or Postgres stores, exclusive by
+/// one that stops their containers or changes a server's configuration. The kernel releases it if the
 /// process dies.
 pub struct FailoverLock(#[allow(dead_code)] std::fs::File);
 
@@ -484,6 +484,23 @@ pub fn namespaces() -> Vec<Namespace> {
         _dir: None,
         _failover: None,
     });
+    #[cfg(feature = "sqlite")]
+    {
+        let (url, dir) = sqlite_url();
+        namespaces.push(Namespace {
+            name: "sqlite",
+            store: internal::open(&url, &Credentials::None, retry()).unwrap(),
+            _dir: Some(dir),
+            _failover: None,
+        });
+    }
+    #[cfg(feature = "postgres")]
+    namespaces.push(Namespace {
+        name: "postgres",
+        store: internal::open(&postgres_url(), &postgres_credentials(), retry()).unwrap(),
+        _dir: None,
+        _failover: Some(failover_lock(false)),
+    });
     #[cfg(feature = "redis")]
     let namespaces = (namespaces.into_iter())
         .chain(REDIS_URLS.map(|(name, _)| Namespace {
@@ -526,7 +543,7 @@ pub fn setting(name: &str) -> String {
 }
 
 /// The URL `variable` names, once each of its hosts accepts a connection.
-fn reached(variable: &str) -> String {
+pub fn reached(variable: &str) -> String {
     let url = setting(variable);
     assert!(!url.is_empty(), "{variable} is empty: run `{UP}`");
     let hosts = url.split_once("://").map_or("", |(_, rest)| rest);
@@ -551,6 +568,32 @@ pub fn s3_credentials() -> Credentials {
     }
 }
 
+/// A database file in a directory of its own, removed with it.
+pub fn sqlite_url() -> (String, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    (format!("sqlite:{}/x.db", dir.path().display()), dir)
+}
+
+/// The user of the Postgres store of the tests, given explicitly as the keys of S3 are.
+pub fn postgres_credentials() -> Credentials {
+    Credentials::Password {
+        password: setting("PGPASSWORD"),
+        username: Some(setting("PGUSER")),
+    }
+}
+
+/// A fresh namespace under the one `SUBSTANTIAL_POSTGRES_URL` names.
+pub fn postgres_url() -> String {
+    under(&reached("SUBSTANTIAL_POSTGRES_URL"))
+}
+
+/// `url` with its namespace replaced by a fresh one under it.
+fn under(url: &str) -> String {
+    let (path, query) = url.split_once('?').unwrap_or((url, ""));
+    let unique = hex::encode(rand::random::<[u8; 8]>());
+    format!("{path}/{unique}?{query}")
+}
+
 /// The variable naming the namespace of each Redis topology.
 pub const REDIS_URLS: [(&str, &str); 3] = [
     ("redis", "SUBSTANTIAL_REDIS_URL"),
@@ -564,10 +607,7 @@ pub fn redis_url(topology: &str) -> String {
         .iter()
         .find(|(name, _)| *name == topology)
         .unwrap_or_else(|| panic!("no Redis topology {topology}"));
-    let url = reached(variable);
-    let (path, query) = url.split_once('?').unwrap_or((&url, ""));
-    let unique = hex::encode(rand::random::<[u8; 8]>());
-    format!("{path}/{unique}?{query}")
+    under(&reached(variable))
 }
 
 pub const S3_URL: &str = "SUBSTANTIAL_S3_URL";

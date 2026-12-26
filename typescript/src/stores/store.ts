@@ -31,6 +31,9 @@ export interface ListWait {
   /** Asks the answer to carry the values of the keys it lists, which a store that cannot leaves
    * out. */
   readonly inline?: boolean;
+  /** Of a listing of one key, its prefix: waits for its end, a write that gave it an expiry or
+   * its removal, rather than for any write. A store that cannot tell answers at any write. */
+  readonly ending?: boolean;
 }
 
 export interface ListOptions {
@@ -52,7 +55,7 @@ export interface Listing {
 
 /** An adapter scoped to its namespace: keys are relative to it. */
 export interface Store {
-  // § karttrcdb@qxyty
+  // § karttrcdb@0pf5h
   readonly capabilities: Capabilities;
   /** Connects, throwing `ConfigError` on a store the adapter cannot use; the operations connect
    * too when it was not called. */
@@ -60,7 +63,7 @@ export interface Store {
   /** Atomic and exclusive: of concurrent creates of a key, exactly one is created. */
   create(key: string, data: Uint8Array, expiry: number | undefined): Promise<Create>;
   /** Replaces the value whose ETag is `etag`, atomically with every other operation on `key`. */
-  // § one kkad6aqxp@0c8sb
+  // § one kkad6aqxp@fqt7y
   cas(key: string, data: Uint8Array, etag: string, expiry: number | undefined): Promise<Cas>;
   get(key: string): Promise<StoreObject | undefined>;
   /** Keys under `prefix` and after `startAfter`, in byte order of the full key. */
@@ -121,7 +124,7 @@ export function refuseWait(wait: ListWait | undefined): void {
 
 /** Refuses an expiry outside 1 to `EXPIRY_MAX_DAYS` days, which no store could keep. */
 export function checkDays(expiry: number | undefined): void {
-  // § r4rsq6spn.c@3e9t3
+  // § r4rsq6spn.c@dffs2
   if (
     expiry !== undefined &&
     !(Number.isInteger(expiry) && expiry >= 1 && expiry <= EXPIRY_MAX_DAYS)

@@ -24,6 +24,7 @@ from substantial.errors import (
     InvalidArgument,
     LayoutError,
     ProtocolError,
+    RunBlocked,
     RunEnded,
     RunExists,
     RunFailed,
@@ -41,6 +42,7 @@ from substantial.settings import Settings
 from substantial.stores import Object, Store, StoreFailure, open_store
 from substantial.stores.credentials import CredentialsArg
 from substantial.stores.s3 import listing_changed
+from substantial.stores.waiting import Waiters
 from substantial.worker import Worker
 from substantial.workflow import Workflow, Workflows
 
@@ -155,6 +157,8 @@ class Substantial:
         self._workers: weakref.WeakSet[Worker] = weakref.WeakSet()
         # The futures of the `result` waits in progress, given the error of a worker that dies.
         self._waits: set[asyncio.Future[BaseException]] = set()
+        # The same waits by the head they wait on, woken by the end a worker of this handle writes.
+        self._ends = Waiters()
 
     async def close(self) -> None:
         """Closes the store, its connections included."""
@@ -255,6 +259,7 @@ class Substantial:
             settings,
             self._worker_died,
             self._metering,
+            self._ends,
         )
         self._workers.add(worker)
         return worker
@@ -292,7 +297,7 @@ class Substantial:
         if not isinstance(workflow, Workflow):
             # § bxb0ygj7m@va48c
             raise InvalidArgument(f"start takes a workflow, not {workflow!r}")
-        # § h8wg39cct.a@pxbza
+        # § h8wg39cct.a@j5enx
         data_input = input_object(input)
         # § end h8wg39cct.a
         check_key("workflow name", workflow.name)
@@ -408,7 +413,7 @@ class Substantial:
                     f"{applied}, not {wanted}"
                 )
         # § end ey8zhz0kq.b
-        # § ey8zhz0kq.a@2fz8g
+        # § ey8zhz0kq.a@2pb8m
         run = await self._start(workflow, None, id, None, None, upgrade=True)
         await run.send("schedule", wanted, id=message_id(wanted))
         # § end ey8zhz0kq.a
@@ -471,6 +476,15 @@ def _check_timeout(timeout: timedelta | None) -> None:
         raise InvalidArgument(f"timeout is not negative: {timeout}")
     if timeout is not None:
         millis(timeout)
+
+
+def _check_raise_on_block(raise_on_block: bool) -> None:
+    if not isinstance(raise_on_block, bool):
+        raise InvalidArgument(f"raise_on_block is a bool, not {raise_on_block!r}")
+
+
+# How long before its timeout, at most, a `result` reads whether the run is blocked.
+_LAST_LOOK_S = 0.5
 
 
 def _max_interval(max_interval: timedelta | None) -> float:
@@ -685,19 +699,53 @@ class Run[R]:
             raise StoreError(value.message)
         return decode_json(value)
 
+    async def _raise_if_blocked(self) -> None:
+        state = await self._state()
+        if state.HasField("blocked"):
+            # § hzew2nw4v.a@509kt
+            error, retry_at = state.blocked.error, state.blocked.retry_at
+            raise RunBlocked(state.run, Failure.from_proto(error), _datetime(retry_at))
+
+    async def _blocked(self) -> Failure | None:
+        state = await self._state()
+        return Failure.from_proto(state.blocked.error) if state.HasField("blocked") else None
+
+    async def _last_look(self, timeout: timedelta) -> Failure | None:
+        """What blocks the run just before `timeout` passes, which cuts this read as any other."""
+        seconds = timeout.total_seconds()
+        await asyncio.sleep(seconds - min(_LAST_LOOK_S, seconds / 2))
+        try:
+            return await self._blocked()
+        except (StoreError, RunNotFound):
+            return None
+
+    def _timed_out(self, timeout: timedelta | None, blocked: Failure | None) -> WaitTimeout:
+        # § hzew2nw4v.b@f9pjg
+        return WaitTimeout(f"run {self.chain} did not end within {timeout}", blocked=blocked)
+
     async def result(
-        self, *, timeout: timedelta | None = None, max_interval: timedelta | None = None
+        self,
+        *,
+        timeout: timedelta | None = None,
+        max_interval: timedelta | None = None,
+        raise_on_block: bool = False,
     ) -> R:
         """The value the chain ended with, waited for through its continuations; raises
         `RunFailed` if it failed or was cancelled, `WaitTimeout` when `timeout` passes first.
-        Polls double their interval up to `max_interval`, 30 s unless given."""
+        A run blocked by an error of its code has not ended: the wait goes on until a fix is
+        deployed, or with `raise_on_block` raises `RunBlocked`, at once if the run is blocked
+        already. Polls double their interval up to `max_interval`, 30 s unless given."""
         _check_timeout(timeout)
+        _check_raise_on_block(raise_on_block)
         cap = _max_interval(max_interval)
         died: asyncio.Future[BaseException] = asyncio.get_running_loop().create_future()
         self._sub._waits.add(died)
+        ends = self._sub._ends
+        written: tuple[str, asyncio.Event] | None = None
+        look = None if timeout is None else asyncio.create_task(self._last_look(timeout))
         try:
             async with asyncio.timeout(None if timeout is None else timeout.total_seconds()):
-                # § y025f8qen@6q19h
+                # § y025f8qen@3jzm9
                 delay, last, etag = min(0.01, cap), None, None
                 # § end y025f8qen
                 head: tuple[str, Object] | None = None
@@ -705,46 +753,89 @@ class Run[R]:
                 same = False
                 while True:
                     if not same:
-                        # § y025f8qen.b@6a687
+                        # § y025f8qen.b@etmt2
                         # A chain removed meanwhile, its retention passed, ends the wait with
                         # `RunNotFound`: the head is the chain's, so every poll reads it.
                         ended, value = await self._ended(last, head)
                         if ended:
                             return value
                         last = value.run
-                    # § one y025f8qen.g@gsqd5
+                        # § one y025f8qen.j@sd0xc
+                        if raise_on_block:
+                            await self._raise_if_blocked()
+                    if written is None:
+                        # An end written since the read above is seen by the next one, which the
+                        # first wait is too short to hold back.
+                        written = value.result_key, await ends.watch(value.result_key)
+                    # § one y025f8qen.h@k8v67
                     if self._sub._store.capabilities.wait:
                         # The first listing waits for nothing: it takes the etag the next one
                         # waits on, and the read after it sees any commit that landed before it.
-                        # § one hnjtggsx7.a@qmyhc
-                        listed, inlined = await self._listing_changed(value.result_key, etag, died)
+                        # § one hnjtggsx7.a@66v0v
+                        listed, inlined = await self._listing_changed(
+                            value.result_key, etag, died, written[1], ending=not raise_on_block
+                        )
                         same, etag = listed == etag, listed
-                        # § y025f8qen.f@7m3a5
+                        # § y025f8qen.f@pfmn1
                         head = None if same or inlined is None else (value.result_key, inlined)
                     else:
-                        await asyncio.wait({died}, timeout=delay)
-                        # § y025f8qen@9gvrd
+                        await self._first(died, written[1], timeout=delay)
+                        # § y025f8qen@0yvnk
                         delay = min(delay * 2, cap)
                     if died.done():
                         raise died.result()
+                    if written[1].is_set():
+                        # § y025f8qen.i@xee5q
+                        written[1].clear()
+                        # The listing may have answered with the head before the end.
+                        same, head = False, None
         except TimeoutError:
-            raise WaitTimeout(f"run {self.chain} did not end within {timeout}") from None
+            blocked = look.result() if look is not None and look.done() else None
+            raise self._timed_out(timeout, blocked) from None
         finally:
+            if look is not None:
+                look.cancel()
             self._sub._waits.discard(died)
+            if written is not None:
+                ends.unwatch(*written)
+
+    @staticmethod
+    async def _first(
+        died: asyncio.Future[BaseException],
+        written: asyncio.Event,
+        *others: asyncio.Future[Any],
+        timeout: float | None = None,
+    ) -> None:
+        """Returns once a worker of this handle died or wrote the end, one of `others` is done, or
+        `timeout` passed."""
+        end = asyncio.ensure_future(written.wait())
+        try:
+            await asyncio.wait(
+                {died, end, *others}, timeout=timeout, return_when=asyncio.FIRST_COMPLETED
+            )
+        finally:
+            end.cancel()
 
     async def _listing_changed(
-        self, key: str, etag: str | None, died: asyncio.Future[BaseException]
+        self,
+        key: str,
+        etag: str | None,
+        died: asyncio.Future[BaseException],
+        written: asyncio.Event,
+        *,
+        ending: bool,
     ) -> tuple[str | None, Object | None]:
-        """The etag of a listing of the head `key`, waited on until it differs from `etag`, with
-        the head when the listing carried it; `None` when a worker of this namespace died
-        first."""
-        waiting = asyncio.ensure_future(listing_changed(self._sub._store, key, etag))
+        """The etag of a listing of the head `key`, waited on until its end, or without `ending`
+        any write of it, changes it from `etag`, with the head when the listing carried it; `etag`
+        itself when a worker of this handle died or wrote the end first."""
+        listing = listing_changed(self._sub._store, key, etag, ending=ending)
+        waiting = asyncio.ensure_future(listing)
         try:
-            await asyncio.wait({died, waiting}, return_when=asyncio.FIRST_COMPLETED)
+            await self._first(died, written, waiting)
         finally:
             waiting.cancel()
         if not waiting.done() or waiting.cancelled():
-            return None, None
+            return etag, None
         try:
             return waiting.result()
         except StoreFailure as e:

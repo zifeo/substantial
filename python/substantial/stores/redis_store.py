@@ -26,10 +26,10 @@ from substantial.stores.base import (
     check_all_days,
     check_days,
 )
-from substantial.stores.credentials import CredentialsArg
+from substantial.stores.credentials import CredentialsArg, ProviderFailed
+from substantial.stores.kept import Kept, ranges
 from substantial.stores.redis import (
     ATTEMPT_TIMEOUT,
-    MAX_WAIT_SECONDS,
     RECOUNT_EVERY,
     WAITAOF_MS,
     RedisLocation,
@@ -40,10 +40,10 @@ from substantial.stores.redis_connect import (
     DELETE,
     Connector,
     Primary,
-    ProviderFailed,
 )
 from substantial.stores.redis_notify import Notifications
 from substantial.stores.retry import STORE_RETRY, Ambiguous, Fault, Permanent, Transient
+from substantial.stores.waiting import list_waiting
 
 
 def _expiry_ms(expiry: int | None) -> int:
@@ -53,20 +53,12 @@ def _expiry_ms(expiry: int | None) -> int:
 
 
 def _sha1_etag(data: bytes) -> str:
-    """The ETag of a value: the digest the compare-and-set script computes with `redis.sha1hex`."""
+    """The ETag of a value: the digest the scripts keep, which `redis.sha1hex` computes too."""
     return hashlib.sha1(data).hexdigest()
 
 
-def _page_etag(keys: list[str], etags: list[bytes | None], more: bool) -> str:
-    """The etag of a waiting listing's page: its keys, their ETags, and whether more follow, so a
-    page changes when a key under it is added, removed or rewritten."""
-    digest = hashlib.sha256()
-    for key, etag in zip(keys, etags, strict=True):
-        for part in (key.encode(), etag or b""):
-            digest.update(len(part).to_bytes(8, "big"))
-            digest.update(part)
-    digest.update(bytes([more]))
-    return digest.hexdigest()[:16]
+# What `cas.lua` answers when it wrote nothing and needs the whole value.
+SEND_WHOLE = 2
 
 
 class RedisStore:
@@ -86,7 +78,7 @@ class RedisStore:
         if not isinstance(location, RedisLocation):
             raise ConfigError(f"a Redis store needs a RedisLocation, not {location!r}")
         self._location = location
-        # § htbc4k715.d@99ekj
+        # § htbc4k715.d@3xn8k
         tag = f"{{{location.namespace}}}"
         # § end htbc4k715.d
         self._object = f"{tag}:o:".encode()
@@ -95,6 +87,7 @@ class RedisStore:
         self._expiries = f"{tag}:e"
         self._etags = f"{tag}:t"
         self._channel = f"{tag}:c"
+        self._kept = Kept()
         cluster = location.topology == "cluster"
         self._publish = "SPUBLISH" if cluster else "PUBLISH"
         self._connector = Connector(location, credentials, key_slot(self._index.encode()))
@@ -207,26 +200,41 @@ class RedisStore:
         await self._replicas(primary)
         async with primary.client.client() as conn:
             keys = (self._key(key), self._index, self._fence, self._expiries, self._etags)
-            created = await conn.evalsha(
-                CREATE.sha, 5, *keys, key, data, self._channel, self._publish, _expiry_ms(expiry)
-            )
-            outcome: Create = Created(_sha1_etag(data)) if created == 1 else "exists"
+            etag = _sha1_etag(data)
+            args = (key, data, self._channel, self._publish, _expiry_ms(expiry), etag)
+            created = await conn.evalsha(CREATE.sha, 5, *keys, *args)
+            outcome: Create = Created(etag) if created == 1 else "exists"
             await self._durable(primary, conn, f"create {key}", created=outcome != "exists")
-            return outcome
+        if created == 1:
+            self._kept.wrote(key, etag, data, expiry)
+        return outcome
 
     async def _put_if_match(
         self, primary: Primary, key: str, data: bytes, etag: str, expiry: int | None
     ) -> Cas:
-        # § rz3se15bd@qy1e9
+        # § rz3se15bd@r9en1
         await self._replicas(primary)
         async with primary.client.client() as conn:
             keys = (self._key(key), self._index, self._fence, self._expiries, self._etags)
-            args = (key, data, etag, _expiry_ms(expiry), self._channel, self._publish)
-            written = await conn.evalsha(CAS.sha, 5, *keys, *args)
-            # § htbc4k715.g@11v02
-            outcome: Cas = Written(_sha1_etag(data)) if written == 1 else "mismatch"
+            new = _sha1_etag(data)
+            head = (etag, _expiry_ms(expiry), self._channel, self._publish, new)
+            written = SEND_WHOLE
+            # § one ksfa1x0et@3jpyv
+            over = self._kept.get(key, etag)
+            # § one naqfm5qr4.a@m88vg
+            if over is not None and expiry is None and len(data) >= len(over):
+                sent = [x for found in ranges(data, over) for x in found]
+                written = await conn.evalsha(CAS.sha, 5, *keys, key, b"", *head, len(over), *sent)
+            if written == SEND_WHOLE:
+                written = await conn.evalsha(CAS.sha, 5, *keys, key, data, *head)
+            # § htbc4k715.g@dd1g2
+            outcome: Cas = Written(new) if written == 1 else "mismatch"
             await self._durable(primary, conn, f"cas {key}", created=outcome != "mismatch")
-            return outcome
+        if written == 1:
+            self._kept.wrote(key, new, data, expiry)
+        else:
+            self._kept.drop(key)
+        return outcome
 
     async def _read(self, primary: Primary, what: str, *command: Any, resolving: bool) -> Any:
         """A read answered once what it saw is durable: a fence written after it on this
@@ -235,10 +243,10 @@ class RedisStore:
         as deletes wait for the same fsync. `resolving` marks the get that resolves an ambiguous
         create, ambiguous again when the fence falls short."""
         async with primary.client.client() as conn:
-            # § htbc4k715.a@0qnrc
+            # § htbc4k715.a@521pp
             pipe = conn.pipeline(transaction=False)
             pipe.execute_command(*command)
-            pipe.incr(self._fence)
+            pipe.execute_command("INCR", self._fence)
             found, _ = await pipe.execute()
             await self._durable(primary, conn, what, created=resolving)
             return found
@@ -260,31 +268,29 @@ class RedisStore:
         if wait is None:
             keys = await self._attempt(what, lambda p: self._page(p, prefix, start_after, max_keys))
             return Listing(keys=keys)
-        if not 0 <= wait.seconds <= MAX_WAIT_SECONDS:
-            raise Permanent(
-                f"a waiting listing waits 0 to {MAX_WAIT_SECONDS} s, not {wait.seconds}"
-            )
-        deadline = asyncio.get_running_loop().time() + wait.seconds
-        while True:
-            # Watching before listing: a key landing after the page wakes the wait.
-            event = await self._notifications.watch(prefix) if wait.seconds else None
-            try:
-                page = await self._attempt(
+
+        async def ended(primary: Primary) -> tuple[list[bytes | None], bool, list[str]]:
+            # Read before the page, whose fence then covers them: an end a failover takes back is
+            # never answered.
+            etags, expires = await self._kept_of(primary, prefix)
+            return etags, expires, await self._page(primary, prefix, start_after, max_keys + 1)
+
+        async def page() -> tuple[list[str], list[bytes | None], bool, bool]:
+            if wait.ending:
+                etags, expires, found = await self._attempt(what, ended)
+                live = found[:1] == [prefix] and not expires
+            else:
+                found = await self._attempt(
                     what, lambda p: self._page(p, prefix, start_after, max_keys + 1)
                 )
-                keys = page[:max_keys]
-                etags = await self._attempt(what, lambda p, listed=keys: self._etags_of(p, listed))
-                etag = _page_etag(keys, etags, len(page) > max_keys)
-                if event is None or etag != wait.etag:
-                    return Listing(keys=keys, etag=etag)
-                try:
-                    async with asyncio.timeout_at(deadline):
-                        await event.wait()
-                except TimeoutError:
-                    return Listing(keys=keys, etag=etag)
-            finally:
-                if event is not None:
-                    self._notifications.unwatch(prefix, event)
+                keys = found[:max_keys]
+                etags = await self._attempt(what, lambda p: self._etags_of(p, keys))
+                live = False
+            keys = found[:max_keys]
+            # Of a key gone since, none is listed.
+            return keys, etags[: len(keys)], live, len(found) > max_keys
+
+        return await list_waiting(self._notifications, prefix, wait, page)
 
     async def open(self) -> None:
         async def connected(_: Primary) -> None:
@@ -296,6 +302,14 @@ class RedisStore:
         if not keys:
             return []
         return await primary.client.hmget(self._etags, keys)
+
+    async def _kept_of(self, primary: Primary, key: str) -> tuple[list[bytes | None], bool]:
+        """The ETag of `key` the scripts keep, and whether it expires."""
+        pipe = primary.client.pipeline(transaction=False)
+        pipe.hmget(self._etags, [key])
+        pipe.zmscore(self._expiries, [key])
+        etags, [instant] = await pipe.execute()
+        return etags, instant is not None
 
     async def create(self, key: str, data: bytes, *, expiry: int | None) -> Create:
         check_days(expiry)
@@ -347,9 +361,11 @@ class RedisStore:
         )
 
     async def delete(self, key: str) -> None:
+        self._kept.drop(key)
+
         async def remove(p: Primary) -> None:
             async with p.client.client() as conn:
-                # § htbc4k715.a@vka4g
+                # § htbc4k715.a@0tpy5
                 keys = (self._key(key), self._index, self._fence, self._expiries, self._etags)
                 await conn.evalsha(DELETE.sha, 5, *keys, key, self._channel, self._publish)
                 await self._durable(p, conn, f"delete {key}", created=False)

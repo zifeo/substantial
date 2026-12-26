@@ -147,14 +147,14 @@ Every wakeup is built from these blocks, one operation at a time:
 |---|---|---|---|---|---|---|
 | open | 0 | 0 | `G + M` | 0 | 0 | get the head unless the worker holds it (`G`, 0 or 1); get each message entry it serves (`M`), which holds the message; list the chain's messages too only when the scan's page stopped inside them |
 | lease | 1 | 1 | 0 | 0 | 0 | the head's cas with the worker's lease, as the replay is about to start its first step attempt; none for a wakeup whose replay starts no step (`K`, 0 or 1, below) |
-| progress commit | 1 | 1 | 0 | 1 | 0 | the head's cas, then a listing of the chain's messages, `queues/<workflow>/due/19700101t000000000z~<chain>~m` |
-| suspension commit | 1 + T | 1 | 0 | 0 | 1 + C + S | due entry at the next timer if any (`T`), or the chain's rest marker at its first wait on messages alone, then the head's cas; delete the due entry it was woken by, the `C` message entries it consumed, and a timer entry the run no longer needs (`S`, see `wait_until`) |
+| progress commit | 1 | 1 | 0 | 0 or 1 | 0 | the head's cas, then a listing of the chain's messages, `queues/<workflow>/due/19700101t000000000z~<chain>~`, only once a second passed since the last look at them, a listing or a scan of the workflow. Commits closer than that leave them to the suspension or, while the replay goes on, to one scan of the workflow a second after that look, for all its chains; a store that holds a waiting listing needs no such scan |
+| suspension commit | 1 + T | 1 | 0 | 0 or 1 | 1 + C + S | due entry at the next timer if any (`T`), or the chain's rest marker at its first wait on messages alone, then the head's cas; delete the due entry it was woken by, the `C` message entries it consumed, and a timer entry the run no longer needs (`S`, see `wait_until`); then, only after progress commits that listed nothing, a listing of the chain's messages, those found starting its next wakeup at once |
 | end commit | 1 + E | 1 + E | 0 | 1 | 1 + C + S + R | the head's cas with the run's own retention as its expiry, whatever its children do; for a later run of its chain the end is two-phase, the head pending, the pointer's expiry, the head's (`E`, 0 or 2 cas); list `watch/<chain>/`; delete the rest marker of a chain that waited on messages alone (`R`, 0 or 1), the due entry and the messages it consumed |
 | watchers told | `V` | 0 | `V` | 0 | `V` | after the end's last write, for each of the `V` chains awaiting it: get its head, create its message, delete its key; a continuation carries each watcher instead |
 | effects | `F` | 1 | 0 | 0 | 0 | a commit with effects writes the head pending, then its `F` effects (a child's head and due entry, a message's due entry), then the cas that clears the pending |
 | renewal | 1 | 1 | 0 | 0 | 0 | the lease written again every `claim_ttl / 2` while the replay runs or the run lingers, and once more, its lease cleared, when a lingering run is let go |
 
-- With `commit_every` 0, each step is committed before the next step starts or the run waits on steps: a progress commit, 2 operations. The step before a suspension or the end lands in that commit. Measured: a run of 0 steps costs 4 operations, of 1 step 5, each further step 2.
+- With `commit_every` 0, each step is committed before the next step starts or the run waits on steps: a progress commit, 1 operation, or 2 when it lists the chain's messages, at most once a second. The step before a suspension or the end lands in that commit. Measured: a run of 0 steps costs 4 operations, of 1 step 5, each further step 1, or 2 for steps of 1.1 s.
 - A run whose first replay records nothing (it waits on a message at once) commits an empty segment without a due entry: its first wakeup is 4 operations, the head's GET, its rest marker, the cas, and the delete of its due entry, and `status` reads it `suspended`. The segment counts toward `continue_as_new_after` like any other.
 - A wakeup of a chain whose run already ended (a leftover due entry) reads the head and redoes its end's last steps: it lists the watchers and deletes the entry, 3 operations.
 - A wakeup of a removed id (a due entry created late, after the head's expiry) gets the head, missing, and deletes its entry: 2 operations, measured.
@@ -171,7 +171,7 @@ What each call adds, at `commit_every` 0, on top of the open and the commit of i
 
 | Verb | PUT | GET | LIST | DELETE | Notes |
 |---|---|---|---|---|---|
-| step | 1 | 0 | 1 | 0 | a progress commit, the head's cas and a message listing, as the next step starts; none for the step before a suspension or the end |
+| step | 1 | 0 | 0 or 1 | 0 | a progress commit, the head's cas, and a message listing at most once a second, as the next step starts; none for the step before a suspension or the end |
 | step, `commit_every` > 0 | 0 | 0 | 0 | 0 | steps within the span share a commit; measured 3 steps at `1h`: 5 operations, as 1 step |
 | step retry | 1 | 0 | 0 | 0 | the failed attempt and its backoff land in one suspension commit, its due entry at the backoff; then a wakeup at its time |
 | step running long | `t / (claim_ttl / 2)` | 0 | 0 | 0 | renewals of the lease, each a cas; measured 4 to 6 in 1.2 s at `claim_ttl` 400 ms |
@@ -186,12 +186,12 @@ What each call adds, at `commit_every` 0, on top of the open and the commit of i
 | `send` from a workflow | 1 + 1 | 1 | 0 | 0 | before the commit, get the chain's head; after it, the message's due entry and the cas that clears the pending. To a chain that ended or does not exist, `RunEnded` or `RunNotFound` at the call, 1 GET, and nothing created |
 | `publish` | 0 | 0 | 0 | 0 | the value rides in the head's cas of the commit |
 | `poll`, a try not ready | 3 | 0 | 0 | 1 | a step and a sleep: each try is a wakeup of its own, the lease, the timer's due entry and the suspension's cas, the served entry deleted, measured; the try that is ready ends it as a step does |
-| `schedule`, a fire | 3 | 0 | 3 | 0 | the plan's step, the fire and the body's step, each landing in a progress commit, the published value in the head; measured from the fire's timer to the next suspension, the body running one step: PUT 6 (5 cas), LIST 3, DELETE 1, a wakeup, the lease, 3 progress commits (the plan's step, the fire, the body's step), the next timer's due entry, the suspension's cas |
+| `schedule`, a fire | 3 | 0 | 0 to 3 | 0 | the plan's step, the fire and the body's step, each landing in a progress commit, the published value in the head; measured from the fire's timer to the next suspension, the body running one step: PUT 6 (5 cas), LIST 0, DELETE 1, a wakeup, the lease, 3 progress commits (the plan's step, the fire, the body's step), the next timer's due entry, the suspension's cas |
 | `iterate` | 0 | 0 | 0 | 0 | no operation per iteration; a continuation when the history passes `continue_as_new_after` |
 | `continue_as_new` | 4 | 0 | 0 | 1 | 4 writes: the next run's wakeup, the head with the next run (a cas), the archive, the pointer; the next run is replayed in the same wakeup, its first write clearing the pending, and its wakeup deleted with the served one; its end, two-phase, writes the pointer's expiry too, 2 cas more |
 | `c.result(chain)` | 1 | 2 | 0 | 0 | before the commit: get the chain's head, create `watch/<chain>/<own chain>`, get the head again, which catches an end written meanwhile. A chain that ended answers at once, 1 GET; no chain or a removed one raises `RunNotFound`, 1 GET. The end's message then wakes the run, as a child's does. The same chain again in the run costs nothing |
 | `child.cancel` | 1 + 1 | 1 | 0 | 0 | as a `send` from a workflow to the child: before the commit, get the child's head; after it, the `substantial.cancel` message and the cas that clears the pending. A child that ended raises `RunEnded` at the call, 1 GET. Then the child pays a cancelled end |
-| an end that cancels children: `cancel`, from inside or a client, or a completed or failed end whose chain started a child it left running | 1 per running child not abandoned | 1 per child | 0 | 0 | the end writes its head pending with its expiry, reads each child's head and sends each running child not started with `abandon` `substantial.cancel`, then clears the pending. Each child pays a cancelled end, PUT 3 (2 cas), GET 1, LIST 1, DELETE 2, whose notice wakes the ended parent: it reads its head, lists its watchers again and deletes the notice and its entry, GET 1, LIST 1, DELETE 2, writing nothing. Measured the same for a completed, a failed and a cancelled end, with 1 and 3 children |
+| an end that cancels children: `cancel`, from inside or a client, or a completed or failed end whose chain started a child it left running | 1 per running child not abandoned | 1 per child | 0 | 0 | the end writes its head pending, reads each child's head and sends each running child not started with `abandon` `substantial.cancel`, then clears the pending with its expiry. Each child pays a cancelled end, PUT 3 (2 cas), GET 1, LIST 1, DELETE 2, whose notice wakes the ended parent: it reads its head, lists its watchers again and deletes the notice and its entry, GET 1, LIST 1, DELETE 2, writing nothing. Measured the same for a completed, a failed and a cancelled end, with 1 and 3 children |
 | `rollback`, saga, undo | 0 | 0 | 0 | 0 | an undo is a step; the undos of a rollback ride in its end commit |
 
 ## Retention and expiry
@@ -212,11 +212,12 @@ Each line is one wakeup, a worker serving 1 workflow. PUT counts creates and cas
 |---|---|---|---|---|---|---|---|---|
 | 0 steps | start to end | 1 | 1 | 1 | 1 | 1 | 4 | 4 |
 | 1 step | start to end | 2 | 2 | 1 | 1 | 1 | 5 | 5 |
-| 3 steps | start to end | 4 | 4 | 1 | 3 | 1 | 9 | 9 |
-| 3 steps, sleep, end | start: 3 steps, suspend | 5 | 4 | 1 | 2 | 1 | 9 | 9 |
+| 3 steps | start to end | 4 | 4 | 1 | 1 | 1 | 7 | 7 |
+| 3 steps of 1.1 s | start to end | 4 | 4 | 1 | 3 | 1 | 9 | 9 |
+| 3 steps, sleep, end | start: 3 steps, suspend | 5 | 4 | 1 | 0 | 1 | 7 | 7 |
 | | timer: end | 1 | 1 | 0 | 1 | 1 | 3 | 3 |
 | receive, 2 steps, end | start: an empty segment, the rest marker | 2 | 1 | 1 | 0 | 1 | 4 | 4 |
-| | message: 2 steps, end | 3 | 3 | 1 | 2 | 2 | 8 | 8 |
+| | message: 2 steps, end | 3 | 3 | 1 | 1 | 2 | 7 | 7 |
 | `wait_until` with timeout | start: suspend | 2 | 1 | 1 | 0 | 1 | 4 | 4 |
 | | message: end, the timer's entry deleted | 1 | 1 | 1 | 1 | 2 | 5 | 4 |
 | parent with a child | parent: start the child, suspend | 5 | 2 | 1 | 0 | 1 | 7 | 7 |
@@ -228,7 +229,7 @@ Each line is one wakeup, a worker serving 1 workflow. PUT counts creates and cas
 | `continue_as_new`, then end | one wakeup: continue, 4 writes, then the next run's end, two-phase | 7 | 4 | 1 | 1 | 2 | 11 | 10 |
 | a step failing once, retried | start: attempt, backoff | 3 | 2 | 1 | 0 | 1 | 5 | 5 |
 | | retry: end | 2 | 2 | 0 | 1 | 1 | 4 | 4 |
-| a step, then `rollback` | start to failed | 3 | 3 | 1 | 2 | 1 | 7 | 7 |
+| a step, then `rollback` | start to failed | 3 | 3 | 1 | 1 | 1 | 6 | 6 |
 | a step, then another failing for good, retried | the retry's first wakeup: get the head, which holds the failed run's events, the lease, the end two-phase | 4 | 4 | 1 | 1 | 1 | 7 | 7 |
 | cancel a parent with a running child | parent: cancelled with its expiry, cancel the child | 3 | 2 | 2 | 1 | 2 | 8 | 8 |
 | | child: cancelled, tell the parent | 3 | 2 | 1 | 1 | 2 | 7 | 7 |
@@ -286,7 +287,7 @@ Values from the presets (I-18):
 | `claim_skew` | 5 s | 5 s | added to takeover time |
 | `linger` | 0 s | 0 s | while a run lingers, a renewal every `claim_ttl / 2`, 240 cas an hour at 30 s, and one cas to let it go; its wakeup within the window spends no GET of its head and no lease, and replays nothing |
 | `lingering` | 1,000 | 1,000 | runs lingering at once per worker, each with its renewals |
-| `commit_every` | 0 s | 0 s | 0: a progress commit (2 operations) as each further step starts; more: steps of the span share one, more rerun after a crash |
+| `commit_every` | 0 s | 0 s | 0: a progress commit (1 operation, a second one at most once a second) as each further step starts; more: steps of the span share one, more rerun after a crash |
 | `continue_as_new_after` | 1,000 segments or 8 MiB | 1,000 segments or 8 MiB | how often a loop continues, 4 writes and a DELETE per continuation; bounds the head every commit uploads |
 | `wait` | 20 s | 20 s | on `b3://`: one waiting listing per workflow per `wait` |
 | `store_retry` | 5 attempts, 100 ms to 5 s | same | requests per failing operation |
@@ -334,12 +335,12 @@ Start, 3 steps, a 1-day sleep, complete; 10,000 runs a month, each kept 30 days 
 | Per run | PUT | GET | LIST | DELETE |
 |---|---|---|---|---|
 | client `start` | 2 | 0 | 0 | 0 |
-| wakeup 1: 3 steps, suspend (4 cas) | 5 | 1 | 2 | 1 |
+| wakeup 1: 3 steps, suspend (4 cas) | 5 | 1 | 0 | 1 |
 | wakeup 2: timer, end (1 cas) | 1 | 0 | 1 | 1 |
-| scans, 2, one per wakeup | 0 | 0 | 2 | 0 |
-| **total** | **8** | **1** | **5** | **2** |
+| scans, 3, one per wakeup and one for the messages the commits did not list | 0 | 0 | 3 | 0 |
+| **total** | **8** | **1** | **4** | **2** |
 
-10,000 runs: 130,000 PUT and LIST, $0.65; 10,000 GET, $0.004. **$0.65 a month**, plus the fleet. With 3 workers serving the workflow, its timer's wakeup runs no step, so each of the two others that read the head before the first commit replays it and its cas answers mismatch (see [Several workers](#several-workers)), plus the fleet of 3. If another worker serves the second wakeup, it gets the head: 1 GET more per run, $0.004 a month. A client waiting on `result()` through the day would add 2,891 GET, about $0.0012 per run, $12 a month.
+10,000 runs: 120,000 PUT and LIST, $0.60; 10,000 GET, $0.004. **$0.60 a month**, plus the fleet. With 3 workers serving the workflow, its timer's wakeup runs no step, so each of the two others that read the head before the first commit replays it and its cas answers mismatch (see [Several workers](#several-workers)), plus the fleet of 3. If another worker serves the second wakeup, it gets the head: 1 GET more per run, $0.004 a month. A client waiting on `result()` through the day would add 2,891 GET, about $0.0012 per run, $12 a month.
 
 ### A polling cron
 
@@ -365,11 +366,11 @@ Start, wait for a payment message, 2 steps, done; 100,000 orders a month, each k
 | client `start` | 2 | 0 | 0 | 0 |
 | wakeup 1: an empty segment, the rest marker (1 cas) | 2 | 1 | 0 | 1 |
 | client `send` of the payment | 1 | 1 | 0 | 0 |
-| wakeup 2: payment, 2 steps, end (3 cas) | 3 | 1 | 2 | 2 |
+| wakeup 2: payment, 2 steps, end (3 cas) | 3 | 1 | 1 | 2 |
 | scans, 2, one per wakeup | 0 | 0 | 2 | 0 |
-| **total** | **8** | **3** | **4** | **3** |
+| **total** | **8** | **3** | **3** | **3** |
 
-100,000 orders: 1,200,000 PUT and LIST, $6.00; 300,000 GET, $0.12. **$6.12 a month**, plus the fleet. The rest marker that lets `runs` list an order waiting for its payment is 100,000 of those PUT, $0.50.
+100,000 orders: 1,100,000 PUT and LIST, $5.50; 300,000 GET, $0.12. **$5.62 a month**, plus the fleet. The rest marker that lets `runs` list an order waiting for its payment is 100,000 of those PUT, $0.50.
 
 ## What a run records of its cost
 
@@ -406,7 +407,7 @@ Measured with small values (an integer per step, an empty input):
 - **Per run, the same operations.** Measured: a 1-step run on a fake b3 server, 5 operations, as on memory.
 - **Idle, more listing requests, each held.** Per worker and workflow: one waiting listing per `wait` (20 s) and one plain listing per `max_idle` (5 min on a waiting store in `service`), 138,240 requests a month against 86,400 on S3 at 30 s. Measured with `wait` 1 s and `max_idle` 3 s: 6 waiting listings and 2 listings in 6 s.
 - **Latency.** A start or message from another process is seen as soon as it lands, instead of within `max_idle`. Measured: with `max_idle` 1 h, a run started by another client ran at once.
-- **`result` waits instead of polling.** The client reads the head and, while the run has not ended, lists the head's key alone with a wait of 0 s for the listing's etag, then holds a waiting listing on that etag, sent again every 20 s: the listing's etag covers the ETags of the keys it lists, so each commit, a cas of the head, ends the wait, and the client reads the head again. A wait that ends on the same etag reads nothing. A chain removed by its expiry changes the listing too, and the read raises `RunNotFound`. An hour waited on a run that commits nothing: 181 listings, 1 for the etag and 180 held, and 1 GET when the server inlines the head, else 2.
+- **`result` waits instead of polling.** The client reads the head and, while the run has not ended, lists the head's key alone with a wait of 0 s for the listing's etag, then holds a waiting listing on that etag, sent again every 20 s: the listing's etag covers the ETags of the keys it lists, so each commit, a cas of the head, ends the wait, and the client reads the head again. A wait that ends on the same etag reads nothing. A chain removed by its expiry changes the listing too, and the read raises `RunNotFound`. An hour waited on a run that commits nothing: 181 listings, 1 for the etag and 180 held, and 1 GET when the server inlines the head, else 2. Redis and SQL stores hold the listing until the end of the run, or 20 s, whatever it commits: a client waiting on a run of 100 steps of 2 KB reads its head 3 times, 0.2 MB, against 100 times and 10.7 MB when each commit ended the wait.
 - **The listing carries the head.** Each of those listings asks for the bodies of the keys it lists (`x-b3-inline-bytes`), and the server answers with the head as the state it listed holds it, with its ETag, so the client reads each commit from the listing that saw it, no GET. A head past 64 KiB, an answer past the server's budget, or a server without the extension leaves the head out, and the client reads it by a GET, 1 per commit; a server that answers 501 to the header gets listings without it from then on, one request more once. A head holds the run's input, recorded values, inbox and published values: the heads of the scenarios `COSTS_MEASURE=1` prints hold 95 to 993 bytes. The tests check, in every host, that a wait reads the head by a GET once however many commits its listings see, and once more per listing that saw a change when the server inlines nothing. Measured: a 1-step run waited on from its start, 1 GET and 2 listings; a run that commits twice during the wait, 1 GET and 3 listings, against 4 GET and 3 listings without bodies.
 - **A connection per held listing.** A worker holds one per workflow it serves, and a client one per `result` waited on. The adapter's connections are not capped in any host, so its other requests never queue behind them.
 - A b3 server is self-hosted: its requests are not billed per request by AWS. What reaches its backends depends on the server.

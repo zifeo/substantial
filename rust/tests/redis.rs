@@ -317,6 +317,7 @@ fn wait(seconds: u32, etag: &Option<String>) -> Option<ListWait> {
         etag: etag.clone(),
         seconds,
         inline: false,
+        ending: false,
     })
 }
 
@@ -368,6 +369,89 @@ async fn a_waiting_listing_returns_as_a_key_lands_without_polling() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_wait_for_an_end_passes_over_the_writes_before_it() {
+    let _shared = (SERVER.read().await, failover_lock(false));
+    for (topology, _) in common::REDIS_URLS {
+        let store = internal::open(&redis_url(topology), &Credentials::None, retry()).unwrap();
+        let bytes = |text: &'static str| Bytes::from_static(text.as_bytes());
+        let created = store.create("runs/c", bytes("0"), None).await.unwrap();
+        let internal::Create::Created { etag } = created else {
+            panic!("{topology}: {created:?}")
+        };
+        // Its prefix alone: neither its end nor its write is that of `runs/c`.
+        store.create("runs/c2", bytes("0"), Some(1)).await.unwrap();
+        let first = store.list("runs/c", None, 1, wait(0, &None)).await.unwrap();
+        let ending = Some(ListWait {
+            ending: true,
+            ..wait(20, &first.etag).unwrap()
+        });
+        let held = tokio::spawn({
+            let (store, ending) = (store.clone(), ending.clone());
+            async move { store.list("runs/c", None, 1, ending).await }
+        });
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let written = store.cas("runs/c", bytes("1"), &etag, None).await.unwrap();
+        let Cas::Written { etag } = written else {
+            panic!("{topology}: {written:?}")
+        };
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert!(!held.is_finished(), "{topology}: no expiry, no end");
+        let started = Instant::now();
+        store
+            .cas("runs/c", bytes("2"), &etag, Some(30))
+            .await
+            .unwrap();
+        let ended = held.await.unwrap().unwrap();
+        assert_eq!(ended.keys, ["runs/c"], "{topology}");
+        assert_ne!(ended.etag, first.etag, "{topology}");
+        // Landed before the wait began, an end is answered at once; so is a removal.
+        let again = store.list("runs/c", None, 1, ending.clone()).await.unwrap();
+        assert_eq!(again.etag, ended.etag, "{topology}");
+        store.delete("runs/c").await.unwrap();
+        let gone = store.list("runs/c", None, 1, ending).await.unwrap();
+        assert_eq!(gone.keys, ["runs/c2"], "{topology}");
+        assert!(started.elapsed() < Duration::from_secs(10), "{topology}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_client_elsewhere_reads_a_head_at_most_three_times_however_many_its_commits() {
+    let _shared = (SERVER.read().await, failover_lock(false));
+    let url = redis_url("redis");
+    let gets = Arc::new(AtomicU32::new(0));
+    let counted = gets.clone();
+    let sub = Substantial::create(&url).await.unwrap();
+    // Two handles, as two processes: the worker of one tells nothing to the waits of the other.
+    let other = Substantial::open(&url)
+        .observe(move |e: &substantial::Observed| {
+            if matches!(e, substantial::Observed::StoreOp(op) if op.op == "get") {
+                counted.fetch_add(1, Ordering::SeqCst);
+            }
+        })
+        .await
+        .unwrap();
+    let steps = Workflow::without_input("steps_waited", |c: Context| async move {
+        for i in 0..12 {
+            c.step(&format!("s{i}"), || async { Ok::<_, Error>(()) })
+                .await?;
+        }
+        Ok(12)
+    });
+    let run = sub.start(&steps, ()).await.unwrap();
+    let before = gets.load(Ordering::SeqCst);
+    let waited = other.run(&steps, run.chain());
+    let result = tokio::spawn(std::future::IntoFuture::into_future(
+        waited.result().timeout(LONG),
+    ));
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let worker = script(&sub, &steps).start().unwrap();
+    assert_eq!(result.await.unwrap().unwrap(), 12);
+    let reads = gets.load(Ordering::SeqCst) - before;
+    assert!(reads <= 3, "{reads} reads");
+    worker.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_waiting_listing_wakes_on_a_cas_of_a_key_it_lists() {
     let _shared = (SERVER.read().await, failover_lock(false));
     for (topology, _) in common::REDIS_URLS {
@@ -412,6 +496,110 @@ async fn a_waiting_listing_wakes_on_a_cas_of_a_key_it_lists() {
     }
 }
 
+/// With the `redis` feature alone nothing else brings rustls a cryptography provider.
+#[tokio::test]
+async fn a_tls_url_to_a_server_without_tls_is_refused() {
+    let url = redis_url("redis").replacen("redis://", "rediss://", 1);
+    let once = internal::StoreRetry {
+        attempts: 1,
+        ..retry()
+    };
+    let store = internal::open(&url, &Credentials::None, once).unwrap();
+    assert!(matches!(store.open().await, Err(Error::StoreError(_))));
+}
+
+/// Bytes changed behind the store's back tell which part of a value a cas wrote.
+#[tokio::test]
+async fn a_cas_over_its_own_write_sends_what_differs() {
+    let _shared = SERVER.read().await;
+    let mut admin = admin().await;
+    let url = redis_url("redis");
+    let open = || internal::open(&url, &Credentials::None, retry()).unwrap();
+    let (one, two) = (open(), open());
+    let ns = RedisLocation::parse(&url).unwrap().namespace;
+    let key = format!("{{{ns}}}:o:k");
+    let mut set = async |bytes: Vec<u8>| {
+        let _: () = redis::cmd("SET")
+            .arg(&key)
+            .arg(bytes)
+            .query_async(&mut admin)
+            .await
+            .unwrap();
+    };
+    let write = async |on: &Arc<dyn Store>, bytes: &[u8], named: &str| {
+        let bytes = Bytes::copy_from_slice(bytes);
+        match on.cas("k", bytes, named, None).await.unwrap() {
+            Cas::Written { etag } => etag,
+            Cas::Mismatch => panic!("the ETag named is current"),
+        }
+    };
+    let held = async || two.get("k").await.unwrap().unwrap().bytes.to_vec();
+
+    let first = vec![b'0'; 5000];
+    let internal::Create::Created { etag } =
+        one.create("k", first.clone().into(), None).await.unwrap()
+    else {
+        panic!("a fresh key");
+    };
+    let mut grown = first.clone();
+    grown[0] = b'1';
+    grown.extend(b"tail");
+    set(vec![b'x'; 5000]).await;
+    let named = write(&one, &grown, &etag).await;
+    let mut parts = grown.clone();
+    parts[1024..4096].fill(b'x');
+    assert_eq!(held().await, parts, "the first part and the last alone");
+
+    // Onto a value of another length than the one named, then onto none: the whole value.
+    set(grown[..4000].to_vec()).await;
+    let named = write(&one, &[&grown[..], b"!"].concat(), &named).await;
+    assert_eq!(held().await, [&grown[..], b"!"].concat());
+    let shorter = write(&one, &grown[..3000], &named).await;
+    assert_eq!(held().await, &grown[..3000], "a value that shrinks");
+    let by_two = write(&two, &first, &shorter).await;
+    set(vec![b'x'; 5000]).await;
+    let by_one = write(&one, &grown, &by_two).await;
+    assert_eq!(held().await, grown, "over the write of another store");
+    set(vec![b'x'; 5004]).await;
+    let Cas::Written { .. } = one
+        .cas("k", grown.clone().into(), &by_one, Some(1))
+        .await
+        .unwrap()
+    else {
+        panic!("the ETag named is current");
+    };
+    assert_eq!(held().await, grown, "a value given an expiry");
+    one.delete("k").await.unwrap();
+}
+
+/// A key gone while its ETag is still kept: written by ranges, it would come back full of zeros.
+#[tokio::test]
+async fn a_cas_by_ranges_brings_no_key_back() {
+    let _shared = SERVER.read().await;
+    let mut admin = admin().await;
+    let url = redis_url("redis");
+    let store = internal::open(&url, &Credentials::None, retry()).unwrap();
+    let ns = RedisLocation::parse(&url).unwrap().namespace;
+    let internal::Create::Created { etag } =
+        store.create("k", vec![0; 3000].into(), None).await.unwrap()
+    else {
+        panic!("a fresh key");
+    };
+    let _: () = redis::cmd("DEL")
+        .arg(format!("{{{ns}}}:o:k"))
+        .query_async(&mut admin)
+        .await
+        .unwrap();
+    assert_eq!(
+        store
+            .cas("k", vec![1; 3000].into(), &etag, None)
+            .await
+            .unwrap(),
+        Cas::Mismatch
+    );
+    assert_eq!(store.get("k").await.unwrap(), None);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn more_than_a_hundred_waiting_listings_leave_room_for_other_operations() {
     let url = redis_url("redis");
@@ -428,7 +616,7 @@ async fn more_than_a_hundred_waiting_listings_leave_room_for_other_operations() 
     }
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(held.iter().all(|h| !h.is_finished()), "every listing waits");
-    // § x2qrbh9jk.a@5sx4h
+    // § x2qrbh9jk.c@85aq8
     let started = Instant::now();
     store
         .create("other/k", Bytes::from_static(b"k"), None)
@@ -640,7 +828,7 @@ async fn an_expiry_is_the_servers_own() {
         at.arg(&expiries).arg("runs/e");
         at.query_async(admin).await.unwrap()
     };
-    // § hxvcx7f2a@8y47t
+    // § hxvcx7f2a@1z19q
     store
         .create("runs/e", Bytes::from_static(b"one"), Some(1))
         .await

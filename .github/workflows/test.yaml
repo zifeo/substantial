@@ -25,6 +25,10 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - run: cargo clippy -p substantial --no-default-features --all-targets -- -D warnings
+      # Each store's feature alone: what one store needs is never left to another's feature.
+      - run: cargo clippy -p substantial --no-default-features --features redis --all-targets -- -D warnings
+      - run: cargo clippy -p substantial --no-default-features --features sqlite --all-targets -- -D warnings
+      - run: cargo clippy -p substantial --no-default-features --features postgres --all-targets -- -D warnings
       - run: cargo clippy -p substantial-wasm-sdk --target wasm32-unknown-unknown --all-targets -- -D warnings
       # The crate for wasm32 and its Wasm workflows: its other examples are native programs.
       - run: cargo clippy -p substantial --target wasm32-unknown-unknown --lib --example bounds --example edges --example failures --example receive_with_timeout --example same_source --example sleep_then_step --example verbs -- -D warnings
@@ -51,7 +55,14 @@ jobs:
           jq -r '.findings[].text' "$RUNNER_TEMP/silcrow.json"
           jq -r '.counts | "\(.errors) error(s), \(.warnings) warning(s), \(.drafts) draft(s)"' "$RUNNER_TEMP/silcrow.json"
           [ "$status" -eq 0 ]
-          jq -e '.counts.warnings == 0 and .counts.drafts == 0' "$RUNNER_TEMP/silcrow.json" > /dev/null
+          # Silcrow has no grammar for SQL yet: that warning alone, on these files alone. Remove once it has.
+          jq -e '
+            ["sql/postgres.sql", "sql/sqlite.sql"] as $fallback
+            | [.findings[]
+                | select(.kind == "draft" or .kind == "warning")
+                | select((.kind == "warning" and .project == "." and (.path | IN($fallback[])) and (.text | contains("has no tested grammar"))) | not)]
+            | if length == 0 then true else (map(.text) | join("\n") | "not allowed:\n" + . | halt_error) end
+          ' "$RUNNER_TEMP/silcrow.json" > /dev/null
 
   rust:
     runs-on: ubuntu-latest
@@ -67,9 +78,37 @@ jobs:
       - run: cargo test --workspace --all-features
       # The memory and directory stores alone, without the AWS SDK.
       - run: cargo test -p substantial --no-default-features
+      # Without the AWS SDK, nothing else gives rustls its cryptography.
+      - run: cargo test -p substantial --no-default-features --features redis --test redis
       - name: Show the logs of the stores
         if: failure()
         run: docker compose -f dev/compose.yaml logs --timestamps
+
+  # The host without the Wasm runner holds no compiler: the core compiled by the build script must
+  # load as it is, on each system. The stores that need no container alone, as macOS runs none.
+  rust-no-compiler:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: rust
+      - uses: Swatinem/rust-cache@v2
+      - name: Check that no compiler is linked
+        shell: bash
+        run: |
+          tree="$(cargo tree --locked -p substantial --no-default-features --features sqlite,testing -e normal --prefix none)"
+          grep -q '^wasmtime ' <<< "$tree"
+          if grep '^cranelift-codegen ' <<< "$tree"; then exit 1; fi
+      - run: cargo test --locked -p substantial --no-default-features --features sqlite,testing
+      # Beside a program's own wasmtime, which turns on more of its features than the build script.
+      - run: cargo test --locked -p substantial --no-default-features --features wasmtime/component-model-async --lib core::module
 
   python:
     runs-on: ubuntu-latest
@@ -178,7 +217,7 @@ jobs:
           .map(([name, range]) => name + '@' + range.match(/[0-9]+[.][0-9]+[.][0-9]+/)[0]).join(' ')")
       - name: Show the versions installed
         run: >-
-          node -p "['@aws-sdk/client-s3', '@redis/client', '@bufbuild/protobuf', 'canonicalize']
+          node -p "['@aws-sdk/client-s3', '@redis/client', 'pg', '@bufbuild/protobuf', 'canonicalize']
           .map((name) => name + '@' + JSON.parse(require('node:fs')
           .readFileSync('node_modules/' + name + '/package.json', 'utf8')).version).join(' ')"
       - run: npx tsc --noEmit

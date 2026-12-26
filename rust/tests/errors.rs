@@ -25,10 +25,8 @@ async fn create_states_what_is_missing_or_unknown() {
         assert!(m.starts_with("unknown scheme"), "{m}");
         assert!(m.contains("memory://, file:, s3://"), "{m}");
     }
-    for url in ["sqlite:x.db", "postgres://u@h/db"] {
-        let m = config_error(Substantial::create(url).await);
-        assert!(m.contains("not available in this host yet"), "{m}");
-    }
+    let m = config_error(Substantial::create("mysql://u@h/db").await);
+    assert!(m.contains("not available in this host yet"), "{m}");
     let home = config_error(Substantial::create("file:~/x").await);
     assert!(home.contains("give an absolute or relative path"), "{home}");
 }

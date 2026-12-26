@@ -11,13 +11,48 @@ use crate::settings::StoreRetry;
 
 /// How one attempt of an operation failed.
 #[derive(Debug)]
-pub(crate) enum Fault {
+pub enum Fault {
     /// Nothing happened; trying again may succeed.
     Transient(String),
     /// A create that may or may not have happened: a timeout, a 5xx, a lost connection.
     Ambiguous(String),
     /// Trying again cannot help: an invalid key, a refused permission.
     Permanent(String),
+}
+
+/// How an attempt failed on a store the adapter checks: a fault, or a store it cannot use, which
+/// is `ConfigError` at open.
+#[cfg(any(feature = "redis", feature = "sqlite", feature = "postgres"))]
+#[derive(Debug)]
+pub enum Failed {
+    Fault(Fault),
+    Config(String),
+}
+
+#[cfg(any(feature = "redis", feature = "sqlite", feature = "postgres"))]
+impl From<Fault> for Failed {
+    fn from(fault: Fault) -> Self {
+        Failed::Fault(fault)
+    }
+}
+
+#[cfg(any(feature = "redis", feature = "sqlite", feature = "postgres"))]
+impl Failed {
+    /// The fault of an attempt after open, where nothing can answer `ConfigError`.
+    pub(crate) fn fault(self) -> Fault {
+        match self {
+            Failed::Fault(fault) => fault,
+            Failed::Config(m) => Fault::Permanent(m),
+        }
+    }
+}
+
+#[cfg(any(feature = "redis", feature = "sqlite", feature = "postgres"))]
+impl std::fmt::Display for Fault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (Fault::Transient(m) | Fault::Ambiguous(m) | Fault::Permanent(m)) = self;
+        f.write_str(m)
+    }
 }
 
 struct Backoff<S> {
@@ -87,6 +122,28 @@ where
             Err(Fault::Transient(e) | Fault::Ambiguous(e)) => backoff.next(&e, true).await?,
         }
     }
+}
+
+/// `with_retry` of a connection at open, where a store the adapter cannot use is `ConfigError`.
+#[cfg(any(feature = "sqlite", feature = "postgres"))]
+pub(crate) async fn open<F, Fut>(policy: StoreRetry, mut connect: F) -> crate::error::Result<()>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<(), Failed>>,
+{
+    use crate::error::Error;
+    let once = || {
+        let connected = connect();
+        async move {
+            match connected.await {
+                Ok(()) => Ok(Ok(())),
+                Err(Failed::Config(m)) => Ok(Err(Error::ConfigError(m))),
+                Err(Failed::Fault(fault)) => Err(fault),
+            }
+        }
+    };
+    (with_retry(policy, once, tokio::time::sleep).await)
+        .unwrap_or_else(|e| Err(Error::StoreError(e.message)))
 }
 
 /// A create that never assumes it won or lost: an ambiguous outcome is followed by a `get`,

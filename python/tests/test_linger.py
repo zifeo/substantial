@@ -130,7 +130,7 @@ async def test_a_drain_lets_lingering_runs_go(memory: Store) -> None:
 
 
 async def test_linger_settings_are_checked(memory: Store) -> None:
-    # § q6qn4p3r6@yrmtd
+    # § q6qn4p3r6@r3tsq
     sub = await Substantial._create(memory)
     lingers = waiter(timedelta(seconds=1))
     with pytest.raises(ConfigError):

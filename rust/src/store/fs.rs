@@ -72,7 +72,7 @@ impl FsStore {
 
     /// Starts a sweep in a thread of its own at open and then daily.
     fn sweep_when_due(&self) {
-        // § qf98sbvzj.a@0t3t7
+        // § qf98sbvzj.a@1cghd
         let now = (self.clock)();
         {
             let mut swept = self.swept.lock().expect("never poisoned");
@@ -116,7 +116,7 @@ fn sync_dir(dir: &Path) -> std::io::Result<()> {
 /// Creates the missing directories between `root` and `dir`, each fsynced in its parent; false
 /// when a sweep removed one of them meanwhile, for the caller to try again.
 fn ensure_dirs(root: &Path, dir: &Path) -> Result<bool, Fault> {
-    // § c7pz5rk26.b@nx3wd
+    // § c7pz5rk26.b@71hk8
     let mut missing = Vec::new();
     let mut at = dir;
     while at != root && !at.is_dir() {
@@ -159,6 +159,9 @@ const TOMBSTONE: i64 = -1;
 /// once it is this old itself; an operation that decides on a read stops and reads again once
 /// it is this old: an older read could predate the removal of a version it relies on.
 const SUPERSEDED_KEPT: Duration = Duration::from_secs(600);
+
+/// Where an opener probes the store: under an id of its own, which no one else ever uses.
+const PROBES: &str = "probe/";
 
 /// The incarnation of a key, drawn at each create: an ETag names it, so no ETag of a removed key
 /// matches the key created again.
@@ -260,7 +263,7 @@ fn gone(at: i64, now: i64) -> bool {
 /// its start, and the next ones are found by name. A version gone when read was superseded, and
 /// is listed again.
 fn latest(dir: &Path) -> Result<Option<(u64, Version)>, Fault> {
-    // § j4b9rkhg8.c@mrtvj
+    // § j4b9rkhg8.c@9ahf1
     'listing: loop {
         let started = Instant::now();
         let Some(mut n) = versions(dir)?.last().copied() else {
@@ -351,7 +354,7 @@ fn linked_at(path: &Path) -> Result<Option<i64>, Fault> {
 /// Removes the versions below the latest whose successor is `SUPERSEDED_KEPT` old at `now`, the
 /// store's clock, the lowest first, so a version is gone only once every version below it is.
 fn clean(dir: &Path, now: i64) -> Result<(), Fault> {
-    // § j4b9rkhg8.b@c1hzf
+    // § j4b9rkhg8.b@6zr9x
     let listed = versions(dir)?;
     let kept = SUPERSEDED_KEPT.as_millis() as i64;
     for pair in listed.windows(2) {
@@ -359,15 +362,37 @@ fn clean(dir: &Path, now: i64) -> Result<(), Fault> {
         if pair[1] != pair[0] + 1 || !superseded {
             break;
         }
-        let path = dir.join(version(pair[0]));
-        match fs::remove_file(&path) {
-            Ok(()) => {}
-            Err(e) if e.kind() == ErrorKind::NotFound => {}
-            Err(e) => return Err(transient("delete", &path)(e)),
-        }
+        remove_version(&dir.join(version(pair[0])))?;
     }
     Ok(())
     // § end j4b9rkhg8.b
+}
+
+/// Empties the versions of `dir` below `n`, a version whose link is durable: their values go, their
+/// names and headers stay until `clean` removes them, which is what an operation in flight decides
+/// on. A read that meets an emptied value finds the next version there, and reads that one.
+///
+/// From the highest down to the first emptied already. Emptied in place, never by writing the name
+/// again, which could bring back one `clean` removed. An error is left alone: the write it follows
+/// is done, and the version goes later, whole.
+fn empty_below(dir: &Path, n: u64) -> Result<(), Fault> {
+    // § j4b9rkhg8.e@cgahp
+    for low in versions(dir)?.into_iter().rev().filter(|v| *v < n) {
+        let emptied = File::options()
+            .write(true)
+            .open(dir.join(version(low)))
+            .and_then(|file| {
+                let whole = file.metadata()?.len() > HEADER as u64;
+                if whole {
+                    file.set_len(HEADER as u64)?;
+                }
+                Ok(whole)
+            });
+        if !matches!(emptied, Ok(true)) {
+            break;
+        }
+    }
+    Ok(())
 }
 
 /// Links `tmp` as the version after the latest of `dir`, given the latest when it reads as
@@ -401,7 +426,7 @@ fn write_after_latest(
 }
 
 fn create(root: &Path, key: &str, bytes: &[u8], at: i64, now: i64) -> Result<Create, Fault> {
-    // § c7pz5rk26@wqyn5
+    // § c7pz5rk26@kcxpt
     check_key(key)?;
     let dir = root.join(key);
     // § one j4b9rkhg8.d@tfcnt
@@ -412,6 +437,7 @@ fn create(root: &Path, key: &str, bytes: &[u8], at: i64, now: i64) -> Result<Cre
     match created? {
         Some(n) => {
             clean(&dir, now)?;
+            empty_below(&dir, n)?;
             Ok(Create::Created {
                 etag: etag_of(&inc, n),
             })
@@ -421,7 +447,7 @@ fn create(root: &Path, key: &str, bytes: &[u8], at: i64, now: i64) -> Result<Cre
 }
 
 fn cas(root: &Path, key: &str, bytes: &[u8], etag: &str, at: i64, now: i64) -> Result<Cas, Fault> {
-    // § j4b9rkhg8@4dx2t
+    // § j4b9rkhg8@xwmty
     check_key(key)?;
     let dir = root.join(key);
     let Some((inc, n)) = parse_etag(etag) else {
@@ -450,13 +476,14 @@ fn cas(root: &Path, key: &str, bytes: &[u8], etag: &str, at: i64, now: i64) -> R
         return Ok(Cas::Mismatch);
     }
     clean(&dir, now)?;
+    empty_below(&dir, n + 1)?;
     Ok(Cas::Written {
         etag: etag_of(&inc, n + 1),
     })
 }
 
 fn get(root: &Path, key: &str, now: i64) -> Result<Option<Object>, Fault> {
-    // § dfd6vt90h.a@csded
+    // § dfd6vt90h.a@z1755
     check_key(key)?;
     match latest(&root.join(key))? {
         Some((n, found)) if !gone(found.at, now) => Ok(Some(Object {
@@ -471,19 +498,19 @@ fn get(root: &Path, key: &str, now: i64) -> Result<Option<Object>, Fault> {
 /// `now`, or, with `only_expired`, as past its expiry: a write naming an earlier version then
 /// finds its successor taken.
 fn bury(root: &Path, dir: &Path, now: i64, only_expired: bool) -> Result<bool, Fault> {
-    // § j4b9rkhg8.a@9bcg8
+    // § j4b9rkhg8.a@8q9ex
     let mut tmp = None;
     let buried = (|| loop {
         let started = Instant::now();
         let Some((n, found)) = latest(dir)? else {
-            return Ok(false);
+            return Ok(None);
         };
         let wanted = match only_expired {
             true => found.at > 0 && now >= found.at,
             false => !gone(found.at, now),
         };
         if !wanted {
-            return Ok(false);
+            return Ok(None);
         }
         if tmp.is_none() {
             tmp = Some(write_temporary(root, &[], TOMBSTONE, &found.inc)?);
@@ -492,26 +519,54 @@ fn bury(root: &Path, dir: &Path, now: i64, only_expired: bool) -> Result<bool, F
             continue;
         }
         match link(tmp.as_ref().expect("written"), dir, n + 1)? {
-            Link::Done => return Ok(true),
-            Link::NoDirectory => return Ok(false),
+            Link::Done => return Ok(Some(n + 1)),
+            Link::NoDirectory => return Ok(None),
             Link::Taken => {}
         }
     })();
     if let Some(tmp) = &tmp {
         let _ = fs::remove_file(tmp);
     }
-    let buried = buried?;
-    if buried {
-        clean(dir, now)?;
-    }
-    Ok(buried)
+    let Some(tombstone) = buried? else {
+        return Ok(false);
+    };
+    clean(dir, now)?;
+    empty_below(dir, tombstone)?;
+    Ok(true)
     // § end j4b9rkhg8.a
 }
 
 fn delete(root: &Path, key: &str, now: i64) -> Result<(), Fault> {
-    // § dfd6vt90h.d@detxa
+    // § dfd6vt90h.d@bsw0p
     check_key(key)?;
-    bury(root, &root.join(key), now, false).map(|_| ())
+    let dir = root.join(key);
+    if key.starts_with(PROBES) {
+        // § w8a4smsae.b@8y1x0
+        for n in versions(&dir)? {
+            remove_version(&dir.join(version(n)))?;
+        }
+        prune(root, &dir);
+        return Ok(());
+        // § end w8a4smsae.b
+    }
+    bury(root, &dir, now, false).map(|_| ())
+}
+
+fn remove_version(path: &Path) -> Result<(), Fault> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != ErrorKind::NotFound => Err(transient("delete", path)(e)),
+        _ => Ok(()),
+    }
+}
+
+/// Removes `dir`, then each parent left empty, up to the root.
+fn prune(root: &Path, dir: &Path) {
+    // § one w8a4smsae.a@g0cwg
+    let mut at = dir;
+    // An error: not empty, as a key or a parent of keys, or removed by another sweep.
+    while at != root && fs::remove_dir(at).is_ok() {
+        at = at.parent().expect("under the root");
+    }
 }
 
 /// Removes the directory of a key whose only version is a tombstone `SUPERSEDED_KEPT` old, then
@@ -521,7 +576,7 @@ fn delete(root: &Path, key: &str, now: i64) -> Result<(), Fault> {
 /// directory goes only by `rmdir`, which fails while it holds anything, so it never takes a
 /// version linked into it; a link that finds its directory gone makes it again.
 fn reclaim(root: &Path, dir: &Path, now: i64) -> Result<(), Fault> {
-    // § w8a4smsae@vehxj
+    // § w8a4smsae@6ajk9
     let listed = versions(dir)?;
     if let [t] = listed[..] {
         let path = dir.join(version(t));
@@ -534,22 +589,9 @@ fn reclaim(root: &Path, dir: &Path, now: i64) -> Result<(), Fault> {
         if !(old && buried) {
             return Ok(());
         }
-        match fs::remove_file(&path) {
-            Ok(()) => {}
-            Err(e) if e.kind() == ErrorKind::NotFound => {}
-            Err(e) => return Err(transient("delete", &path)(e)),
-        }
+        remove_version(&path)?;
     }
-    // § one w8a4smsae.a@vvpg3
-    let mut at = dir;
-    while at != root {
-        match fs::remove_dir(at) {
-            Ok(()) => {}
-            // Not empty, as a key or a parent of keys, or removed by another sweep.
-            Err(_) => return Ok(()),
-        }
-        at = at.parent().expect("under the root");
-    }
+    prune(root, dir);
     Ok(())
 }
 
@@ -557,7 +599,7 @@ fn reclaim(root: &Path, dir: &Path, now: i64) -> Result<(), Fault> {
 /// buried long enough with their empty parents; how many keys it buried. Every step is a link
 /// that may fail or a removal that may find nothing, so sweeps of several processes may overlap.
 fn sweep(root: &Path, now: i64) -> Result<usize, Fault> {
-    // § qf98sbvzj.a@g49bw
+    // § qf98sbvzj.a@84fqq
     let mut dirs = Vec::new();
     key_dirs(root, true, &mut dirs)?;
     let mut buried = 0;

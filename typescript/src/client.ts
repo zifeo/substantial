@@ -17,7 +17,7 @@ import { checkKey, checkSentName } from "./names.ts";
 import { Metering, type Observed } from "./observe.ts";
 import { outcomeOf, planOutcomes, type Read, runPlan, ulid } from "./plan.ts";
 import { encodeJson, failureFrom, jsonValue, type layout, plan, time } from "./proto.ts";
-import { type Namespace, Run, sentOutcome } from "./run.ts";
+import { Ends, type Namespace, Run, sentOutcome } from "./run.ts";
 import { type Config, type Cron, checkConfig, config, MESSAGE, messageId } from "./schedule.ts";
 import {
   type InternalOptions,
@@ -186,7 +186,7 @@ export async function opening(store: Store, input: plan.PlanInput): Promise<Core
   const opened = outcome.opened;
   if (opened.case === "layoutError") throw new LayoutError(opened.value);
   if (opened.case === "configError") throw new ConfigError(opened.value);
-  // § one zemxe46k3.b@k9ptb
+  // § one zemxe46k3.b@qgp3z
   if (opened.case === "failed") throw new StoreError(opened.value.message);
   if (opened.case !== "open") throw new LayoutError("empty open outcome");
   return module;
@@ -212,6 +212,8 @@ export class Substantial {
   readonly #store: Store;
   readonly #owned: boolean;
   readonly #workers: Set<Worker> = new Set();
+  /** The `result` waits, woken by the end a worker of this handle writes. */
+  readonly #ends = new Ends();
   readonly #host: Host;
   /** Its prices and observer, which its workers take. */
   readonly #metering: Metering;
@@ -308,6 +310,7 @@ export class Substantial {
         this.#death = deathSignal();
         death.reject(error);
       },
+      ended: (key) => this.#ends.tell(key),
     };
     const store = this.#store;
     const worker = this.#host.worker(this.#module, store, served, settings, hooks, this.#metering);
@@ -331,7 +334,7 @@ export class Substantial {
     options: StartOptions,
     upgrade: boolean,
   ): Promise<{ run: Run<O>; versioned?: plan.Started_Versioned }> {
-    // § bxb0ygj7m@z2rbm
+    // § bxb0ygj7m@zwjjd
     if (!(workflow instanceof Workflow)) {
       throw new InvalidArgument(`start takes a workflow, not ${workflow}`);
     }
@@ -433,7 +436,7 @@ export class Substantial {
     checkConfig(revision, cron, backfill);
     const wanted = config(revision, cron, backfill);
     const published = await this.run(workflow, id).read<Record<string, unknown>>("schedule");
-    // § ey8zhz0kq.b@pm654
+    // § ey8zhz0kq.b@w4gny
     if (published !== undefined) {
       const applied = {
         revision: published.revision ?? null,
@@ -481,6 +484,7 @@ export class Substantial {
         this.#plan(input, read, signal),
       wake: (workflow: string) => this.#wake(workflow),
       died: () => this.#death.promise,
+      ends: this.#ends,
       now: () => time(this.#host.now()),
       ulid: (ms: number) => this.#host.ulid(ms),
     };
@@ -508,7 +512,7 @@ export class Substantial {
   /** Wakes the workers of this process serving `workflow`, which then list its due entries at
    * once instead of after `maxIdle`. */
   #wake(workflow: string): void {
-    // § c46hgkfse@q6r3f
+    // § c46hgkfse@p14ce
     for (const worker of this.#workers) wakeOn(worker, workflow);
   }
 }

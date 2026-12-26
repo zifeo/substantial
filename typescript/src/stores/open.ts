@@ -8,9 +8,12 @@ import { measured, Sent } from "./attempts.ts";
 import { type CredentialsArg, refuse } from "./credentials.ts";
 import { FsStore } from "./fs.ts";
 import { MemoryStore } from "./memory.ts";
+import { type PgModule, PostgresStore, postgresStatements } from "./postgres_store.ts";
 import { parseRedisUrl, SCHEMES as REDIS_SCHEMES, WAITAOF_MS } from "./redis.ts";
 import { type RedisModule, RedisStore } from "./redis_store.ts";
 import { parseS3Url, S3Store, type Sdk } from "./s3.ts";
+import { parsePostgresUrl, sqlitePath } from "./sql.ts";
+import { type SqliteModule, SqliteStore, sqliteStatements } from "./sqlite_store.ts";
 import { type ListOptions, type Store, StoreFailure } from "./store.ts";
 
 function namespace(url: string, rest: string): string {
@@ -42,10 +45,30 @@ async function loadRedis(url: string): Promise<RedisModule> {
   }
 }
 
+/** `node:sqlite`, which Node 24 and Deno have and other runtimes may not. */
+async function loadSqlite(url: string): Promise<SqliteModule> {
+  try {
+    return await import("node:sqlite");
+  } catch (e) {
+    throw new ConfigError(
+      `${url} needs node:sqlite, which Node 24 and Deno have and this runtime does not: ${messageOf(e)}`,
+    );
+  }
+}
+
+/** `pg`, an optional peer dependency: only Postgres stores need it. */
+async function loadPg(url: string): Promise<PgModule> {
+  try {
+    return await import("pg");
+  } catch (e) {
+    throw new ConfigError(`${url} needs pg, which \`npm install pg\` installs: ${messageOf(e)}`);
+  }
+}
+
 /** The adapter a URL names; the scheme alone picks it, nothing is detected. */
 // § x2qrbh9jk@pm1wj
 export async function openStore(url: string, credentials: CredentialsArg): Promise<Store> {
-  // § e9ern38bz@4fj2v
+  // § e9ern38bz@smsr1
   if (typeof url !== "string") throw new ConfigError(`a store URL is a string, not ${url}`);
   if (url.startsWith("memory://")) {
     const ns = namespace(url, url.slice("memory://".length));
@@ -69,18 +92,31 @@ export async function openStore(url: string, credentials: CredentialsArg): Promi
     const location = parseRedisUrl(url);
     return new RedisStore(location, credentials, STORE_RETRY, await loadRedis(url), WAITAOF_MS);
   }
-  const planned = ["sqlite:", "postgres://", "mysql://"].find((s) => url.startsWith(s));
-  if (planned !== undefined) {
-    throw new ConfigError(`${planned} stores are not available in this host yet; ${SUPPORTED}`);
+  if (url.startsWith("sqlite:")) {
+    const path = sqlitePath(url);
+    // § e5qjazjc1.c@7faj1
+    // silcrow:follow
+    refuse(url, credentials);
+    // § end e5qjazjc1.c
+    return new SqliteStore(path, STORE_RETRY, await loadSqlite(url), await sqliteStatements());
   }
-  // § one e9ern38bz.a@dw3x6
+  if (url.startsWith("postgres://")) {
+    const location = parsePostgresUrl(url);
+    const pg = await loadPg(url);
+    // silcrow:skip
+    return new PostgresStore(location, credentials, STORE_RETRY, pg, await postgresStatements());
+  }
+  if (url.startsWith("mysql://")) {
+    throw new ConfigError(`mysql:// stores are not available in this host yet; ${SUPPORTED}`);
+  }
+  // § one e9ern38bz.a@9e8tq
   throw new ConfigError(`unknown scheme in ${url}; ${SUPPORTED}`);
 }
 
 const SUPPORTED =
   "the supported schemes are memory://, file:, s3://, s3+http://, b3://, b3+http://, " +
-  "redis://, rediss://, redis+sentinel://, rediss+sentinel://, redis+cluster:// and " +
-  "rediss+cluster://";
+  "redis://, rediss://, redis+sentinel://, rediss+sentinel://, redis+cluster://, " +
+  "rediss+cluster://, sqlite: and postgres://";
 
 async function performOp(store: Store, op: boundary.StoreOp): Promise<boundary.OpResult> {
   const o = op.op;
@@ -151,7 +187,7 @@ export async function perform(store: Store, op: boundary.StoreOp): Promise<bound
 }
 
 async function performOnce(store: Store, op: boundary.StoreOp): Promise<boundary.OpResult> {
-  // § pgv9r1j12.b@40xra
+  // § pgv9r1j12.b@p3vfd
   let message: string;
   try {
     return await performOp(store, op);

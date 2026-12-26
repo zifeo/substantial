@@ -83,11 +83,15 @@ pub mod __internal {
     use std::sync::Arc;
 
     pub use crate::settings::{STORE_RETRY, StoreRetry};
+    #[cfg(feature = "postgres")]
+    pub use crate::store::PostgresStore;
     #[cfg(feature = "redis")]
     pub use crate::store::RedisStore;
+    #[cfg(feature = "sqlite")]
+    pub use crate::store::SqliteStore;
     pub use crate::store::{
         Capabilities, Cas, Clock, Create, DAY_MS, FsStore, ListWait, Listing, MemoryStore, Object,
-        RedisLocation, Store, StoreFailure, StoreFuture, Topology, open,
+        PostgresLocation, RedisLocation, Store, StoreFailure, StoreFuture, Topology, open,
     };
     #[cfg(feature = "s3")]
     pub use crate::store::{S3Location, S3Store};

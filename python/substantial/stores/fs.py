@@ -43,6 +43,8 @@ TOMBSTONE = -1
 # once it is this old itself; an operation that decides on a read stops and reads again once it
 # is this old: an older read could predate the removal of a version it relies on.
 SUPERSEDED_KEPT_S = 600.0
+# Where an opener probes the store: under an id of its own, which no one else ever uses.
+PROBES = "probe/"
 
 log = logging.getLogger("substantial")
 
@@ -281,19 +283,36 @@ def _clean(directory: Path, now: int) -> None:
     """Removes the versions below the latest whose successor is `SUPERSEDED_KEPT_S` old at `now`,
     the store's clock, the lowest first, so a version is gone only once every version below it
     is."""
-    # § j4b9rkhg8.b@53pvy
+    # § j4b9rkhg8.b@h05qw
     listed = _versions(directory)
     kept = int(SUPERSEDED_KEPT_S * 1000)
     for low, high in itertools.pairwise(listed):
         linked = _linked_at(directory / _version(high))
         if high != low + 1 or linked is None or linked > now - kept:
             return
+        _remove_version(directory / _version(low))
+
+
+def _empty_below(directory: Path, n: int) -> None:
+    """Empties the versions of `directory` below `n`, a version whose link is durable: their values
+    go, their names and headers stay until `_clean` removes them, which is what an operation in
+    flight decides on. A read that meets an emptied value finds the next version there, and reads
+    that one.
+
+    From the highest down to the first emptied already. Emptied in place, never by writing the name
+    again, which could bring back one `_clean` removed. An error is left alone: the write it
+    follows is done, and the version goes later, whole."""
+    # § j4b9rkhg8.e@ph4e5
+    for low in reversed(_versions(directory)):
+        if low >= n:
+            continue
         try:
-            (directory / _version(low)).unlink()
-        except FileNotFoundError:
-            pass
-        except OSError as e:
-            raise Transient(f"delete {directory}: {e}") from e
+            with open(directory / _version(low), "r+b") as f:
+                if os.fstat(f.fileno()).st_size <= HEADER:
+                    return
+                f.truncate(HEADER)
+        except OSError:
+            return
 
 
 def _write_after_latest(
@@ -322,7 +341,7 @@ def _write_after_latest(
 
 
 def _create(root: Path, key: str, data: bytes, at: int, now: int) -> Create:
-    # § c7pz5rk26@r7kpd
+    # § c7pz5rk26@13zar
     check_key(key)
     directory = root / key
     # § one j4b9rkhg8.d@z1f57
@@ -335,11 +354,12 @@ def _create(root: Path, key: str, data: bytes, at: int, now: int) -> Create:
     if created is None:
         return "exists"
     _clean(directory, now)
+    _empty_below(directory, created)
     return Created(_etag(inc, created))
 
 
 def _cas(root: Path, key: str, data: bytes, etag: str, at: int, now: int) -> Cas:
-    # § j4b9rkhg8@cyza3
+    # § j4b9rkhg8@tm2f4
     check_key(key)
     directory = root / key
     parsed = _parse_etag(etag)
@@ -363,6 +383,7 @@ def _cas(root: Path, key: str, data: bytes, etag: str, at: int, now: int) -> Cas
     finally:
         tmp.unlink(missing_ok=True)
     _clean(directory, now)
+    _empty_below(directory, n + 1)
     return Written(_etag(inc, n + 1))
 
 
@@ -380,7 +401,7 @@ def _bury(root: Path, directory: Path, now: int, *, only_expired: bool) -> bool:
     """Writes a tombstone after the latest version of `directory` when that one reads as present
     at `now`, or, with `only_expired`, as past its expiry: a write naming an earlier version then
     finds its successor taken."""
-    # § j4b9rkhg8.a@1dcez
+    # § j4b9rkhg8.a@ba224
     tmp: Path | None = None
     try:
         while True:
@@ -405,13 +426,42 @@ def _bury(root: Path, directory: Path, now: int, *, only_expired: bool) -> bool:
         if tmp is not None:
             tmp.unlink(missing_ok=True)
     _clean(directory, now)
+    _empty_below(directory, n + 1)
     return True
 
 
 def _delete(root: Path, key: str, now: int) -> None:
-    # § dfd6vt90h.d@fy3y3
+    # § dfd6vt90h.d@mtt7e
     check_key(key)
-    _bury(root, root / key, now, only_expired=False)
+    directory = root / key
+    if key.startswith(PROBES):
+        # § w8a4smsae.b@y4j27
+        for n in _versions(directory):
+            _remove_version(directory / _version(n))
+        _prune(root, directory)
+        return
+        # § end w8a4smsae.b
+    _bury(root, directory, now, only_expired=False)
+
+
+def _remove_version(path: Path) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError as e:
+        raise Transient(f"delete {path}: {e}") from e
+
+
+def _prune(root: Path, directory: Path) -> None:
+    """Removes `directory`, then each parent left empty, up to the root."""
+    # § w8a4smsae.a@2p50m
+    at = directory
+    while at != root:
+        try:
+            at.rmdir()
+        except OSError:
+            # Not empty, as a key or a parent of keys, or removed by another sweep.
+            return
+        at = at.parent
 
 
 def _reclaim(root: Path, directory: Path, now: int) -> None:
@@ -421,7 +471,7 @@ def _reclaim(root: Path, directory: Path, now: int) -> None:
     The tombstone goes first: a create that read it links the version after it, which stays. A
     directory goes only by `rmdir`, which fails while it holds anything, so it never takes a
     version linked into it; a link that finds its directory gone makes it again."""
-    # § w8a4smsae@p98qa
+    # § w8a4smsae@56xwk
     listed = _versions(directory)
     if len(listed) == 1:
         path = directory / _version(listed[0])
@@ -436,16 +486,8 @@ def _reclaim(root: Path, directory: Path, now: int) -> None:
         old = linked is not None and linked <= now - int(SUPERSEDED_KEPT_S * 1000)
         if not (old and buried):
             return
-        path.unlink(missing_ok=True)
-    # § one w8a4smsae.a@rastb
-    at = directory
-    while at != root:
-        try:
-            at.rmdir()
-        except OSError:
-            # Not empty, as a key or a parent of keys, or removed by another sweep.
-            return
-        at = at.parent
+        _remove_version(path)
+    _prune(root, directory)
 
 
 def _key_dirs(directory: Path, top: bool, out: list[Path]) -> None:

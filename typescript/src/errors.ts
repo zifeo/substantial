@@ -22,7 +22,7 @@ export function makeFailure(
   return { type, message, retryable, details: details as Record<string, unknown> };
 }
 
-// § rabbgjpb2@nka0y
+// § rabbgjpb2@4ysr7
 /** The base of every error Substantial raises, control flow excepted. */
 export class SubstantialError extends Error {
   constructor(message: string) {
@@ -31,7 +31,7 @@ export class SubstantialError extends Error {
   }
 }
 
-// § b7wsejcvb.b@3vx3m
+// § b7wsejcvb.b@my45v
 /** Control flow of Substantial: workflow code rethrows it, `isControl(e)`. */
 export class Control extends Error {
   constructor(message: string) {
@@ -195,7 +195,7 @@ export function wrappedFailure(stepDetails: unknown): Failure | undefined {
 
 /** The cause of a run failed with `type`: a `StepFailed`'s wraps it in its details. */
 export function runFailedCause(type: string, details: unknown): Failure | undefined {
-  // § r3sd261h4.a@8va7d
+  // § r3sd261h4.a@c2ts3
   if (type !== "StepFailed") return undefined;
   const cause = wrappedFailure(details);
   if (cause === undefined) {
@@ -228,7 +228,33 @@ export class RunNotFound extends SubstantialError {
     super(`no chain ${chain}`);
   }
 }
-export class WaitTimeout extends SubstantialError {}
+/** `result({ raiseOnBlock: true })` of a run whose code is blocked: `error` is what blocks it, and
+ * `retryAt` when a worker tries it again. The run has not ended. */
+export class RunBlocked extends SubstantialError {
+  readonly run: string;
+  readonly error: Failure;
+  readonly retryAt: Date;
+  constructor(run: string, error: Failure, retryAt: Date) {
+    const why = `${error.type}: ${error.message}`;
+    super(`run ${run} blocked: ${why}; tried again at ${retryAt.toISOString()}`);
+    this.run = run;
+    this.error = error;
+    this.retryAt = retryAt;
+  }
+}
+/** The timeout passed first. `blocked` is the error of its code that blocks the run a `result`
+ * waited for. */
+export class WaitTimeout extends SubstantialError {
+  readonly blocked?: Failure;
+  constructor(message: string, blocked?: Failure) {
+    super(
+      blocked === undefined
+        ? message
+        : `${message}: it is blocked, ${blocked.type}: ${blocked.message}`,
+    );
+    if (blocked !== undefined) this.blocked = blocked;
+  }
+}
 export class StoreError extends SubstantialError {}
 export class LayoutError extends SubstantialError {}
 export class ConfigError extends SubstantialError {}

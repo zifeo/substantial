@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 # The message that carries a schedule's config.
 MESSAGE = "schedule"
 # How many fired instants the published `schedule` value keeps.
-# § one ey8zhz0kq.d@vfdmh
+# § one ey8zhz0kq.d@8rcj8
 RECENT = 10
 
 _MINUTE = 60_000
@@ -144,7 +144,7 @@ def _compile(expr: str, tz: str) -> _Compiled:
         )
     sets = [_field(expr, t, *spec) for t, spec in zip(fields, _FIELDS, strict=True)]
     weekdays = frozenset(d % 7 for d in sets[4])
-    # § d08sxcdv8.a@66gh5
+    # § d08sxcdv8.a@7cw08
     either = not fields[2].startswith("*") and not fields[4].startswith("*")
     # § end d08sxcdv8.a
     minutes, hours, days, months = (frozenset(v) for v in sets[:4])
@@ -235,7 +235,7 @@ def parse(text: str) -> int:
 def plan(expr: str, tz: str, after: str, now: str, backfill: int) -> dict[str, Any]:
     """The fires due by `now` after `after`, at most the `backfill` most recent, those before
     them skipped, and the next fire after `now`."""
-    # § vnykycs34.d@pck4k
+    # § vnykycs34.d@k55km
     c = _compile(expr, tz)
     t, end = parse(after), parse(now)
     due: list[int] = []
@@ -305,7 +305,7 @@ def _published(st: dict[str, Any]) -> dict[str, Any]:
 
 
 def _received(value: Any) -> tuple[int, Cron | None, int]:
-    # § ey8zhz0kq.g@etf9w
+    # § ey8zhz0kq.g@d9des
     if not isinstance(value, dict) or set(value) != {"revision", "cron", "tz", "backfill"}:
         raise InvalidArgument(f"a schedule message is a config of sub.schedule, not {value!r}")
     cron = None if value["cron"] is None else Cron(value["cron"], value["tz"])
@@ -373,7 +373,7 @@ async def schedule(c: Context, upgrade: bool) -> AsyncIterator[datetime]:
             now = _ms(await c.now())
             args = (st["cron"], st["tz"], st["after"], iso(now), st["backfill"])
             before = st["next"]
-            # § vnykycs34.a@8dabb
+            # § vnykycs34.a@d9mee
             fires = await call_step(c._shared, NEXT, plan, args, {}, None, None, None)
             # § end vnykycs34.a
             skipped = fires["skipped"]

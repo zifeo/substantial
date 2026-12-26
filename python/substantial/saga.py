@@ -26,7 +26,7 @@ async def run_undos(shared: Shared, undos: run.Called.Undos) -> None:
         # § end a5c1mfs8d.a
         call = run.Call(step=run.Call.Step(name=u.name, options=options))
         value = decode_json(u.value if u.HasField("value") else None)
-        # § one vvp37rp40.b@bxaf5
+        # § one vvp37rp40.b@rstk6
         spec = StepSpec(make(value), None, heartbeat_ms)
         # § one j5gf2r47g@vddfg
         try:
@@ -36,7 +36,7 @@ async def run_undos(shared: Shared, undos: run.Called.Undos) -> None:
 
 
 async def rollback(shared: Shared, reason: str) -> None:
-    # § zjw5cess8@s95d7
+    # § zjw5cess8@dxzhe
     undos = shared.expect(run.Call(rollback=boundary.Empty()), "undos")
     await run_undos(shared, undos)
     # § one dxgjekysz.c@h1yzt
@@ -77,7 +77,7 @@ class Saga:
         if parent is not None:
             fields["parent"] = parent
         end = run.Call(saga_end=run.Call.SagaEnd(**fields))
-        # § ctp0q370t@fn5sb
+        # § ctp0q370t@pmy0r
         if failed:
             await run_undos(self._shared, self._shared.expect(end, "undos"))
         else:

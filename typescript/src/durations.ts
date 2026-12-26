@@ -11,13 +11,13 @@ export class Duration {
       );
     }
     this.ms = Math.round(ms);
-    // § b60bm4szk@dhhyb
+    // § b60bm4szk@cd4w8
     if (!Number.isSafeInteger(this.ms)) {
       throw new InvalidArgument(`a duration of ${ms} ms is too long`);
     }
     // § end b60bm4szk
     // Taken to the microsecond, so that float error, as in `seconds(1.1)`, is no fraction.
-    // § b60bm4szk.a@4t9qy
+    // § b60bm4szk.a@pwb16
     if (Math.round(Math.abs(ms - this.ms) * 1000) !== 0) {
       throw new InvalidArgument(`a duration is a whole number of milliseconds, not ${ms} ms`);
     }

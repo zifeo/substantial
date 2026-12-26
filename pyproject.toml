@@ -1,6 +1,6 @@
 [project]
 name = "substantial"
-version = "0.6.3"
+version = "0.7.0"
 description = "Brokerless durable execution: the Python host of the Substantial core"
 readme = "README.md"
 license = "MPL-2.0"
@@ -15,19 +15,20 @@ classifiers = [
 dependencies = [
   "protobuf>=4.21.1",
   "rfc8785>=0.1.3",
-  "wasmtime>=7.0.0",
+  "wasmtime>=20.0.0",
 ]
 
 [project.optional-dependencies]
 s3 = ["aiohttp>=3.9.0", "botocore>=1.29.13"]
 redis = ["redis>=5.3.0"]
+postgres = ["asyncpg>=0.30.0"]
 
 [project.urls]
 Repository = "https://github.com/zifeo/substantial"
 
 [dependency-groups]
 dev = [
-  "substantial[s3,redis]",
+  "substantial[s3,redis,postgres]",
   "pytest>=9.2.0",
   "pytest-asyncio>=1.4.1",
   "ruff>=0.17.3",
@@ -43,14 +44,16 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["python/substantial"]
 
-# The core and the Redis scripts ship inside the package; the repository keeps their only copies
-# in wasm/ and redis/.
+# The core, the Redis scripts and the SQL statements ship inside the package; the repository keeps
+# their only copies in wasm/, redis/ and sql/.
 [tool.hatch.build.targets.wheel.force-include]
 "wasm/substantial.wasm" = "substantial/wasm/substantial.wasm"
 "wasm/SHA256SUMS" = "substantial/wasm/SHA256SUMS"
 "redis/create.lua" = "substantial/redis/create.lua"
 "redis/cas.lua" = "substantial/redis/cas.lua"
 "redis/delete.lua" = "substantial/redis/delete.lua"
+"sql/postgres.sql" = "substantial/sql/postgres.sql"
+"sql/sqlite.sql" = "substantial/sql/sqlite.sql"
 
 # only-include, not include: a full walk meets rust/wasm, a symlink to wasm/, first and skips wasm/.
 [tool.hatch.build.targets.sdist]
@@ -61,6 +64,8 @@ only-include = [
   "redis/create.lua",
   "redis/cas.lua",
   "redis/delete.lua",
+  "sql/postgres.sql",
+  "sql/sqlite.sql",
   "LICENSE",
   "README.md",
 ]
@@ -74,6 +79,8 @@ cache-keys = [
   { file = "redis/create.lua" },
   { file = "redis/cas.lua" },
   { file = "redis/delete.lua" },
+  { file = "sql/postgres.sql" },
+  { file = "sql/sqlite.sql" },
 ]
 
 [tool.pytest.ini_options]

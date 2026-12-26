@@ -23,7 +23,7 @@ export type Sdk = typeof import("@aws-sdk/client-s3");
 
 /** ListObjectsV2 returns at most this many keys a page. */
 export const PAGE = 1000;
-// § gvqb04830.b@ka608
+// § gvqb04830.b@mpz85
 const CONNECT_MS = 5_000;
 const ATTEMPT_MS = 60_000;
 // § end gvqb04830.b
@@ -135,7 +135,7 @@ export function waitHeaders(
   if (wait.etag !== undefined && !/^[\x21-\x7e]+$/.test(wait.etag)) {
     throw new Refused(`the listing etag ${JSON.stringify(wait.etag)} cannot be sent`);
   }
-  // § gvqb04830.d@qz4gx
+  // § gvqb04830.d@8gahb
   const headers: Record<string, string> = { [WAIT_SECONDS]: String(wait.seconds) };
   if (wait.etag !== undefined) headers[WAIT_ETAG] = wait.etag;
   // § one x24qvbnpt@bcbxt
@@ -332,10 +332,10 @@ export class S3Store implements Store {
         // No cap, as in every host: a waiting listing holds its socket up to 20 s, one per
         // workflow served and per `result` waiter, and the SDK's cap of 50 would
         // queue every other request behind them.
-        // § x2qrbh9jk.a@czqz6
+        // § x2qrbh9jk.c@18bd9
         httpAgent: { maxSockets: Number.POSITIVE_INFINITY },
         httpsAgent: { maxSockets: Number.POSITIVE_INFINITY },
-        // § end x2qrbh9jk.a
+        // § end x2qrbh9jk.c
       },
       // S3-compatible stores that predate flexible checksums refuse their headers.
       requestChecksumCalculation: "WHEN_REQUIRED",
@@ -380,7 +380,7 @@ export class S3Store implements Store {
   }
 
   async #put(key: string, data: Uint8Array, expiry: number | undefined): Promise<Create> {
-    // § gvqb04830@bt9f1
+    // § gvqb04830@xf0g7
     const what = `create ${key}`;
     const command = new this.#sdk.PutObjectCommand({
       Bucket: this.#bucket,
@@ -416,7 +416,7 @@ export class S3Store implements Store {
     etag: string,
     expiry: number | undefined,
   ): Promise<Cas> {
-    // § c4fyc3wyk@45kdm
+    // § c4fyc3wyk@w4z7d
     const what = `cas ${key}`;
     const command = new this.#sdk.PutObjectCommand({
       Bucket: this.#bucket,
@@ -434,14 +434,14 @@ export class S3Store implements Store {
       ));
     } catch (e) {
       const r = refusal(what, e);
-      // § c4fyc3wyk.a@9he1r
+      // § c4fyc3wyk.a@fdv07
       if (r.status === 412 || (r.status === 404 && r.code === "NoSuchKey")) return "mismatch";
       if (r.status === 409 || r.status === 429) throw new Transient(r.message);
       if (r.status >= 500 || r.status === 408) throw new Ambiguous(r.message);
       throw new Refused(r.message);
       // § end c4fyc3wyk.a
     }
-    // § one c4fyc3wyk.b@dt4wv
+    // § one c4fyc3wyk.b@88e8t
     if (written === undefined)
       throw new Ambiguous(`${what}: written without an ETag in the answer`);
     return { etag: written };
@@ -458,7 +458,7 @@ export class S3Store implements Store {
       ));
     } catch (e) {
       const r = refusal(what, e);
-      // § one gvqb04830.a@ka0sm
+      // § one gvqb04830.a@g23ng
       if (r.status === 404 && r.code === "NoSuchKey") return undefined;
       throw statusFault(r);
     }
@@ -483,7 +483,7 @@ export class S3Store implements Store {
     } catch (e) {
       const r = refusal(what, e);
       if (r.code === "NoSuchLifecycleConfiguration") return [];
-      // § cfdckf61n.a@rey12
+      // § cfdckf61n.a@zzm1s
       if (r.status === 403) {
         throw new Refused(
           `reading the lifecycle rules of the bucket ${JSON.stringify(this.#bucket)} needs the ` +
@@ -496,7 +496,7 @@ export class S3Store implements Store {
   }
 
   async #listOnce(prefix: string, options: ListOptions): Promise<Listing> {
-    // § dfd6vt90h.c@anq2p
+    // § dfd6vt90h.c@b1v1g
     const { startAfter, maxKeys, wait } = options;
     const keys: string[] = [];
     const inlined = new Map<string, StoreObject>();
@@ -521,7 +521,7 @@ export class S3Store implements Store {
             const result = await next(args);
             etag = (result as unknown as Answered).response.headers[LISTING_ETAG];
             // A server without the extension answers the listing alone.
-            // § one x24qvbnpt.a@geeqh
+            // § one x24qvbnpt.a@sfspc
             if (inline) count = (result as unknown as Answered).response.headers[INLINE_COUNT];
             return result;
           },
@@ -558,7 +558,7 @@ export class S3Store implements Store {
         );
       } catch (e) {
         const r = refusal(what, e);
-        // § x24qvbnpt.b@n6ejp
+        // § x24qvbnpt.b@1vfs4
         if (!(inline && r.status === 501)) throw statusFault(r);
         this.#inlineRefused = true;
         inline = false;
@@ -577,7 +577,7 @@ export class S3Store implements Store {
         }
         const key = full.slice(this.#prefix.length);
         keys.push(key);
-        // § x24qvbnpt@d94rz
+        // § x24qvbnpt@x8615
         const body = carried[i];
         if (body === undefined) continue;
         if (listed === undefined) {
@@ -589,7 +589,7 @@ export class S3Store implements Store {
         inlined.set(key, { data: new Uint8Array(Buffer.from(body, "base64")), etag: listed });
       }
       if (count !== undefined && count !== String(inlined.size)) {
-        // § x24qvbnpt.a@90a2h
+        // § x24qvbnpt.a@57bb2
         throw new Refused(
           `a listing answered ${INLINE_COUNT} ${count} with ${inlined.size} bodies`,
         );
@@ -602,7 +602,7 @@ export class S3Store implements Store {
       after = this.#full(keys[keys.length - 1] as string);
     }
     if (wait !== undefined && !etag) {
-      // § gvqb04830.d@q8kns
+      // § gvqb04830.d@hfkmf
       throw new Refused(`a waiting listing of ${prefix} answered without ${LISTING_ETAG}`);
     }
     return {
@@ -622,7 +622,7 @@ export class S3Store implements Store {
       await this.#send(what, transient, (o) => this.#client.send(command, o));
     } catch (e) {
       const r = refusal(what, e);
-      // § one dfd6vt90h.d@cmc9d
+      // § one dfd6vt90h.d@btbz7
       if (r.status === 404 && r.code === "NoSuchKey") return;
       throw statusFault(r);
     }
@@ -630,7 +630,8 @@ export class S3Store implements Store {
 
   async create(key: string, data: Uint8Array, expiry: number | undefined): Promise<Create> {
     checkDays(expiry);
-    const bytes = data.slice();
+    // A `Buffer`'s own `slice` shares its memory.
+    const bytes = new Uint8Array(data);
     return retry.create(
       this.#retry,
       bytes,
@@ -641,7 +642,8 @@ export class S3Store implements Store {
 
   async cas(key: string, data: Uint8Array, etag: string, expiry: number | undefined): Promise<Cas> {
     checkDays(expiry);
-    const bytes = data.slice();
+    // A `Buffer`'s own `slice` shares its memory.
+    const bytes = new Uint8Array(data);
     return retry.cas(
       this.#retry,
       bytes,
@@ -700,19 +702,21 @@ export interface Changed {
 
 /** The etag of a listing of `key` alone, waited on until it differs from `etag` or for
  * `MAX_WAIT_SECONDS`, and answered at once without one, with the key's value when the store
- * inlined it. A rewrite of the key changes the etag, so a wait on a chain's head sees each commit
- * as it lands, in one request per `MAX_WAIT_SECONDS` meanwhile. `signal` aborts the listing in
- * flight. */
+ * inlined it. The etag changes with each rewrite of the key, which the wait sees; `ending`, the
+ * listing asks to wait for the key's end: a wait on a chain's head sees its end as it lands, and
+ * each commit before it on a store that cannot tell them apart, in one request per
+ * `MAX_WAIT_SECONDS`. `signal` aborts the listing in flight. */
 export async function listingChanged(
   store: Store,
   key: string,
   etag: string | undefined,
+  ending: boolean,
   signal: AbortSignal,
 ): Promise<Changed> {
   const wait: ListWait =
     etag === undefined
       ? { seconds: 0, inline: true }
-      : { seconds: MAX_WAIT_SECONDS, etag, inline: true };
+      : { seconds: MAX_WAIT_SECONDS, etag, inline: true, ending };
   const page = await store.list(key, { maxKeys: 1, wait, signal });
   if (page.etag === undefined) {
     throw new StoreFailure(`a waiting listing answered without ${LISTING_ETAG}`);

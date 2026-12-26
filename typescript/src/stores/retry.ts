@@ -38,7 +38,7 @@ class Backoff {
 
   /** Waits before the next attempt, or fails once every attempt is spent. */
   async next(error: string, wait: boolean): Promise<void> {
-    // § zemxe46k3@zdbgs
+    // § zemxe46k3@9gpc0
     if (this.#attempt >= this.#policy.attempts) {
       const unit = this.#attempt === 1 ? "attempt" : "attempts";
       throw new StoreFailure(`${error} (after ${this.#attempt} ${unit})`);
@@ -61,7 +61,7 @@ export async function withRetry<T>(
   op: () => Promise<T>,
   wait: Sleep = sleep,
 ): Promise<T> {
-  // § zemxe46k3@vp40v
+  // § zemxe46k3@4f5ty
   const backoff = new Backoff(policy, wait);
   for (;;) {
     sent();
@@ -88,7 +88,7 @@ export async function create(
   get: () => Promise<StoreObject | undefined>,
   wait: Sleep = sleep,
 ): Promise<Create> {
-  // § pnvmmdmz4@0awmr
+  // § pnvmmdmz4@65zee
   const backoff = new Backoff(policy, wait);
   let ambiguous = false;
   // An earlier attempt left unanswered may land after the get, so a later "exists" is checked.
@@ -146,7 +146,7 @@ export async function cas(
   get: () => Promise<StoreObject | undefined>,
   wait: Sleep = sleep,
 ): Promise<Cas> {
-  // § dqf0ythhp@7rjh5
+  // § dqf0ythhp@vw548
   const backoff = new Backoff(policy, wait);
   let ambiguous = false;
   let wasAmbiguous = false;

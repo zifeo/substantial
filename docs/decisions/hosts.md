@@ -20,6 +20,10 @@ The checksum is checked before the module is loaded (I-25).
 
 **§ <a id="hs5x9cc61">hs5x9cc61</a> A host loads the core only if the module's SHA-256 matches its line in `wasm/SHA256SUMS`, and a mismatch, a failed compilation or a missing export is a `Module` error.**
 
+The Rust host compiles the module when a program is built and only loads it when the program runs. A program without Wasm workflows then has no use for a compiler, which was 5.7 MB of the 13.8 MB of a small one, so it leaves it out, and says so where the compiled module cannot run: on another processor than the one it was built for, say. A program that also uses wasmtime itself turns on more of its features, some of which change what an engine loads, so both engines are given those settings. The Wasm runner needs the compiler for the workflows it loads, and compiles the core again with it.
+
+- (a) Without the feature `wasm-runner`, Rust raises a `Module` error for a compiled core that does not load, naming the cause, the platform it was compiled for, the one it runs on and what to do.
+
 ## The boundary
 
 **§ <a id="b80k2s0e4">b80k2s0e4</a> A trap is a bug of the core: the host drops the instance and its machines, and reports it as a `Trap` error.**

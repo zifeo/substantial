@@ -1,10 +1,11 @@
-//! The store contract of I-26, run against every adapter of this host, Redis with the feature
-//! `redis` (see `common` for the stores).
+//! The store contract of I-26, run against every adapter of this host, Redis, SQLite and Postgres
+//! with the features `redis`, `sqlite` and `postgres` (see `common` for the stores).
 
 mod common;
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::time::Duration;
 
 use bytes::Bytes;
 #[cfg(feature = "redis")]
@@ -74,6 +75,26 @@ fn redis_sentinel() -> Fixture {
 #[cfg(feature = "redis")]
 fn redis_cluster() -> Fixture {
     redis_on("redis-cluster")
+}
+
+#[cfg(feature = "sqlite")]
+fn sqlite() -> Fixture {
+    let (url, dir) = common::sqlite_url();
+    Fixture {
+        store: internal::open(&url, &Credentials::None, retry()).unwrap(),
+        _dir: Some(dir),
+        _failover: None,
+    }
+}
+
+#[cfg(feature = "postgres")]
+fn postgres() -> Fixture {
+    let (url, credentials) = (common::postgres_url(), common::postgres_credentials());
+    Fixture {
+        store: internal::open(&url, &credentials, retry()).unwrap(),
+        _dir: None,
+        _failover: Some(common::failover_lock(false)),
+    }
 }
 
 fn b(s: &str) -> Bytes {
@@ -305,6 +326,7 @@ async fn list_refuses_wait(f: Fixture) {
         etag: None,
         seconds: 1,
         inline: false,
+        ending: false,
     });
     assert!(f.store.list("q/", None, 10, wait).await.is_err());
 }
@@ -390,7 +412,7 @@ macro_rules! contract {
     };
 }
 
-// Redis listings wait, so they cannot refuse to.
+// The listings of Redis and of the SQL stores wait, so they cannot refuse to.
 contract!(memory, list_refuses_wait, compare_and_set_after_a_delete);
 contract!(fs, list_refuses_wait, compare_and_set_after_a_delete);
 #[cfg(feature = "s3")]
@@ -401,6 +423,10 @@ contract!(redis, compare_and_set_after_a_delete);
 contract!(redis_sentinel, compare_and_set_after_a_delete);
 #[cfg(feature = "redis")]
 contract!(redis_cluster, compare_and_set_after_a_delete);
+#[cfg(feature = "sqlite")]
+contract!(sqlite, compare_and_set_after_a_delete);
+#[cfg(feature = "postgres")]
+contract!(postgres, compare_and_set_after_a_delete);
 
 /// A delete leaves a marker over the versions holding data, which a compare-and-set naming one of
 /// them must not look past.
@@ -488,6 +514,9 @@ async fn urls_name_the_adapter() {
         "s3://h/bucket/ns",
         "s3://h/bucket/ns?region=r&endpoint=x",
         "redis://h:1/0",
+        "sqlite:",
+        "postgres://h:1/db/ns",
+        "mysql://h:1/db",
         "nope",
     ] {
         assert!(
@@ -582,6 +611,30 @@ fn redis_urls_without_the_extra_name_it() {
         }
         Err(other) => panic!("{other:?}"),
         Ok(_) => panic!("opened without the redis feature"),
+    }
+}
+
+#[test]
+fn sql_urls_without_their_feature_name_it() {
+    for (url, feature, built) in [
+        ("sqlite:x.db", "sqlite", cfg!(feature = "sqlite")),
+        (
+            "postgres://127.0.0.1:1/db/ns?tls=off&standby=none&connections=2",
+            "postgres",
+            cfg!(feature = "postgres"),
+        ),
+    ] {
+        if built {
+            continue;
+        }
+        match internal::open(url, &Credentials::None, retry()) {
+            Err(Error::ConfigError(m)) => {
+                let install = format!("cargo add substantial --features {feature}");
+                assert!(m.contains(&install), "{m}")
+            }
+            Err(other) => panic!("{other:?}"),
+            Ok(_) => panic!("opened without the {feature} feature"),
+        }
     }
 }
 
@@ -690,7 +743,7 @@ async fn fs_expires_keys_exactly_and_sweeps_them() {
     let store = FsStore::with_clock(dir.path(), retry(), clock).unwrap();
     exact_expiry(Arc::new(store.clone()), now.clone()).await;
     store.create("runs/swept", b("x"), Some(2)).await.unwrap();
-    // § qf98sbvzj@r4sfs
+    // § qf98sbvzj@km8be
     let file = std::fs::read(version_file(dir.path(), "runs/swept", 0)).unwrap();
     let at = T0 + 100 * DAY_MS as i64 + 2 * DAY_MS as i64;
     assert_eq!(file[..8], at.to_be_bytes(), "the expiry heads the version");
@@ -733,7 +786,7 @@ async fn fs_keeps_a_key_as_numbered_versions() {
             .await
             .is_err()
     );
-    // § j4b9rkhg8@m3eyf
+    // § j4b9rkhg8@wnz96
     let Ok(Create::Created { etag: first }) = store.create("runs/a", b("x"), None).await else {
         panic!("a fresh key")
     };
@@ -763,13 +816,99 @@ async fn fs_keeps_a_key_as_numbered_versions() {
     assert_eq!(keys, ["runs/a", "runs/a/start"]);
 }
 
+/// A run's head is rewritten whole at each commit: its superseded values go at once, their names
+/// and headers stay for the operations in flight.
+#[tokio::test]
+async fn fs_keeps_the_value_of_the_latest_version_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let store: Arc<dyn Store> = Arc::new(FsStore::open(dir.path(), retry()).unwrap());
+    let large = |n: u8| Bytes::from(vec![n; 1000]);
+    store.create("runs/a", large(0), Some(3)).await.unwrap();
+    let first = etag(&store, "runs/a").await;
+    let header = std::fs::read(version_file(dir.path(), "runs/a", 0)).unwrap()[..24].to_vec();
+    for n in 1..5 {
+        let named = etag(&store, "runs/a").await;
+        store.cas("runs/a", large(n), &named, None).await.unwrap();
+    }
+    // § j4b9rkhg8.e@3359s
+    let file = |n| std::fs::read(version_file(dir.path(), "runs/a", n)).unwrap();
+    assert_eq!(file(0), header, "the header as it was written");
+    let sizes: Vec<usize> = (0..5).map(|n| file(n).len()).collect();
+    assert_eq!(sizes, [24, 24, 24, 24, 1024]);
+    for n in 0..4 {
+        let named = with_version(&first, n);
+        let stale = store.cas("runs/a", large(9), &named, None).await;
+        assert_eq!(stale, Ok(Cas::Mismatch), "version {n}");
+    }
+    store.delete("runs/a").await.unwrap();
+    assert_eq!(file(4).len(), 24, "a delete supersedes too");
+}
+
+/// Readers of a key rewritten without pause see each value whole, never one being emptied: 16 MB, so
+/// that writes land during a read.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn fs_reads_a_whole_value_while_it_is_superseded() {
+    let dir = tempfile::tempdir().unwrap();
+    let store: Arc<dyn Store> = Arc::new(FsStore::open(dir.path(), retry()).unwrap());
+    let value = |n: u8| Bytes::from(vec![n; 16_000_000]);
+    store.create("k", value(0), None).await.unwrap();
+    let written = Arc::new(AtomicBool::new(false));
+    let readers: Vec<_> = (0..4)
+        .map(|_| {
+            let (store, written) = (store.clone(), written.clone());
+            tokio::spawn(async move {
+                let mut last = 0;
+                while !written.load(Ordering::SeqCst) {
+                    let object = store.get("k").await.unwrap().expect("never missing");
+                    let n = object.bytes.first().copied().expect("a torn value");
+                    assert!(object.bytes == vec![n; 16_000_000], "a torn value");
+                    assert!(n >= last, "{n} after {last}");
+                    last = n;
+                }
+            })
+        })
+        .collect();
+    // The writer, as another host's: each version linked, then the one before it emptied at once.
+    let header = std::fs::read(version_file(dir.path(), "k", 0)).unwrap()[..24].to_vec();
+    for n in 1..=25 {
+        let whole = dir.path().join(".tmp").join(n.to_string());
+        std::fs::write(&whole, [&header[..], &value(n)].concat()).unwrap();
+        std::fs::hard_link(&whole, version_file(dir.path(), "k", n.into())).unwrap();
+        let before = version_file(dir.path(), "k", u64::from(n) - 1);
+        let before = std::fs::File::options().write(true).open(before).unwrap();
+        before.set_len(24).unwrap();
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    written.store(true, Ordering::SeqCst);
+    for reader in readers {
+        reader.await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn fs_opens_leave_no_probe_behind() {
+    let dir = tempfile::tempdir().unwrap();
+    let url = format!("file:{}", dir.path().display());
+    substantial::Substantial::create(&url).await.unwrap();
+    let created = left(dir.path());
+    // § w8a4smsae.b@fffdz
+    for _ in 0..5 {
+        substantial::Substantial::open(&url).await.unwrap();
+    }
+    assert_eq!(left(dir.path()), created);
+    assert!(
+        created.iter().all(|p| !p.starts_with("probe")),
+        "{created:?}"
+    );
+}
+
 #[tokio::test]
 async fn fs_a_delete_takes_the_version_a_late_write_names() {
     let dir = tempfile::tempdir().unwrap();
     let store: Arc<dyn Store> = Arc::new(FsStore::open(dir.path(), retry()).unwrap());
     store.create("k", b("one"), None).await.unwrap();
     let read = etag(&store, "k").await;
-    // § j4b9rkhg8.a@zt6g6
+    // § j4b9rkhg8.a@vvp86
     store.delete("k").await.unwrap();
     assert_eq!(header_of(&version_file(dir.path(), "k", 1)), -1);
     assert_eq!(

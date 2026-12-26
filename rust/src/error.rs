@@ -65,7 +65,7 @@ impl From<Failure> for layout::Failure {
     }
 }
 
-// § rabbgjpb2@3zkba
+// § rabbgjpb2@yjk5x
 /// The errors of I-20 the host raises so far, and the host's own failures around the core.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -143,9 +143,18 @@ pub enum Error {
         limit: u64,
         used: u64,
     },
-    /// A run's `result` or a workflow's `receive` passed its timeout first.
-    #[error("the timeout passed first")]
-    WaitTimeout,
+    /// `.raise_on_block()` on the `result` of a run whose code is blocked: `error` is what blocks
+    /// it, and `retry_at` when a worker tries it again. The run has not ended.
+    #[error("run {run} blocked: {error}; tried again at {}", .retry_at.to_rfc3339())]
+    RunBlocked {
+        run: String,
+        error: Box<Failure>,
+        retry_at: chrono::DateTime<chrono::Utc>,
+    },
+    /// A run's `result` or a workflow's `receive` passed its timeout first. `blocked` is the error
+    /// of its code that blocks the run a `result` waited for, else `None`.
+    #[error("the timeout passed first{}", block_hint(.blocked))]
+    WaitTimeout { blocked: Option<Box<Failure>> },
     /// In a test environment: a run waits on something the environment cannot bring, or a
     /// settle cannot end.
     #[error("{0}")]
@@ -240,7 +249,18 @@ impl Error {
                 limit: *limit,
                 used: *used,
             },
-            Error::WaitTimeout => Error::WaitTimeout,
+            Error::RunBlocked {
+                run,
+                error,
+                retry_at,
+            } => Error::RunBlocked {
+                run: run.clone(),
+                error: error.clone(),
+                retry_at: *retry_at,
+            },
+            Error::WaitTimeout { blocked } => Error::WaitTimeout {
+                blocked: blocked.clone(),
+            },
             Error::Stuck(m) => Error::Stuck(m.clone()),
             Error::Unchecked(m) => Error::Unchecked(m.clone()),
             Error::ValueTooLarge { size, limit } => Error::ValueTooLarge {
@@ -308,6 +328,13 @@ impl From<CoreError> for Error {
     }
 }
 
+fn block_hint(blocked: &Option<Box<Failure>>) -> String {
+    match blocked {
+        Some(error) => format!(": the run is blocked, {error}"),
+        None => String::new(),
+    }
+}
+
 /// What the next run of the chain starts with.
 #[derive(Debug)]
 pub struct Continuation {
@@ -349,7 +376,7 @@ impl From<layout::Failure> for Error {
                 },
                 Err(e) => e,
             },
-            "WaitTimeout" => Error::WaitTimeout,
+            "WaitTimeout" => Error::WaitTimeout { blocked: None },
             "BudgetExceeded" => match details::<BudgetDetails>(&f) {
                 Ok(d) => match (d.limit.parse(), d.used.parse()) {
                     (Ok(limit), Ok(used)) => Error::BudgetExceeded {

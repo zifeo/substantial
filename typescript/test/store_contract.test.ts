@@ -1,11 +1,10 @@
-// The store contract of I-26, run against every adapter of this host; on S3 and Redis only when
-// their variables are set (see `helpers.ts`).
+// The store contract of I-26, run against every adapter of this host (see `helpers.ts`).
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
-import { ConfigError, Credentials } from "../src/mod.ts";
+import { ConfigError, Credentials, Substantial } from "../src/mod.ts";
 import { STORE_RETRY } from "../src/settings.ts";
 import { FsStore } from "../src/stores/fs.ts";
 import { MemoryStore } from "../src/stores/memory.ts";
@@ -24,6 +23,21 @@ eachAdapter("create is exclusive", async (store) => {
   assert.equal(await value(store, "runs/a"), undefined);
   assert.equal(kind(await store.create("runs/a/empty", new Uint8Array(), undefined)), "created");
   assert.deepEqual(await value(store, "runs/a/empty"), new Uint8Array());
+});
+
+eachAdapter("a write keeps the bytes it was given", async (store) => {
+  // A `Buffer`'s own `slice` shares its memory, which its owner may write again at once.
+  const reused = Buffer.from("one");
+  const creating = store.create("runs/a", reused, undefined);
+  reused.fill("x");
+  const created = await creating;
+  assert.deepEqual(await value(store, "runs/a"), bytes("one"));
+  assert.notEqual(created, "exists");
+  reused.write("two");
+  const writing = store.cas("runs/a", reused, (created as { etag: string }).etag, undefined);
+  reused.fill("x");
+  assert.notEqual(await writing, "mismatch");
+  assert.deepEqual(await value(store, "runs/a"), bytes("two"));
 });
 
 eachAdapter("delete semantics", async (store) => {
@@ -166,6 +180,11 @@ test("URLs name the adapter", async () => {
       "s3://h/bucket/ns",
       "s3://h/bucket/ns?region=r&endpoint=x",
       "redis://h:1/0",
+      "sqlite:",
+      "sqlite:~/x.db",
+      "sqlite::memory:",
+      "sqlite:x.db?mode=ro",
+      "mysql://h:1/db/ns",
       "nope",
     ];
     for (const url of refused) {
@@ -215,7 +234,7 @@ async function etag(store: Store, key: string): Promise<string> {
 }
 
 eachAdapter("compare-and-set", async (store) => {
-  // § kkad6aqxp@vgbj3
+  // § kkad6aqxp@xq0gn
   await store.create("runs/c", bytes("one"), undefined);
   const first = await etag(store, "runs/c");
   // An ETag no store makes, which RustFS takes as well formed.
@@ -229,7 +248,7 @@ eachAdapter("compare-and-set", async (store) => {
   assert.deepEqual(await value(store, "runs/c"), bytes("two"));
   assert.equal(await store.cas("runs/c", bytes("three"), first, undefined), "mismatch");
   assert.deepEqual(await value(store, "runs/c"), bytes("two"));
-  // § one kkad6aqxp.a@s5kby
+  // § one kkad6aqxp.a@8w0m2
   assert.equal(await store.cas("runs/none", bytes("x"), first, undefined), "mismatch");
   assert.equal(await value(store, "runs/none"), undefined);
 });
@@ -238,7 +257,7 @@ eachAdapter("compare-and-set after a delete", async (store) => {
   await store.create("runs/d", bytes("one"), undefined);
   const read = await etag(store, "runs/d");
   await store.delete("runs/d");
-  // § one kkad6aqxp.a@10mjd
+  // § one kkad6aqxp.a@epym2
   assert.equal(await store.cas("runs/d", bytes("two"), read, undefined), "mismatch");
   assert.equal(await value(store, "runs/d"), undefined);
 });
@@ -298,7 +317,7 @@ eachAdapter("concurrent compare-and-sets of one key", async (store) => {
 });
 
 eachAdapter("expiries in range", async (store, adapter) => {
-  // § r4rsq6spn.c@js5js
+  // § r4rsq6spn.c@7wz9n
   for (const days of [0, 36_501, 1.5]) {
     await assert.rejects(store.create("runs/x", bytes("x"), days), StoreFailure, `${days}`);
     await assert.rejects(store.checkExpiry([days]), ConfigError, `${days}`);
@@ -361,6 +380,87 @@ test("the file store keeps a key as numbered versions", async () => {
     // A key may hold keys under it, as layout 2's do.
     await store.create("runs/a/start", bytes("s"), undefined);
     assert.deepEqual((await store.list("runs/", { maxKeys: 10 })).keys, ["runs/a", "runs/a/start"]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+// A run's head is rewritten whole at each commit: its superseded values go at once, their names and
+// headers stay for the operations in flight.
+test("the file store keeps the value of the latest version alone", async () => {
+  const dir = tempDir();
+  try {
+    const store = new FsStore(dir, STORE_RETRY);
+    const file = (n: number) => new Uint8Array(readFileSync(versionFile(dir, "runs/a", n)));
+    const first = created(await store.create("runs/a", new Uint8Array(1000), 3));
+    const header = file(0).slice(0, 24);
+    for (let n = 1; n < 5; n++) {
+      await store.cas(
+        "runs/a",
+        new Uint8Array(1000).fill(n),
+        await etag(store, "runs/a"),
+        undefined,
+      );
+    }
+    // § j4b9rkhg8.e@b24zh
+    assert.deepEqual(file(0), header, "the header as it was written");
+    const sizes = [0, 1, 2, 3, 4].map((n) => file(n).length);
+    assert.deepEqual(sizes, [24, 24, 24, 24, 1024]);
+    for (let n = 0; n < 4; n++) {
+      const stale = await store.cas("runs/a", bytes("9"), withVersion(first, n), undefined);
+      assert.equal(stale, "mismatch");
+    }
+    await store.delete("runs/a");
+    assert.equal(file(4).length, 24, "a delete supersedes too");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+// 16 MB, so that a read lasts longer than the write after it.
+test("the file store reads a whole value while it is superseded", async () => {
+  const dir = tempDir();
+  try {
+    const store = new FsStore(dir, STORE_RETRY);
+    const data = (n: number) => new Uint8Array(16_000_000).fill(n);
+    let named = created(await store.create("k", data(0), undefined));
+    let written = false;
+    const read = async () => {
+      let last = 0;
+      while (!written) {
+        const found = await store.get("k");
+        const n = found?.data[0] ?? -1;
+        assert.ok(Buffer.from(data(n)).equals(found?.data as Uint8Array), "a torn value");
+        assert.ok(n >= last, `${n} after ${last}`);
+        last = n;
+      }
+    };
+    const write = async () => {
+      try {
+        for (let n = 1; n <= 25; n++) {
+          const won = await store.cas("k", data(n), named, undefined);
+          assert.notEqual(won, "mismatch");
+          named = (won as { etag: string }).etag;
+        }
+      } finally {
+        written = true;
+      }
+    };
+    await Promise.all([write(), read(), read(), read(), read()]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("opens of a file store leave no probe behind", async () => {
+  const dir = tempDir();
+  try {
+    await Substantial.create(`file:${dir}`);
+    const before = left(dir);
+    // § w8a4smsae.b@p2ym2
+    for (let i = 0; i < 5; i++) await Substantial.open(`file:${dir}`);
+    assert.deepEqual(left(dir), before);
+    assert.ok(!before.some((p) => p.startsWith("probe")), before.join());
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -605,7 +705,7 @@ for (const variable of ["SUBSTANTIAL_S3_URL"]) {
       return TagSet.map((t) => `${t.Key}=${t.Value}`);
     };
     try {
-      // § c4fyc3wyk@b3zcg
+      // § c4fyc3wyk@sx4n7
       await store.create("runs/t", bytes("one"), 1);
       assert.deepEqual(await tags("runs/t"), ["substantial-retention=1d"]);
       await store.cas("runs/t", bytes("two"), await etag(store, "runs/t"), 30);

@@ -40,7 +40,7 @@ test(
     await using _worker = env.worker([calling], { preset: "script" });
     const run = await env.start(calling);
     await env.advance(s.seconds(10));
-    // § s0a5x1qed@5h0bd
+    // § s0a5x1qed@45ts5
     assert.match(await run.result(), /after 3 attempts/);
     const retries = (await run.history()).filter((e) => e.kind === "step_retry").map((e) => e.data);
     assert.equal(retries.length, 2, JSON.stringify(retries));

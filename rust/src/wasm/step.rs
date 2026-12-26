@@ -70,7 +70,7 @@ pub(super) fn linker(engine: &Engine) -> wasmtime::Result<Linker<StepState>> {
     let mut context = linker.instance(CONTEXT)?;
     // A call of the context cannot exist in a step: its resource is never made there.
     context.resource("call", ResourceType::host::<()>(), |_, _| Ok(()))?;
-    // § mry4d64zv.a@t6ywn
+    // § mry4d64zv.a@3a2zh
     for verb in VERBS {
         context.func_new(verb, move |_, _, _, _| {
             wasmtime::bail!("a step called {verb}, a verb of the workflow code")

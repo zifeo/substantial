@@ -25,6 +25,7 @@ from substantial.stores.memory import MemoryStore
 from substantial.stores.redis import SCHEMES as REDIS_SCHEMES
 from substantial.stores.redis import RedisLocation
 from substantial.stores.s3 import S3Location
+from substantial.stores.sql import PostgresLocation, sqlite_path
 
 __all__ = [
     "Capabilities",
@@ -38,6 +39,7 @@ __all__ = [
     "MemoryStore",
     "Object",
     "Password",
+    "PostgresLocation",
     "RedisLocation",
     "S3Location",
     "Store",
@@ -59,10 +61,10 @@ def _namespace(url: str, rest: str) -> str:
     return rest
 
 
-# § x2qrbh9jk@8j9kj
+# § x2qrbh9jk@m1ex2
 def open_store(url: str, credentials: CredentialsArg) -> Store:
     """Opens the adapter a URL names (I-16); the scheme alone picks it, nothing is detected."""
-    # § e9ern38bz@w93j6
+    # § e9ern38bz@k83nh
     if not isinstance(url, str):
         raise ConfigError(f"a store is a URL, not {url!r}")
     if url.startswith("memory://"):
@@ -99,17 +101,34 @@ def open_store(url: str, credentials: CredentialsArg) -> Store:
                 f'{url!r} needs redis-py, which `pip install "substantial[redis]"` installs'
             ) from e
         return RedisStore(location, credentials)
-    for scheme in ("sqlite:", "postgres://", "mysql://"):
-        if url.startswith(scheme):
-            raise ConfigError(f"{scheme} stores are not available in this host yet; {_SUPPORTED}")
-    # § one e9ern38bz.a@amtsa
+    if url.startswith("sqlite:"):
+        path = sqlite_path(url)
+        # § e5qjazjc1.c@65290
+        # silcrow:follow
+        refuse(url, credentials)
+        # § end e5qjazjc1.c
+        from substantial.stores.sqlite_store import SqliteStore
+
+        return SqliteStore(path)
+    if url.startswith("postgres://"):
+        location = PostgresLocation.parse(url)
+        try:
+            from substantial.stores.postgres_store import PostgresStore
+        except ModuleNotFoundError as e:
+            if e.name is None or e.name.partition(".")[0] != "asyncpg":
+                raise
+            raise ConfigError(
+                f'{url!r} needs asyncpg, which `pip install "substantial[postgres]"` installs'
+            ) from e
+        return PostgresStore(location, credentials)
+    # § one e9ern38bz.a@46bxn
     raise ConfigError(f"unknown scheme in {url!r}; {_SUPPORTED}")
 
 
 _SUPPORTED = (
     "the supported schemes are memory://, file:, s3://, s3+http://, b3://, b3+http://, "
-    "redis://, rediss://, redis+sentinel://, rediss+sentinel://, redis+cluster:// and "
-    "rediss+cluster://"
+    "redis://, rediss://, redis+sentinel://, rediss+sentinel://, redis+cluster://, "
+    "rediss+cluster://, sqlite: and postgres://"
 )
 
 
@@ -163,7 +182,7 @@ async def perform(store: Store, op: boundary.StoreOp) -> boundary.OpResult:
 
 
 async def _perform_once(store: Store, op: boundary.StoreOp) -> boundary.OpResult:
-    # § pgv9r1j12.b@7v3vf
+    # § pgv9r1j12.b@j0gzk
     try:
         return await _perform(store, op)
     except StoreFailure as e:

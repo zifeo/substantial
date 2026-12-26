@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from conftest import PLAIN_LISTINGS, S3_URL, S3_VERSIONED_URL, kind, require_s3, value
 
-from substantial import ConfigError, Credentials
+from substantial import ConfigError, Credentials, Substantial
 from substantial.stores import Created, ListWait, Store, StoreFailure, Written, open_store
 from substantial.stores.base import DAY_MS
 from substantial.stores.fs import FsStore
@@ -142,6 +142,10 @@ async def test_urls_name_the_adapter(tmp_path: Path) -> None:
         "s3://h/bucket/ns",
         "s3://h/bucket/ns?region=r&endpoint=x",
         "redis://h:1/0",
+        "sqlite:",
+        "sqlite:~/x.db",
+        "sqlite::memory:",
+        "sqlite:x.db?mode=ro",
         "nope",
     ]:
         with pytest.raises(ConfigError):
@@ -385,6 +389,68 @@ async def test_fs_keeps_a_key_as_numbered_versions(tmp_path: Path) -> None:
     await store.create("runs/a/start", b"s", expiry=None)
     listing = await store.list("runs/", start_after=None, max_keys=10, wait=None)
     assert listing.keys == ["runs/a", "runs/a/start"]
+
+
+async def test_fs_keeps_the_value_of_the_latest_version_alone(tmp_path: Path) -> None:
+    """A run's head is rewritten whole at each commit: its superseded values go at once, their
+    names and headers stay for the operations in flight."""
+    store = FsStore(tmp_path)
+    await store.create("runs/a", bytes(1000), expiry=3)
+    first = await etag(store, "runs/a")
+    header = version_file(tmp_path, "runs/a", 0).read_bytes()[:24]
+    for n in range(1, 5):
+        await store.cas("runs/a", bytes([n]) * 1000, await etag(store, "runs/a"), expiry=None)
+    # § j4b9rkhg8.e@ra22a
+    assert version_file(tmp_path, "runs/a", 0).read_bytes() == header, "as it was written"
+    sizes = [version_file(tmp_path, "runs/a", n).stat().st_size for n in range(5)]
+    assert sizes == [24, 24, 24, 24, 1024]
+    for n in range(4):
+        assert await store.cas("runs/a", b"9", with_version(first, n), expiry=None) == "mismatch"
+    await store.delete("runs/a")
+    assert version_file(tmp_path, "runs/a", 4).stat().st_size == 24, "a delete supersedes too"
+
+
+async def test_fs_reads_a_whole_value_while_it_is_superseded(tmp_path: Path) -> None:
+    """Readers of a key rewritten without pause see each value whole, never one being emptied."""
+    store = FsStore(tmp_path)
+
+    def data(n: int) -> bytes:
+        return n.to_bytes(4, "big") * 50_000
+
+    await store.create("k", data(0), expiry=None)
+    written = asyncio.Event()
+
+    async def read() -> None:
+        last = 0
+        while not written.is_set():
+            found = await store.get("k")
+            assert found is not None
+            n = int.from_bytes(found.data[:4], "big")
+            assert found.data == data(n), "a torn value"
+            assert n >= last
+            last = n
+
+    async def write() -> None:
+        try:
+            named = await etag(store, "k")
+            for n in range(1, 151):
+                won = await store.cas("k", data(n), named, expiry=None)
+                assert isinstance(won, Written)
+                named = won.etag
+        finally:
+            written.set()
+
+    await asyncio.gather(write(), *(read() for _ in range(4)))
+
+
+async def test_fs_opens_leave_no_probe_behind(tmp_path: Path) -> None:
+    await Substantial.create(f"file:{tmp_path}")
+    created = left(tmp_path)
+    # § w8a4smsae.b@sv9et
+    for _ in range(5):
+        await Substantial.open(f"file:{tmp_path}")
+    assert left(tmp_path) == created
+    assert not any(p.startswith("probe") for p in created), created
 
 
 async def test_fs_a_delete_takes_the_version_a_late_write_names(tmp_path: Path) -> None:

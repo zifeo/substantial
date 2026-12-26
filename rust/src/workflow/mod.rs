@@ -116,7 +116,7 @@ impl<O: Serialize + Send + 'static> Workflow<O> {
             let f = f.clone();
             Box::pin(async move {
                 let input: I = serde_json::from_slice(&input)?;
-                // § one dxgjekysz.a@sq1sf
+                // § one dxgjekysz.a@wfkfn
                 Ok(to_json(&f(c, input).await?)?)
             })
         };
@@ -473,7 +473,8 @@ fn error_kind(e: &Error) -> &'static str {
         Error::RunExists { .. } => "RunExists",
         Error::RunFailed { .. } => "RunFailed",
         Error::BudgetExceeded { .. } => "BudgetExceeded",
-        Error::WaitTimeout => "WaitTimeout",
+        Error::RunBlocked { .. } => "RunBlocked",
+        Error::WaitTimeout { .. } => "WaitTimeout",
         Error::Stuck(_) => "Stuck",
         Error::Unchecked(_) => "Unchecked",
         Error::ValueTooLarge { .. } => "ValueTooLarge",

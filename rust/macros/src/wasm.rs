@@ -103,7 +103,7 @@ pub fn step(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
         } else if meta.path.is_ident("name") {
             o.name = Some(meta.value()?.parse()?);
         } else if meta.path.is_ident("undo") {
-            // § one c7aw13gws.d@3k1kp
+            // § one c7aw13gws.d@sha6f
             return Err(meta.error("a Wasm workflow's step has no undo yet"));
         } else {
             return Err(meta.error("expected `name`, `retry` or `timeout`"));
@@ -191,7 +191,7 @@ pub fn step(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
         #vis fn #ident(#(#args: #types),*) -> impl ::core::future::Future<
             Output = ::substantial::Result<#output>,
         > + use<> {
-            // § ztt9a58wy.a@yjjmk
+            // § ztt9a58wy.a@jnmzn
             let __args = ::substantial::__macro::encode_arguments(&(#(&#args,)*));
             // § end ztt9a58wy.a
             async move {
@@ -209,7 +209,7 @@ pub fn step(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
             #f
             ::substantial::__macro::StepEntry {
                 name: #name,
-                // § ztt9a58wy@kr4m7
+                // § ztt9a58wy@nbbth
                 attempt: |__args| ::std::boxed::Box::pin(async move {
                     let (#(#args,)*): (#(#owned,)*) = ::substantial::__macro::decode_arguments(&__args)?;
                     ::substantial::__macro::step_outcome(#body(#(#lent),*).await)

@@ -25,7 +25,7 @@ export interface Retry {
 export function retryPolicy(retry: Retry): run.RetryPolicy {
   onlyOptions(retry, ["maxAttempts", "initial", "max", "multiplier", "deadline"], "retry");
   const { maxAttempts, initial, max, multiplier, deadline } = retry;
-  // § s0a5x1qed.a@zqxmd
+  // § s0a5x1qed.a@gyr84
   if (deadline !== undefined && !(deadline instanceof Duration && deadline.ms > 0)) {
     throw new InvalidArgument(`a retry's deadline is a positive Duration, not ${deadline}`);
   }
@@ -114,7 +114,7 @@ export class Workflow<I = Record<string, never>, O = unknown> {
     if (retention !== undefined && typeof retention !== "number") {
       throw new InvalidArgument(`a workflow's retention is whole days, not ${String(retention)}`);
     }
-    // § one q6qn4p3r6@n442d
+    // § one q6qn4p3r6@whk64
     if (linger !== undefined && !(linger instanceof Duration)) {
       throw new ConfigError(`a workflow's linger is a Duration, not ${String(linger)}`);
     }
@@ -169,7 +169,7 @@ export class Workflows {
       const what = `the retention of workflow ${JSON.stringify(w.name)}`;
       if (w.retention !== undefined) checkRetention(w.retention, what);
       if (!retentions.has(w.name)) retentions.set(w.name, w.retention);
-      // § one pnctq6tx8.a@agq3x
+      // § one pnctq6tx8.a@gva3x
       if (retentions.get(w.name) !== w.retention) {
         throw new ConfigError(
           `the versions of workflow ${JSON.stringify(w.name)} give different retentions`,
@@ -180,7 +180,7 @@ export class Workflows {
     const lingers = new Map<string, number | undefined>();
     for (const w of this.#byKey.values()) {
       if (!lingers.has(w.name)) lingers.set(w.name, w.linger?.ms);
-      // § one q6qn4p3r6.a@4j3b9
+      // § one q6qn4p3r6.a@59w24
       if (lingers.get(w.name) !== w.linger?.ms) {
         throw new ConfigError(
           `the versions of workflow ${JSON.stringify(w.name)} give different lingers`,

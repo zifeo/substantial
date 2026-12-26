@@ -46,7 +46,7 @@ async def test_an_error_of_the_code_blocks_the_run_until_a_fix(
         async with env.worker([doubling(False)], preset="script"):
             run = await env.start(doubling(False), {"n": 2}, id="d")
             await env.settle()
-            # § hzew2nw4v@f3306
+            # § hzew2nw4v@31w5k
             assert await run.status() == "blocked"
             [info] = [i async for i in env.runs(doubling(False))]
             assert (info.waiting_on, info.error) == ("blocked", s.Failure("Broken", "bug at 4"))

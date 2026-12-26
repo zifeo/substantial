@@ -1,6 +1,6 @@
 [package]
 name = "substantial"
-version = "0.6.3"
+version = "0.7.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -19,19 +19,25 @@ testing = []
 # S3 stores: `s3://`, `s3+http://`, `b3://` and `b3+http://`, on the AWS SDK.
 s3 = ["dep:aws-sdk-s3", "dep:aws-credential-types", "dep:base64"]
 # Redis and Valkey stores: `redis://`, `redis+sentinel://`, `redis+cluster://` and their TLS forms.
-redis = ["dep:redis", "dep:crc16", "dep:sha1"]
+redis = ["dep:redis", "dep:crc16", "dep:rustls", "dep:sha1"]
+# SQLite stores, `sqlite:<path>`, on the SQLite that rusqlite builds in.
+sqlite = ["dep:rusqlite"]
+# Postgres stores, `postgres://`.
+postgres = ["dep:tokio-postgres", "dep:tokio-postgres-rustls", "dep:rustls", "dep:rustls-native-certs"]
 # `substantial::wasm`, the Wasm runner: Wasm workflows, compiled to WebAssembly components,
-# loaded at run time.
-wasm-runner = ["wasmtime/component-model", "wasmtime/async"]
+# loaded at run time. It brings wasmtime's compiler, Cranelift, into the program.
+wasm-runner = ["wasmtime/cranelift", "wasmtime/component-model", "wasmtime/async"]
 
 [dependencies]
 serde = { version = "1.0.60", features = ["derive"] }
-serde_json = "1"
-substantial-macros = { version = "0.6.3", path = "macros" }
+# Without `float_roundtrip`, a double may be read as its neighbor.
+# § one e1dc4dar4.b@m9v0j
+serde_json = { version = "1", features = ["float_roundtrip"] }
+substantial-macros = { version = "0.7.0", path = "macros" }
 
 # Built for wasm32, the crate is the API of a Wasm workflow, which the Wasm runner loads.
 [target.'cfg(target_family = "wasm")'.dependencies]
-substantial-wasm-sdk = { version = "0.6.3", path = "wasm-sdk" }
+substantial-wasm-sdk = { version = "0.7.0", path = "wasm-sdk" }
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 anyhow = "1.0.49"
@@ -47,15 +53,21 @@ hex = "0.4"
 prost = "0.14"
 rand = "0.10"
 redis = { version = "1.8.5", optional = true, default-features = false, features = ["script", "tokio-comp", "tokio-rustls-comp"] }
+rusqlite = { version = "0.44", optional = true, default-features = false, features = ["bundled", "cache"] }
+rustls = { version = "0.23.49", optional = true, default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rustls-native-certs = { version = "0.8.5", optional = true }
 # A build that turns on `serde_json/raw_value` can hold a `RawValue` in an input.
 serde_jcs = { version = "1", features = ["raw_value"] }
 sha1 = { version = "0.11", optional = true }
 sha2 = "0.11"
 thiserror = "2"
 tokio = { version = "1.49", features = ["fs", "macros", "rt", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-postgres = { version = "0.7.19", optional = true }
+tokio-postgres-rustls = { version = "0.14", optional = true, default-features = false, features = ["aws-lc-rs"] }
 tracing = "0.1"
 url = "2.5"
-wasmtime = { version = "52", default-features = false, features = ["cranelift", "runtime", "std"] }
+# Without its compiler, which only the build script needs, but for the Wasm runner.
+wasmtime = { version = "52", default-features = false, features = ["runtime", "std"] }
 
 [build-dependencies]
 prost-build = "0.14"
@@ -137,6 +149,14 @@ required-features = ["redis"]
 [[test]]
 name = "redis_failover"
 required-features = ["redis"]
+
+[[test]]
+name = "sql"
+required-features = ["sqlite", "postgres"]
+
+[[test]]
+name = "postgres_env"
+required-features = ["postgres"]
 
 [[test]]
 name = "wasm"

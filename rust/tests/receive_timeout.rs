@@ -19,7 +19,7 @@ fn receiver() -> Workflow<Value> {
     Workflow::without_input("receiver", |c| async move {
         match c.receive::<Value>("note").timeout(minutes(5)).await {
             Ok(value) => Ok(json!({"value": value})),
-            Err(e @ Error::WaitTimeout) => {
+            Err(e @ Error::WaitTimeout { .. }) => {
                 Ok(json!({"timeout": e.to_string(), "at": c.now().await?.to_rfc3339()}))
             }
             Err(e) => Err(e),
@@ -68,7 +68,7 @@ async fn none_within_the_timeout_raises_wait_timeout_at_its_instant() {
         .unwrap();
     let run = env.start(&receiver(), ()).await.unwrap();
     env.advance(minutes(5)).await.unwrap();
-    // § j6dvbbdrq.a@sqr25
+    // § j6dvbbdrq.a@jyqk2
     assert_eq!(
         run.result().await.unwrap(),
         json!({"timeout": "the timeout passed first", "at": "2030-01-07T09:05:00+00:00"})
@@ -84,7 +84,7 @@ fn interleaved() -> Workflow<Value> {
         let first: u32 = c.receive("n").await?;
         let second: u32 = c.receive("n").timeout(minutes(5)).await?;
         let timed_out = match c.receive::<u32>("n").timeout(minutes(5)).await {
-            Err(Error::WaitTimeout) => true,
+            Err(Error::WaitTimeout { .. }) => true,
             other => return Err(Error::fail("Unexpected", format!("{other:?}"))),
         };
         let third: u32 = c.receive("n").await?;
@@ -122,7 +122,7 @@ fn pair() -> Workflow<Value> {
         );
         let named = |r: Result<u32, Error>| match r {
             Ok(n) => json!(n),
-            Err(Error::WaitTimeout) => json!("WaitTimeout"),
+            Err(Error::WaitTimeout { .. }) => json!("WaitTimeout"),
             Err(e) => json!(e.to_string()),
         };
         Ok(json!([named(a), named(b)]))

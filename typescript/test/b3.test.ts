@@ -189,7 +189,7 @@ test("a result wait reads each commit from its listing", async () => {
   const b3 = await FakeB3.start();
   try {
     const { got, listed } = await resultWait(b3, 0);
-    // § y025f8qen.f@d1wna
+    // § y025f8qen.f@25qvc
     assert.equal(got, 1, `the first read alone, then ${listed} listings`);
     assert.ok(listed >= 2);
   } finally {
@@ -251,7 +251,7 @@ test("a result wait ended on the same etag reads nothing", async () => {
     const head = b3.listed.filter((l) => l.prefix.endsWith(`runs/${run.chain}`));
     const changed = head.filter((l) => l.headers["x-b3-wait-etag"] !== l.etag);
     assert.ok(head.length - changed.length >= 2, "listings that ended unchanged");
-    // § y025f8qen.g@c7dkp
+    // § y025f8qen.h@nzr2e
     assert.equal(client.got.length - got, 1 + changed.length, "a read after each change alone");
   } finally {
     await sub.close();

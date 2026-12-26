@@ -7,7 +7,9 @@
 # - Valkey standalone on 127.0.0.1:39501;
 # - Valkey with Sentinel: a primary and two replicas on 127.0.0.1:39511 to 39513, three sentinels
 #   on 39521 to 39523, master `substantial`;
-# - a Valkey cluster: three primaries and three replicas on 127.0.0.1:39531 to 39536.
+# - a Valkey cluster: three primaries and three replicas on 127.0.0.1:39531 to 39536;
+# - Postgres on 127.0.0.1:39601, its synchronous standby on 39602, and on 39603 a PgBouncer that
+#   shares sessions between clients, for the store to refuse.
 #
 #   docker compose -f dev/compose.yaml up -d --wait
 #   cargo test --workspace --all-features  # or uv run pytest, or npm test
@@ -61,6 +63,13 @@ x-cluster-node: &cluster-node
       --cluster-config-file /data/nodes.conf --cluster-node-timeout 2000
       --cluster-announce-ip 127.0.0.1 --appendonly yes --appendfsync always
       --maxmemory-policy noeviction
+
+x-postgres: &postgres
+  image: postgres:18
+  environment:
+    POSTGRES_USER: substantial
+    POSTGRES_PASSWORD: substantial-secret
+    PGPASSWORD: substantial-secret
 
 services:
   rustfs:
@@ -145,6 +154,10 @@ services:
     container_name: substantial-sentinel-net
     init: true
     command: ["sleep", "infinity"]
+    # Its processes listen on ports Linux also gives to outgoing connections, and one that took 39521
+    # first keeps a sentinel from starting: those of this network start above every port listened on.
+    sysctls:
+      net.ipv4.ip_local_port_range: "51000 60999"
     ports:
       - "127.0.0.1:39511-39513:39511-39513"
       - "127.0.0.1:39521-39523:39521-39523"
@@ -158,16 +171,18 @@ services:
     container_name: substantial-sentinel-39521
     environment:
       PORT: "39521"
-    # Sentinel rewrites its configuration file, so each one writes its own at start.
+    # Written at its first start only, as a node's: Sentinel saves there the primary it promoted, and
+    # one restarted on its first configuration would watch a node that is now a replica.
     command:
       - sh
       - -c
       - |
-        printf '%s\n' "port $$PORT" "protected-mode no" "sentinel announce-ip 127.0.0.1" \
+        test -f /data/sentinel.conf || printf '%s\n' "port $$PORT" "protected-mode no" \
+          "sentinel announce-ip 127.0.0.1" \
           "sentinel monitor substantial 127.0.0.1 39511 2" \
           "sentinel down-after-milliseconds substantial 1000" \
-          "sentinel failover-timeout substantial 5000" > /tmp/sentinel.conf
-        exec valkey-sentinel /tmp/sentinel.conf
+          "sentinel failover-timeout substantial 5000" > /data/sentinel.conf
+        exec valkey-sentinel /data/sentinel.conf
     healthcheck:
       test: ["CMD-SHELL", "valkey-cli -p $$PORT sentinel ckquorum substantial | grep -q 'OK 3' && valkey-cli -p $$PORT sentinel master substantial | grep -A1 -x num-slaves | grep -qx 2"]
       interval: 1s
@@ -190,6 +205,9 @@ services:
     container_name: substantial-cluster-net
     init: true
     command: ["sleep", "infinity"]
+    # As for `sentinel-net`; the cluster's bus listens 10,000 above each port.
+    sysctls:
+      net.ipv4.ip_local_port_range: "51000 60999"
     ports:
       - "127.0.0.1:39531-39536:39531-39536"
 
@@ -225,3 +243,62 @@ services:
           exit 1
         touch /tmp/created
         exec sleep infinity
+
+  # It names its standby once initialized, so it acknowledges nothing before the standby is there.
+  postgres:
+    <<: *postgres
+    container_name: substantial-postgres-39601
+    configs:
+      - source: postgres-replication
+        target: /docker-entrypoint-initdb.d/replication.sh
+    command: ["postgres", "-c", "max_connections=300"]
+    healthcheck:
+      test: ["CMD-SHELL", "psql -h 127.0.0.1 -U substantial -Atc 'SELECT 1' | grep -qx 1"]
+      interval: 1s
+      retries: 60
+    ports:
+      - "127.0.0.1:39601:5432"
+
+  postgres-standby:
+    <<: *postgres
+    container_name: substantial-postgres-39602
+    depends_on: {postgres: {condition: service_healthy}}
+    user: postgres
+    entrypoint:
+      - bash
+      - -c
+      - |
+        set -e
+        test -s "$$PGDATA/PG_VERSION" || pg_basebackup -R -D "$$PGDATA" -d "host=postgres user=substantial application_name=standby"
+        chmod 700 "$$PGDATA"
+        exec postgres -c max_connections=300
+    healthcheck:
+      test: ["CMD-SHELL", "psql -h postgres -U substantial -Atc 'SELECT sync_state FROM pg_stat_replication' | grep -qx sync"]
+      interval: 1s
+      retries: 60
+    ports:
+      - "127.0.0.1:39602:5432"
+
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.25.2-p0
+    container_name: substantial-pgbouncer-39603
+    depends_on: {postgres: {condition: service_healthy}}
+    environment:
+      DB_HOST: postgres
+      DB_USER: substantial
+      DB_PASSWORD: substantial-secret
+      AUTH_TYPE: scram-sha-256
+      POOL_MODE: transaction
+      MAX_PREPARED_STATEMENTS: "100"
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 5432"]
+      interval: 1s
+      retries: 60
+    ports:
+      - "127.0.0.1:39603:5432"
+
+configs:
+  postgres-replication:
+    content: |
+      echo "host replication substantial all scram-sha-256" >> "$$PGDATA/pg_hba.conf"
+      echo "synchronous_standby_names = 'standby'" >> "$$PGDATA/postgresql.conf"

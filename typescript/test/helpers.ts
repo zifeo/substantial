@@ -1,4 +1,4 @@
-// Stores and helpers shared by the tests. The S3 and Redis stores are those of
+// Stores and helpers shared by the tests. The S3, Redis and Postgres stores are those of
 // `dev/compose.yaml`, at the URLs of `dev/stores.env` unless the environment sets them; a test
 // that needs one it cannot reach fails.
 import { spawn } from "node:child_process";
@@ -50,6 +50,8 @@ export const ADAPTERS = [
   "redis",
   "redis-sentinel",
   "redis-cluster",
+  "sqlite",
+  "postgres",
 ] as const;
 export type Adapter = (typeof ADAPTERS)[number];
 export const UP = "docker compose -f dev/compose.yaml up -d --wait";
@@ -101,8 +103,8 @@ async function reachEach(variable: string): Promise<string> {
 }
 
 /** The lock every test process of the machine takes, whatever its host, as Python's
- * `failover_exclusion` does: shared by a test that uses the Redis stores, exclusive by one that
- * stops their containers or changes a server's configuration. */
+ * `failover_exclusion` does: shared by a test that uses the Redis or Postgres stores, exclusive by
+ * one that stops their containers or changes a server's configuration. */
 const FAILOVER_LOCK = join(tmpdir(), "substantial-tests-failover.lock");
 /** Holds an flock(2) of `argv[1]` until its stdin closes, so the lock goes with this process. */
 const HOLD = `import fcntl, sys
@@ -141,16 +143,26 @@ export function holdsFailovers(): void {
   failovers = true;
 }
 
-/** A fresh namespace under the one the variable of `topology` names. A process using one holds
- * the failover lock shared until it exits, unless its tests take it exclusively. */
-export async function redisUrl(topology: Topology): Promise<string> {
+/** A fresh namespace under the one `variable` names. A process using one holds the failover lock
+ * shared until it exits, unless its tests take it exclusively. */
+async function freshNamespace(variable: string): Promise<string> {
   if (!failovers) {
     shared ??= failoverLock(false);
     await shared;
   }
-  const url = await reach(REDIS_URLS[topology]);
+  const url = await reach(variable);
   const q = url.indexOf("?");
   return `${url.slice(0, q)}/${token()}${url.slice(q)}`;
+}
+
+/** A fresh namespace under the one the variable of `topology` names. */
+export function redisUrl(topology: Topology): Promise<string> {
+  return freshNamespace(REDIS_URLS[topology]);
+}
+
+/** A fresh namespace under the one `variable` names. */
+export function postgresUrl(variable = "SUBSTANTIAL_POSTGRES_URL"): Promise<string> {
+  return freshNamespace(variable);
 }
 
 export function token(bytes = 8): string {
@@ -191,10 +203,21 @@ export async function freshStore(
       dispose: () => rm(dir, { recursive: true, force: true }),
     };
   }
-  const store =
-    adapter === "s3"
-      ? await openStore(await s3Url(), "env")
-      : await openStore(await redisUrl(adapter), undefined);
+  if (adapter === "sqlite") {
+    const dir = tempDir();
+    const store = await openStore(`sqlite:${join(dir, "ns.db")}`, undefined);
+    return {
+      store,
+      dispose: async () => {
+        await store.close();
+        await rm(dir, { recursive: true, force: true });
+      },
+    };
+  }
+  let store: Store;
+  if (adapter === "s3") store = await openStore(await s3Url(), "env");
+  else if (adapter === "postgres") store = await openStore(await postgresUrl(), "env");
+  else store = await openStore(await redisUrl(adapter), undefined);
   return { store, dispose: () => store.close() };
 }
 

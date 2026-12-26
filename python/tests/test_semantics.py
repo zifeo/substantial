@@ -421,7 +421,7 @@ async def test_an_incompatible_change_blocks_the_run_until_the_code_is_rolled_ba
     backoff = {"blocked_initial": timedelta(milliseconds=50), "blocked_max": timedelta(seconds=0.2)}
     async with script(sub, [changed(False)], **backoff):
         await run.send("go", "now")
-        # § rbwstdetg@pc0es
+        # § rbwstdetg@0s9e5
         error = await blocked_with(sub, run)
     assert error.type == "NonDeterminism", error
     async with script(sub, [changed(True)]):

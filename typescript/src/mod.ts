@@ -58,6 +58,7 @@ export {
   NotCompressible,
   NotInWorkflow,
   RolledBack,
+  RunBlocked,
   RunEnded,
   RunExists,
   RunFailed,

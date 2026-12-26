@@ -85,7 +85,7 @@ class _Keys:
                 keys.expires_at is not None
                 and datetime.now(UTC) >= keys.expires_at - REFRESH_BEFORE
             ):
-                # § one kesrnhfsp.a@qmw7c
+                # § one kesrnhfsp.a@c0dzx
                 try:
                     keys = await provide(self._given, Credentials)
                 except Exception as e:
@@ -283,7 +283,7 @@ class S3Store:
             if self._closed:
                 raise Permanent("the store is closed")
             if self._http is None:
-                # § x2qrbh9jk.a@0vxhj
+                # § x2qrbh9jk.c@ecz01
                 self._http = aiohttp.ClientSession(
                     # No cap, as in every host: a waiting listing holds its connection up to
                     # 20 s, one per workflow served and per `result` waiter, and a capped pool

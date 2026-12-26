@@ -64,6 +64,9 @@ class ListWait:
     # Asks the answer to carry the values of the keys it lists, which a store that cannot leaves
     # out.
     inline: bool = False
+    # Of a listing of one key, its prefix: waits for its end, a write that gave it an expiry or
+    # its removal, rather than for any write. A store that cannot tell answers at any write.
+    ending: bool = False
 
 
 class StoreFailure(Exception):
@@ -77,7 +80,7 @@ class StoreFailure(Exception):
 class Store(Protocol):
     """An adapter scoped to its namespace: keys are relative to it."""
 
-    # § karttrcdb@858ag
+    # § karttrcdb@nde4b
     @property
     def capabilities(self) -> Capabilities: ...
 

@@ -5,11 +5,15 @@ server `SUBSTANTIAL_REDIS_URL` names, the last one on the Sentinel of
 import asyncio
 import contextlib
 import hashlib
+import random
+import re
 import secrets
 import sys
 import time
 from collections.abc import AsyncIterator, Awaitable
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
 
 import pytest
 from conftest import LONG, require_redis, script, value
@@ -20,15 +24,17 @@ from substantial.stores import (
     Created,
     ListWait,
     RedisLocation,
+    Store,
     StoreFailure,
     Written,
     open_store,
-    redis_notify,
     redis_store,
+    waiting,
 )
 from substantial.stores.attempts import measured
+from substantial.stores.redis_connect import CAS, Primary
 from substantial.stores.redis_store import RedisStore
-from substantial.stores.retry import StoreRetry
+from substantial.stores.retry import StoreRetry, Transient
 
 
 def test_urls_need_every_part() -> None:
@@ -246,6 +252,162 @@ async def test_a_waiting_listing_wakes_on_a_cas_of_a_key_it_lists(topology: str)
     await store.close()
 
 
+async def test_a_cas_reads_the_value_when_the_etag_kept_is_not_the_one_named(admin: Redis) -> None:
+    url = require_redis("redis")
+    store = open_store(url, None)
+    assert isinstance(store, RedisStore)
+    created = await store.create("k", b"1", expiry=None)
+    assert isinstance(created, Created)
+    # As a key written before the scripts kept its ETag, then one whose ETag kept is not its own.
+    await admin.hdel(store._etags, "k")
+    second = await store.cas("k", b"2", created.etag, expiry=None)
+    assert isinstance(second, Written)
+    await admin.hset(store._etags, "k", created.etag[::-1])
+    third = await store.cas("k", b"3", second.etag, expiry=None)
+    assert isinstance(third, Written)
+    assert await store.cas("k", b"4", second.etag, expiry=None) == "mismatch"
+    # The ETag of a key gone names nothing, the one kept included.
+    await admin.delete(store._key("k"))
+    assert await store.cas("k", b"4", third.etag, expiry=None) == "mismatch"
+    assert await value(store, "k") is None
+    await store.close()
+
+
+async def test_a_cas_takes_the_etag_kept_without_hashing_the_value(admin: Redis) -> None:
+    store = open_store(require_redis("redis"), None)
+    assert isinstance(store, RedisStore)
+    created = await store.create("k", b"1", expiry=None)
+    assert isinstance(created, Created)
+    # Bytes no script wrote, which a hash of the value would tell from those the ETag names.
+    await admin.set(store._key("k"), b"other")
+    assert isinstance(await store.cas("k", b"2", created.etag, expiry=None), Written)
+    await store.close()
+
+
+def sent_by(monkeypatch) -> list[list[Any]]:
+    """The arguments of each run of `cas.lua` a store asks for from now on, after the keys."""
+    sent: list[list[Any]] = []
+    evalsha = Redis.evalsha
+
+    async def recorded(self: Redis, sha: str, n: int, *args: Any) -> Any:
+        if sha == CAS.sha:
+            sent.append(list(args[n:]))
+        return await evalsha(self, sha, n, *args)
+
+    monkeypatch.setattr(Redis, "evalsha", recorded)
+    return sent
+
+
+async def test_a_cas_over_its_own_write_sends_what_differs(admin: Redis, monkeypatch) -> None:
+    url = require_redis("redis")
+    one, two = open_store(url, None), open_store(url, None)
+    assert isinstance(one, RedisStore)
+    sent = sent_by(monkeypatch)
+
+    async def write(store: Store, data: bytes, named: str, expiry: int | None = None) -> str:
+        sent.clear()
+        done = await store.cas("k", data, named, expiry=expiry)
+        assert done == Written(hashlib.sha1(data).hexdigest())
+        assert await value(two, "k") == data
+        assert await admin.hget(one._etags, "k") == done.etag.encode()
+        return done.etag
+
+    first = bytes(range(256)) * 40
+    created = await one.create("k", first, expiry=None)
+    assert isinstance(created, Created)
+    grown = first[:5000] + b"!" + first[5001:] + b"tail"
+    named = await write(one, grown, created.etag)
+    assert [args[7:] for args in sent] == [[len(first), 4096, grown[4096:5120], 10240, b"tail"]]
+    assert sent[0][1] == b"", "without the whole value"
+    # Two parts that touch travel as one range, and equal bytes as none.
+    again = b"x" * 2048 + grown[2048:]
+    named = await write(one, again, named)
+    assert [args[7:] for args in sent] == [[len(grown), 0, b"x" * 2048]]
+    named = await write(one, again, named)
+    assert [args[7:] for args in sent] == [[len(again)]]
+
+    named = await write(one, first[:3000], named)
+    assert [args[1] for args in sent] == [first[:3000]], "a shorter value whole"
+    named = await write(two, first, named)
+    named = await write(one, grown, named)
+    assert [args[1] for args in sent] == [grown], "over the write of another store, whole"
+    named = await write(one, first + b"longer", named, expiry=1)
+    assert [args[1] for args in sent] == [first + b"longer"], "with an expiry, whole"
+    assert await admin.pttl(one._key("k")) > 0
+    named = await write(one, grown + b"longer", named)
+    assert [args[1] for args in sent] == [grown + b"longer"]
+    assert await admin.pttl(one._key("k")) == -1
+    assert await one.cas("k", again, created.etag, expiry=None) == "mismatch"
+    await one.delete("k")
+    assert not one._kept._values
+    await one.close()
+    await two.close()
+
+
+async def test_a_cas_writes_ranges_only_onto_the_value_named(admin: Redis, monkeypatch) -> None:
+    store = open_store(require_redis("redis"), None)
+    assert isinstance(store, RedisStore)
+    sent = sent_by(monkeypatch)
+    old, new = b"0" * 3000, b"0" * 3000 + b"1"
+    named = hashlib.sha1(old).hexdigest()
+    written = Written(hashlib.sha1(new).hexdigest())
+    key = store._key("k")
+
+    async def after(*change: Any) -> tuple[Any, bytes | None]:
+        """A cas of `new` once `change` ran on the server behind the store's back."""
+        await store.delete("k")
+        assert isinstance(await store.create("k", old, expiry=None), Created)
+        await admin.execute_command(*change)
+        sent.clear()
+        done = await store.cas("k", new, named, expiry=None)
+        assert [args[1] for args in sent] == [b"", new], "the ranges refused, then the whole"
+        return done, await admin.get(key)
+
+    # A key gone while its ETag is still kept: `SETRANGE` would fill it with zeros.
+    assert await after("DEL", key) == ("mismatch", None)
+    assert await after("SET", key, b"0" * 2999) == (written, new)
+    assert await after("HSET", store._etags, "k", "f" * 40) == (written, new)
+    # The same bytes written with an expiry, which a write without one clears.
+    assert await after("ZADD", store._expiries, 2**50, "k") == (written, new)
+    assert await admin.zscore(store._expiries, "k") is None
+    await store.close()
+
+
+async def test_a_user_denied_a_range_leaves_the_key_as_it_was(admin: Redis) -> None:
+    for denied in ("setrange", "strlen"):
+        async with user(admin, "+@all", f"-{denied}") as name:
+            store = open_store(require_redis("redis"), Password("right", username=name))
+            assert isinstance(store, RedisStore)
+            created = await store.create("k", b"0" * 3000, expiry=None)
+            assert isinstance(created, Created)
+            with pytest.raises(StoreFailure, match="permission"):
+                await store.cas("k", b"1" * 3000, created.etag, expiry=None)
+            assert await admin.get(store._key("k")) == b"0" * 3000
+            assert await admin.hget(store._etags, "k") == created.etag.encode()
+            await store.close()
+
+
+async def test_two_stores_write_one_key_in_turns() -> None:
+    url = require_redis("redis")
+    pair = open_store(url, None), open_store(url, None)
+    rng = random.Random(7)
+    data = b""
+    created = await pair[0].create("k", data, expiry=None)
+    assert isinstance(created, Created)
+    named = created.etag
+    for _ in range(300):
+        store = rng.choice(pair)
+        at = rng.randrange(len(data) + 1)
+        over = rng.choice([0, 1, 1024, 3000])
+        data = data[:at] + rng.randbytes(rng.choice([0, 1, 1024, 2500])) + data[at + over :]
+        done = await store.cas("k", data, named, expiry=None)
+        assert done == Written(hashlib.sha1(data).hexdigest())
+        named = done.etag
+        assert await value(rng.choice(pair), "k") == data
+    for store in pair:
+        await store.close()
+
+
 async def test_a_waiting_listing_on_a_closed_store_fails_at_once() -> None:
     store = open_store(require_redis("redis"), None)
     await store.list("q/", start_after=None, max_keys=10, wait=ListWait(1))
@@ -257,7 +419,7 @@ async def test_a_waiting_listing_on_a_closed_store_fails_at_once() -> None:
 
 
 async def test_no_cap_on_connections() -> None:
-    # § x2qrbh9jk.a@8m0gw
+    # § x2qrbh9jk.c@j7tnz
     store = open_store(require_redis("redis"), None)
 
     async def attempts_of_a_get(key: str) -> int:
@@ -302,12 +464,53 @@ async def user(admin: Redis, *commands: str) -> AsyncIterator[str]:
         await admin.acl_deluser(name)
 
 
+def test_a_replica_that_loads_is_asked_for_again_not_refused() -> None:
+    """A former primary back as a replica: its AOF is off while its primary's data loads."""
+    loading = {"role": "slave", "aof_enabled": 0, "maxmemory_policy": "noeviction"}
+    for url, cluster in [
+        ("redis+sentinel://h:1/ns?master=m&db=0&replicas=all", 0),
+        ("redis+cluster://h:1/ns?replicas=all", 1),
+    ]:
+        store = open_store(url, None)
+        assert isinstance(store, RedisStore)
+        with pytest.raises(Transient, match="no longer the primary"):
+            store._connector._check("h:1", loading | {"cluster_enabled": cluster})
+        with pytest.raises(ConfigError, match="no AOF"):
+            store._connector._check("h:1", loading | {"cluster_enabled": cluster, "role": "master"})
+    store = open_store("redis://h:1/ns?db=0&replicas=0", None)
+    assert isinstance(store, RedisStore)
+    with pytest.raises(ConfigError, match="name its primary"):
+        store._connector._check("h:1", loading | {"cluster_enabled": 0, "aof_enabled": 1})
+
+
 async def test_a_user_denied_waitaof_is_refused_as_such(admin: Redis) -> None:
     async with user(admin, "+@all", "-waitaof") as name:
         with pytest.raises(StoreError, match="no permissions"):
             await Substantial.create(
                 require_redis("redis"), credentials=Password("right", username=name)
             )
+
+
+async def test_a_user_of_the_documented_permissions_serves_and_waits(admin: Redis) -> None:
+    text = Path(__file__).parents[2].joinpath("docs/interfaces.md").read_text()
+    [line] = [line for line in text.splitlines() if "A user restricted by ACL needs" in line]
+    named = re.findall(r"`([A-Z][A-Z ]+)`", line.partition("on a cluster")[0])
+    commands = ["+" + name.lower().replace(" ", "|") for name in named]
+    async with user(admin, "-@all", *commands) as name:
+
+        @workflow
+        async def once(c: Context) -> int:
+            return await c.step("s", lambda: 1)
+
+        url = require_redis("redis")
+        credentials = Password("right", username=name)
+        sub = await Substantial.create(url, credentials=credentials)
+        other = await Substantial.open(url, credentials=credentials)
+        async with script(sub, [once]):
+            run = await other.start(once)
+            assert await run.result(timeout=LONG) == 1
+        await other.close()
+        await sub.close()
 
 
 async def test_a_hung_password_provider_fails_only_its_attempt(
@@ -342,7 +545,7 @@ async def test_a_subscription_lost_again_resubscribes_at_once(
     # Not reset by a subscription, a backoff doubling from 100 ms would pause 51 s before the
     # tenth: far beyond a reconnection, seconds at most on a loaded machine.
     retry = StoreRetry(attempts=5, initial=timedelta(milliseconds=100), max=timedelta(hours=1))
-    monkeypatch.setattr(redis_notify, "STORE_RETRY", retry)
+    monkeypatch.setattr(waiting, "STORE_RETRY", retry)
     async with user(admin, "+@all") as name:
         store = open_store(url, Password("right", username=name))
         await store.list("q/", start_after=None, max_keys=10, wait=ListWait(1))
@@ -355,6 +558,27 @@ async def test_a_subscription_lost_again_resubscribes_at_once(
                 await asyncio.sleep(0.01)
             [subscribed] = again
         await store.close()
+
+
+async def test_a_server_refused_at_the_first_subscription_is_asked_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = open_store(require_redis("redis"), None)
+    assert isinstance(store, RedisStore)
+    found = store._notifications._primary
+    asked: list[int] = []
+
+    async def misconfigured_once() -> Primary:
+        asked.append(1)
+        if len(asked) == 1:
+            raise ConfigError("maxmemory-policy is allkeys-lru")
+        return await found()
+
+    monkeypatch.setattr(store._notifications, "_primary", misconfigured_once)
+    async with asyncio.timeout(10):
+        listed = await store.list("q/", start_after=None, max_keys=10, wait=ListWait(1))
+    assert listed.keys == [] and len(asked) == 2
+    await store.close()
 
 
 async def test_a_start_from_another_client_comes_through_the_wait() -> None:

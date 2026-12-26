@@ -1,10 +1,10 @@
+<a name="top"></a>
+
 # Substantial
 
 Brokerless durable execution for Rust, Python and TypeScript.
 
-Write a workflow as a plain async function. Substantial records the result of each step, so after a crash, a restart or a deploy the function picks up where it was, without running finished steps again. Retries, sleeps of days and messages from the outside wait without holding a process. The only infrastructure is a store: memory, a directory, S3 or Redis. No broker, no server.
-
-## Example
+Write a workflow as a plain async function. Substantial records the result of each step, so after a crash, a restart or a deploy the function picks up where it was, without running recorded steps again. A step cut before its record runs again, so a step runs at least once. Retries, sleeps of days and messages from the outside wait without holding a process. The only infrastructure is a store: memory, a directory, SQLite, Postgres, Redis or S3. No broker, no server.
 
 An order: charge the customer, wait for the delivery address, wait out a delay, ship.
 
@@ -53,13 +53,20 @@ shipping a-42 to 1 rue du Lac, Lausanne
 {'payment': 'pay-a-42', 'tracking': 'track-a-42'}
 ```
 
-- `charge` and `ship` are steps: their results are recorded, and the function, replayed from its first line at every wakeup, gets them back without running them again. A step can be declared, as `charge` is with its retry of up to five attempts and an exponential backoff, or wrapped inline on the fly under a name, as `c.step("ship", ...)` does with `ship`, a plain function.
+- `charge` and `ship` are steps: their results are recorded, and the function, replayed from its first line at every wakeup, gets them back without running them again.
+- A step can be declared, as `charge` is with its retry of up to five attempts and an exponential backoff, or wrapped inline under a name, as `c.step("ship", ...)` does with `ship`, a plain function.
 - `c.receive("address")` takes the message the client sends with `run.send`. A message sent before the workflow asks for it waits in the store until the workflow takes it.
 - `c.sleep` is a durable timer: while it waits, the run is suspended and holds no process.
 - The worker runs the workflow; the client starts it, messages it and awaits its result. They can be the same process, as here, or many processes on many machines sharing the store. Leaving `async with` stops the worker, then closes the client.
 - `id="order-a-42"` makes the start idempotent: starting it again finds the same run.
 
-To see it survive a crash, replace `memory://shop` with `file:shop`, kill the process during the sleep and run it again: `charge` does not print again, and the run ships and returns.
+To see it survive a crash, replace `memory://shop` with `file:shop`, kill the process during the sleep and run it again: `charge` does not print again, and the run ships and returns. Once the run has ended, `run.send` raises `RunEnded`: change the `id` to start another.
+
+To run it on your Postgres, install `substantial[postgres]`, set `PGUSER` and `PGPASSWORD`, and name an existing database, `mydb` here, then a namespace, `shop`:
+
+```python
+s.Substantial.create("postgres://localhost:5432/mydb/shop?tls=off&standby=none&connections=10", credentials="env")
+```
 
 <details>
 <summary>The same in Rust</summary>
@@ -164,9 +171,46 @@ shipping a-42 to 1 rue du Lac, Lausanne
 { payment: 'pay-a-42', tracking: 'track-a-42' }
 ```
 
-Run it with `node checkout.ts` or `deno run -A checkout.ts`. Steps and workflows take their name as the first argument, since bundlers rename functions. `await using` stops the worker, then closes the client, at the end of the module.
+Run it with `node checkout.ts`, in a package whose `type` is `module` (`npm pkg set type=module`), or `deno run -A checkout.ts`. Steps and workflows take their name as the first argument, since bundlers rename functions. `await using` stops the worker, then closes the client, at the end of the module.
 
 </details>
+
+- [Why](#why)
+- [Install](#install)
+- [How to read the snippets](#how-to-read-the-snippets)
+- [Rules of workflow code](#rules-of-workflow-code)
+- [Steps](#steps)
+- [Sleeping and waiting](#sleeping-and-waiting)
+- [Messages](#messages)
+- [Children](#children)
+- [Clients](#clients)
+- [Stores](#stores)
+- [Support by language and store](#support-by-language-and-store)
+- [Workers](#workers)
+- [Polling and schedules](#polling-and-schedules)
+- [Loops and continue as new](#loops-and-continue-as-new)
+- [Undo and sagas](#undo-and-sagas)
+- [Cancellation](#cancellation)
+- [Live runs, history and retry](#live-runs-history-and-retry)
+- [Versions](#versions)
+- [Cost, budgets and observing](#cost-budgets-and-observing)
+- [Wasm workflows](#wasm-workflows)
+- [How it works](#how-it-works)
+- [Reference](#reference)
+- [Development](#development)
+- [License](#license)
+
+## Why
+
+A process that charges a card, waits two days for a reply and then ships has to survive everything that happens in two days: a deploy, a crash, a node that goes away. Hand-written, that becomes a state table in a database, a queue, a timer service and the code that reconciles them, none of it visible in the function you meant to write.
+
+Substantial keeps the function and moves the state out of it. Each step's result is recorded in a store, and a wakeup replays the function from its first line: recorded steps return their values at once, and execution goes on at the first step that has not run. A sleep or a wait for a message ends the wakeup and frees the process, so a run that waits for a month costs nothing while it waits.
+
+Workers and clients coordinate through the store alone: the Postgres or Redis you already run, an S3 bucket, a SQLite file, a directory or memory. There is no broker and no server to run.
+
+Temporal, Restate and Inngest route every run through a server you operate or rent. DBOS needs none and keeps its state in Postgres or SQLite. Substantial works the same way on those two, and on S3, Redis or a directory too. It is a library in three languages that share one core, so a workflow in one language can start a workflow of another and one namespace can be shared by all three.
+
+<p align="right"><a href="#top">back to top ↑</a></p>
 
 ## Install
 
@@ -178,9 +222,10 @@ Python 3.12 or later:
 uv add substantial            # or: pip install substantial
 uv add "substantial[s3]"      # with S3 stores, or: pip install "substantial[s3]"
 uv add "substantial[redis]"   # with Redis stores, or: pip install "substantial[redis]"
+uv add "substantial[postgres]"   # with Postgres stores, or: pip install "substantial[postgres]"
 ```
 
-The `s3` extra adds aiohttp, which sends the requests of `s3://` stores, and botocore, which signs them; the `redis` extra adds redis-py, which Redis stores need.
+The `s3` extra adds aiohttp, which sends the requests of `s3://` stores, and botocore, which signs them. The `redis` extra adds redis-py, which Redis stores need, and the `postgres` extra asyncpg, which Postgres stores need. SQLite stores need nothing more.
 
 Rust 1.98 or later, with what the example uses:
 
@@ -191,7 +236,9 @@ cargo add serde --features derive
 cargo add anyhow
 ```
 
-Redis stores need the `redis` feature: `cargo add substantial --features redis`, and the [Wasm runner](#wasm-workflows) the `wasm-runner` feature. `s3://` and `b3://` stores need the `s3` feature, on by default, which builds the AWS SDK: with only memory and directory stores, `cargo add substantial --no-default-features` leaves it out.
+The snippets below also use `chrono` for dates, `futures` to read the stream of `runs`, and `serde_json`.
+
+Redis, SQLite and Postgres stores each need the feature of their name: `cargo add substantial --features redis`, `sqlite` or `postgres`. The [Wasm runner](#wasm-workflows) needs the `wasm-runner` feature, which brings a compiler into the program, about 6 MB. `s3://` and `b3://` stores need the `s3` feature, on by default, which builds the AWS SDK: with only memory and directory stores, `cargo add substantial --no-default-features` leaves it out.
 
 TypeScript, on Node 24 or later, or Deno, from [npm](https://www.npmjs.com/package/substantial):
 
@@ -200,19 +247,36 @@ npm install substantial
 deno add npm:substantial
 ```
 
-`s3://` stores also need the AWS SDK: `npm install @aws-sdk/client-s3`, or `deno add npm:@aws-sdk/client-s3`. Redis stores need `@redis/client`: `npm install @redis/client`, or `deno add npm:@redis/client`.
+`s3://` stores also need the AWS SDK: `npm install @aws-sdk/client-s3`, or `deno add npm:@aws-sdk/client-s3`. Redis stores need `@redis/client`: `npm install @redis/client`, or `deno add npm:@redis/client`. Postgres stores need `pg`: `npm install pg`, or `deno add npm:pg`. SQLite stores need nothing more.
 
-## A tour
+<p align="right"><a href="#top">back to top ↑</a></p>
 
-The API is the same in every host: `snake_case` in Python and Rust, `camelCase` in TypeScript. The snippets are Python, with Rust and TypeScript folded under each, inside a workflow unless they start from `sub` or `run`. The library is imported as `s` (`import substantial as s`, `import * as s from "substantial"`, `use substantial as s;`): `s.` declares, `c.` acts. [The reference][reference] covers each host, and [its table of actions][I-21] gives every call in all three.
+## How to read the snippets
 
-[The integration guide][integration] runs the worker inside a web service on several pods, and [the testing guide][testing] tests workflows on a virtual clock.
+The API is the same in every host: `snake_case` in Python and Rust, `camelCase` in TypeScript. The snippets below are Python, with Rust and TypeScript folded under each, and sit inside a workflow unless they start from `sub` or `run`.
 
-### Rules of workflow code
+The library is imported as `s` (`import substantial as s`, `import * as s from "substantial"`, `use substantial as s;`): `s.` declares workflows and steps, and `c.`, the workflow's context, acts inside a run.
 
-A run replays its function from the first line at every wakeup. So side effects go in steps, the clock and randomness come from `c.now()`, `c.random()` and `c.uuid()`, which are recorded, and the function makes the same calls on every replay, branching only on inputs, step results and messages. Values are JSON, up to 64 MiB each (`ValueTooLarge`). More in [I-1], [I-2] and [I-15].
+[The reference](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md) covers each host. [The integration guide](https://github.com/zifeo/substantial/blob/main/docs/integration.md) runs the worker inside a web service on several pods, and [the testing guide](https://github.com/zifeo/substantial/blob/main/docs/testing.md) tests workflows on a virtual clock.
 
-### Steps
+<p align="right"><a href="#top">back to top ↑</a></p>
+
+## Rules of workflow code
+
+A run replays its function from the first line at every wakeup. Four rules follow.
+
+- Side effects go in steps.
+- The clock and randomness come from `c.now()`, `c.random()` and `c.uuid()`, which are recorded.
+- The function makes the same calls on every replay, branching only on inputs, step results and messages.
+- Values are JSON, up to 64 MiB each (`ValueTooLarge`).
+
+A workflow's input is one JSON object. Python passes its fields as keyword arguments, TypeScript passes the object, and Rust deserializes it into a struct or a map.
+
+More in [how a workflow runs](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-1-how-a-workflow-runs) and [the rules for workflow code](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-2-rules-for-workflow-code).
+
+<p align="right"><a href="#top">back to top ↑</a></p>
+
+## Steps
 
 ```python
 @s.step(retry=s.Retry(max_attempts=5, initial=s.seconds(1), max=s.minutes(1), multiplier=2), timeout=s.minutes(10))
@@ -258,9 +322,17 @@ const [a, b] = await Promise.all([fetch(urlA), fetch(urlB)]);              // st
 
 </details>
 
-An inline step takes its name first; in Python, the function's arguments may follow it, since a lambda in a comprehension would read the loop's last value. A crash during a step runs it again, so a step runs at least once: `s.step_key()` is the same for every attempt and replay, for an idempotency key. `raise s.Permanent(...)` fails a step without retrying it. Every attempt has a timeout: the step's own, else its workflow's `step_timeout`, else the worker's, 5 minutes by default. A long step that calls `s.heartbeat()` as it progresses takes a `heartbeat_timeout` too, so an attempt that hangs fails long before its timeout. `s.Retry(..., deadline=s.minutes(5))` bounds the retries as a whole: no attempt starts once 5 minutes passed since the first one started. A step out of attempts raises `StepFailed`, whose `cause` is the last attempt's failure, such as `StepTimeout`. More in [I-6].
+An inline step takes its name first. In Python, the function's arguments may follow it, since a lambda in a comprehension would read the loop's last value.
 
-### Sleeping and waiting
+A crash during a step runs it again, so a step runs at least once. `s.step_key()` is the same for every attempt and replay: use it as an idempotency key, in your own Postgres too, since a step's writes and its record are separate commits. A worker paused past its lease may still be running a step while another runs it again. `raise s.Permanent(...)` fails a step without retrying it.
+
+Every attempt has a timeout: the step's own, else its workflow's `step_timeout`, else the worker's, 5 minutes by default. A long step that calls `s.heartbeat()` as it progresses takes a `heartbeat_timeout` too, so an attempt that hangs fails long before its timeout.
+
+`s.Retry(..., deadline=s.minutes(5))` bounds the retries as a whole: no attempt starts once 5 minutes passed since the first one started. A step out of attempts raises `StepFailed`, whose `cause` is the last attempt's failure, such as `StepTimeout`. More in [steps](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-6-steps).
+
+<p align="right"><a href="#top">back to top ↑</a></p>
+
+## Sleeping and waiting
 
 ```python
 await c.sleep(s.hours(1))
@@ -285,9 +357,354 @@ const approved = await c.waitUntil(() => approvers.length >= 2, { timeout: s.day
 
 </details>
 
-A sleep's end is fixed when it first runs, and a replay never sleeps again. `wait_until` checks its predicate after each message, child end and timer. More in [I-8].
+A sleep's end is fixed when it first runs, and a replay never sleeps again. `wait_until` checks its predicate after each message, child end and timer. More in [sleeping and waiting](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-8-sleeping-and-waiting).
 
-### Polling and schedules
+<p align="right"><a href="#top">back to top ↑</a></p>
+
+## Messages
+
+```python
+approvers: list[str] = []
+c.handle("approve", approvers.append)        # every "approve" so far, then each new one
+c.handle({"add": add, "remove": remove})     # several names bound together
+by = await c.receive("by")                   # the next "by"
+note = await c.receive("note", timeout=s.hours(1))   # or WaitTimeout after an hour
+await c.send(other_chain, "note", "hello")   # to another run
+await register(webhook, reply_to=c.chain)    # this run's id, for an answer
+```
+
+<details>
+<summary>In Rust and TypeScript</summary>
+
+```rust
+let approvers = s::Var::new(Vec::<String>::new());                         // shared by handlers and predicates
+c.handle("approve", approvers.handler(|a, name: String| a.push(name)))?;
+c.handle_all(s::Handlers::new().on("add", add).on("remove", remove))?;
+let by: u32 = c.receive("by").await?;
+let note: String = c.receive("note").timeout(s::hours(1)).await?;
+c.send(&other_chain, "note", "hello").await?;
+register(webhook, c.chain().to_owned()).await?;
+```
+
+```ts
+const approvers: string[] = [];
+c.handle<string>("approve", (name) => approvers.push(name));
+c.handle({ add, remove });
+const by = await c.receive<number>("by");
+const note = await c.receive<string>("note", { timeout: s.hours(1) });
+await c.send(otherChain, "note", "hello");
+await register(webhook, c.chain);
+```
+
+</details>
+
+Messages come from clients (`run.send`) or other runs (`c.send`), and a message id makes a resend delivered once.
+
+Sending to a run that ended raises `RunEnded`, and to a chain that does not exist `RunNotFound`, from a run too.
+
+Handlers bound together see their past messages in arrival order, across names. A run consumes one sender's messages in the order sent. Across a continue as new, a message that arrives as the run continues may be consumed after one sent later. More in [messages](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-9-messages).
+
+<p align="right"><a href="#top">back to top ↑</a></p>
+
+## Children
+
+```python
+check = await c.start(verify, {"archive": archive})     # a run of its own
+ok = await check.result()
+await other.cancel("not needed")                         # a child ends cancelled
+await c.start(reindex, {"archive": archive}, abandon=True)  # goes on after this run ends
+paid = await c.result("payment-42")                      # the end of any chain, a child or not
+```
+
+<details>
+<summary>In Rust and TypeScript</summary>
+
+```rust
+let check = c.start(&verify, VerifyInput { archive }).await?;   // a run of its own
+let ok = check.result().await?;
+other.cancel("not needed").await?;
+c.start(&reindex, ReindexInput { archive }).abandon().await?;
+let paid: Paid = c.result("payment-42").await?;
+```
+
+```ts
+const check = await c.start(verify, { archive });   // a run of its own
+const ok = await check.result();
+await other.cancel("not needed");
+await c.start(reindex, { archive }, { abandon: true });
+const paid = await c.result<Paid>("payment-42");
+```
+
+</details>
+
+A parent cancels a child it started as a client would, its outcome recorded. A run's end, completed, failed or cancelled, cancels its children still running, except those started with `abandon`.
+
+`c.result` awaits the end of any chain, without polling: the awaited run tells the waiting one when it ends. A child may start itself, for recursion over a tree, and may be a workflow of another language, through a stub of the same name. More in [starting other workflows](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-11-starting-other-workflows) and [workflows](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-5-workflows).
+
+<p align="right"><a href="#top">back to top ↑</a></p>
+
+## Clients
+
+```python
+sub = await s.Substantial.create("file:/var/lib/shop")   # or s.Substantial.open(url)
+async with s.Substantial.open(url) as sub: ...           # closed at the end
+run = await sub.start(checkout, {"order": "a-42", "amount": 1999}, id="order-a-42")
+run = sub.run(checkout, "order-a-42")                 # a handle on an existing run
+await run.send("address", "1 rue du Lac", id="address-a-42")
+status = await run.status()       # pending, running, suspended, blocked, completed, failed, cancelled
+result = await run.result(timeout=s.hours(2))
+progress = await run.read("progress")                 # what the run published with c.publish
+cart = await sub.start(shopping, {}, id="cart-7", message=s.Message("add", item, id="add-1"))   # starts or finds it, then sends
+```
+
+<details>
+<summary>In Rust and TypeScript</summary>
+
+```rust
+let sub = s::Substantial::create("file:/var/lib/shop").await?;   // or s::Substantial::open(url)
+let run = sub.start(checkout, order).id("order-a-42").await?;
+let run = sub.run(checkout, "order-a-42");                // a handle on an existing run
+run.send("address", "1 rue du Lac").id("address-a-42").await?;
+let status = run.status().await?;                         // an s::RunStatus
+let result = run.result().timeout(s::hours(2)).await?;
+let progress: Option<Progress> = run.read("progress").await?;
+let cart = sub.start(shopping, Cart {}).id("cart-7").message(s::Message::new("add", item).id("add-1")).await?;
+```
+
+```ts
+await using sub = await s.Substantial.create("file:/var/lib/shop");   // or s.Substantial.open(url); closed at the end of the scope
+let run = await sub.start(checkout, { order: "a-42", amount: 1999 }, { id: "order-a-42" });
+run = sub.run(checkout, "order-a-42");                    // a handle on an existing run
+await run.send("address", "1 rue du Lac", { id: "address-a-42" });
+const status = await run.status();
+const result = await run.result({ timeout: s.hours(2) });
+const progress = await run.read("progress");
+const cart = await sub.start(shopping, {}, { id: "cart-7", message: { name: "add", value: item, id: "add-1" } });
+```
+
+</details>
+
+`create` makes the namespace or opens it; `open` refuses one that does not exist. A start given a `message` sends it once the run is created or found, so the first event of a cart both starts it and lands in it. A Rust `Substantial` is freed when dropped. More in [creating and opening a namespace](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-16-creating-and-opening-a-namespace) and [starting and following runs](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-17-starting-and-following-runs).
+
+<p align="right"><a href="#top">back to top ↑</a></p>
+
+## Stores
+
+| URL | Store |
+| --- | --- |
+| `memory://<ns>` | memory, in the process, for tests |
+| `file:<path>` | a directory, for development and one machine |
+| `s3://<endpoint>/<bucket>/<ns>?region=<r>` | an S3 bucket with conditional writes, object tags and lifecycle rules filtered by tag: AWS, MinIO, Ceph RGW 8.1 or later |
+| `redis://<host>:<port>/<ns>?db=0&replicas=0`, `redis+sentinel://`, `redis+cluster://` | Redis or Valkey 7.2 or later with `appendonly yes` and `appendfsync always`, one server, Sentinel or a cluster; a write is acknowledged once on the disk of the primary and of `replicas` replicas, all those online on Sentinel and a cluster |
+| `sqlite:<path>` | a SQLite file, for the processes of one machine |
+| `postgres://<host>:<port>/<database>/<ns>?tls=on&standby=none&connections=10` | the Postgres you already run; `tls`, `standby` and `connections` are required; a write is acknowledged once on the disk of the primary, and with `standby=sync` of its synchronous standby. A failover to an asynchronous standby can lose acknowledged writes |
+
+```python
+sub = await s.Substantial.open("s3://s3.eu-central-1.amazonaws.com/shop/prod?region=eu-central-1",
+                               credentials="env")
+sub = await s.Substantial.open(url, credentials=role_keys)   # a function returning s.Credentials
+sub = await s.Substantial.open("rediss+sentinel://10.0.0.1:26379,10.0.0.2:26379/shop?master=main&db=0&replicas=all",
+                               credentials=s.Password("...", username="shop"))
+```
+
+<details>
+<summary>In Rust and TypeScript</summary>
+
+```rust
+let sub = s::Substantial::open(url).credentials(s::Credentials::Env).await?;
+let sub = s::Substantial::open(url).credentials(s::Credentials::provider(role_keys)).await?;
+let sub = s::Substantial::open(redis_url)
+    .credentials(s::Credentials::Password { password: "...".into(), username: Some("shop".into()) })
+    .await?;
+```
+
+```ts
+const sub = await s.Substantial.open(url, { credentials: "env" });
+const sub = await s.Substantial.open(url, { credentials: roleKeys });
+const sub = await s.Substantial.open(redisUrl, {
+  credentials: new s.Password({ password: "...", username: "shop" }),
+});
+```
+
+</details>
+
+S3 takes `"env"` (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`), explicit `s.Credentials(...)`, or a function, sync or async, returning keys with an optional `expires_at`. The function is called at open and again within 5 minutes of that expiry, for roles and other temporary keys. `s3+http://` reaches a local server.
+
+Redis takes none, `"env"` (`REDIS_PASSWORD`, `REDIS_USERNAME`), a password, or such a function returning one (`s::Credentials::password_provider` in Rust). Postgres requires `"env"` (`PGUSER`, `PGPASSWORD`), a password with its user name, or such a function. SQLite takes none. A URL never holds a credential.
+
+`s3://` is HTTPS and `s3+http://` plain HTTP. `rediss://`, `rediss+sentinel://` and `rediss+cluster://` are Redis over TLS, and the others plain text. Postgres verifies the server's certificate with `tls=on`.
+
+The first open of a Postgres store creates the schema `substantial` and its tables. A role that may not create them gets a `ConfigError` with the statements to run.
+
+An ended run stays readable by its id, and its id is refused to a new start, for 30 days after it ends. A worker or a workflow can set a `retention` in whole days instead (Python `retention=30`, TypeScript `retention: 30`, Rust `.set("retention", "30d")` or `.with_retention(30)`). Each run counts its retention from its own end, whatever its children do, and a run that has not ended is kept. Past it, S3 and Redis remove the run by themselves, and the processes that open a file or a SQL store sweep it daily.
+
+On S3, the bucket needs one lifecycle rule per retention in use, and one for 1 day, which the checks at open use. A worker verifies them when it starts, with `s3:GetLifecycleConfiguration`, and fails with the JSON of the rules to add. Bucket versioning is optional. Never delete keys under a namespace yourself. More in [creating and opening a namespace](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-16-creating-and-opening-a-namespace).
+
+When a store fails, each request is tried up to 5 times. A client then raises `StoreError`, and a `start` or a `send` sent again with the same id creates once. A worker drops the replay and takes the run up again once its lease ends, 30 seconds later, running again a step whose result was not recorded.
+
+<p align="right"><a href="#top">back to top ↑</a></p>
+
+## Support by language and store
+
+Every language opens every store with the same guarantees, so workers and clients in all three can share a namespace. The first table says what to install, the second where the languages differ, the third what each store asks of you.
+
+| Store | Python | Rust | TypeScript |
+| --- | --- | --- | --- |
+| `memory://`, `file:` | built in | built in | built in |
+| `s3://` | the `s3` extra | the `s3` feature, on by default | `@aws-sdk/client-s3` |
+| `redis://`, Sentinel, cluster | the `redis` extra | the `redis` feature | `@redis/client` |
+| `sqlite:` | built in | the `sqlite` feature | built in, `node:sqlite` |
+| `postgres://` | the `postgres` extra | the `postgres` feature | `pg` |
+
+| Language | Python | Rust | TypeScript |
+| --- | --- | --- | --- |
+| Runs on | CPython 3.12 to 3.15 | Rust 1.98 or later | Node 24 or later, Deno |
+| A blocking step | a plain `def`, run in a thread | `c.step_blocking`, run in a thread | not supported: it holds the event loop, so keep steps async |
+| A step past its timeout or cancelled | stops at its `await`; a thread, at its next `s.heartbeat()` | stops at its `.await`; a thread, at its next `s::heartbeat()` | stops where it uses `s.stepSignal()` |
+| Tests on a virtual clock, and the replay tester | built in | the `testing` feature | built in |
+| [Wasm workflows](#wasm-workflows) | not supported | write and serve them | not supported |
+
+| Store | Shared by | Another process's start, message or cancel is seen | Written at each step | What to know |
+| --- | --- | --- | --- | --- |
+| `memory://` | one process | does not apply | the whole run | lost when the process ends |
+| `file:` | one machine | when the worker next looks, every `max_idle` | the whole run | for development |
+| `s3://` | any machine | when the worker next looks, every 30 s in the `service` preset | the whole run | billed by request; one lifecycle rule per retention, and one for 1 day |
+| Redis | any machine | at once | what changed | `maxmemory-policy noeviction`; every run stays in memory until it expires; Sentinel and a cluster need 2 replicas per primary to go on after a failover |
+| `sqlite:` | one machine | within about 20 ms | what changed | a local disk, never a network share; one writer at a time |
+| `postgres://` | any machine | at once | what changed | a UTF-8 database; PgBouncer in transaction mode is refused; `connections` is the most each `Substantial` opens |
+
+- **Your own process.** A start or a message sent through the worker's own `Substantial` is seen at once on every store.
+- **Steps that follow each other within a second** share one look for messages. Where a message is not seen at once, a cancel or a message then takes effect up to a second later, and a run that ends first does not see it.
+- **Memory.** A Redis or a SQL store keeps up to 64 MiB of the runs it wrote last, to send only what changed.
+- **Permissions.** A Redis user restricted by ACL needs [these commands](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-26-store-adapters), `STRLEN`, `SETRANGE` and `ZMSCORE` among them. A Postgres role needs `USAGE` on the schema `substantial`, and `SELECT`, `INSERT`, `UPDATE` and `DELETE` on its tables.
+- **SQLite in TypeScript** holds the event loop while each commit reaches the disk, a few milliseconds. Node 24.0 prints an experimental warning, and Bun has no `node:sqlite`.
+- **SQLite in Rust** is compiled in, so a build needs a C compiler. Cargo allows one version of `libsqlite3-sys` in a build, so sqlx or diesel on another version do not resolve with it.
+- **Postgres over TLS** trusts the system's certificate authorities in Python and Rust, or those of `SSL_CERT_FILE`, and Node's in TypeScript, with those of `NODE_EXTRA_CA_CERTS`.
+- **Tested on.** The store tests of each language run on Postgres 18, Valkey 9.2 and RustFS 1.1.0.
+
+<p align="right"><a href="#top">back to top ↑</a></p>
+
+## Workers
+
+```python
+async with sub.worker([checkout], preset="script"):                             # inside a script
+    ...
+
+await sub.worker([checkout, verify], preset="service", concurrency=32).serve()   # a long-lived process
+```
+
+<details>
+<summary>In Rust and TypeScript</summary>
+
+```rust
+let worker = sub.worker(checkout).preset(s::Preset::Script).start()?;
+sub.worker((checkout, verify)).preset(s::Preset::Service).set("concurrency", 32).serve().await?;
+```
+
+```ts
+await using _worker = sub.worker([checkout], { preset: "script" });
+await sub.worker([checkout, verify], { preset: "service", concurrency: 32 }).serve();
+```
+
+</details>
+
+A preset, `script` or `service`, sets every setting. `concurrency`, `max_idle`, `shutdown_grace`, `claim_ttl`, `continue_as_new_after`, `step_timeout`, `retention`, `linger` and `lingering` can be overridden by name.
+
+`serve()` stops on SIGTERM or Ctrl-C, letting steps in flight end. A worker logs a warning for each run that ends failed or cancelled. A worker that dies logs at once, fails the `result()` waits of its process and, once it has served, starts again under a new id. The runs of a worker that crashed are taken over by the others within 35 seconds. More in [workers](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-18-workers).
+
+### Drain a scheduled job
+
+A job run on a schedule, such as a Kubernetes CronJob, drains instead of serving:
+
+```python
+await sub.worker([nightly, report], preset="script").drain(within=s.minutes(2))
+```
+
+<details>
+<summary>In Rust and TypeScript</summary>
+
+```rust
+sub.worker((nightly, report)).preset(s::Preset::Script).drain(s::minutes(2)).await?;
+```
+
+```ts
+await sub.worker([nightly, report], { preset: "script" }).drain({ within: s.minutes(2) });
+```
+
+</details>
+
+`drain` serves every run due now or within 2 minutes, and takes over the runs of crashed workers whose leases expire by then. It returns once nothing is due within that horizon and nothing is in flight; between two jobs no worker lists the store. A schedule it serves needs a `backfill` of at least the job's period divided by the cron's. More in [workers](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-18-workers) and [the integration guide](https://github.com/zifeo/substantial/blob/main/docs/integration.md).
+
+### Serve from a short program
+
+A command-line program that runs and exits drains with zero: `drain` serves what is due, then returns.
+
+```python
+async with s.Substantial.open("file:/var/lib/shop") as sub:
+    run = await sub.start(checkout, {"order": "a-42", "amount": 1999}, id="order-a-42")
+    await sub.worker([checkout], preset="script").drain(within=s.seconds(0))
+    print(await run.status())   # completed; suspended on a sleep or a message; blocked on a bug
+```
+
+<details>
+<summary>In Rust and TypeScript</summary>
+
+```rust
+let sub = s::Substantial::open("file:/var/lib/shop").await?;
+let run = sub.start(checkout, order).id("order-a-42").await?;
+sub.worker(checkout).preset(s::Preset::Script).drain(s::seconds(0)).await?;
+println!("{:?}", run.status().await?);   // Completed; Suspended on a sleep or a message; Blocked on a bug
+```
+
+```ts
+await using sub = await s.Substantial.open("file:/var/lib/shop");
+const run = await sub.start(checkout, { order: "a-42", amount: 1999 }, { id: "order-a-42" });
+await sub.worker([checkout], { preset: "script" }).drain({ within: s.seconds(0) });
+console.log(await run.status());   // completed; suspended on a sleep or a message; blocked on a bug
+```
+
+</details>
+
+Read `status` before `result`, which waits for the run's end: a suspended run goes on at a later call of the program, once its sleep is over or its message is there. A program that waits for the end instead asks `result(raise_on_block=True)` (TypeScript `{ raiseOnBlock: true }`, Rust `.raise_on_block()`), which raises `RunBlocked` with the error when a bug blocks the run.
+
+### Linger on a run
+
+A run that waits on its children can linger: its worker keeps its code paused and its lease for a while after each suspension, so the next wakeup resumes it with no read of its head and no replay.
+
+```python
+@s.workflow(linger=s.minutes(1))
+async def pipeline(c: s.Context, order: str) -> str:
+    job = await c.start(pack, {"order": order})
+    return await job.result()
+```
+
+<details>
+<summary>In Rust and TypeScript</summary>
+
+```rust
+#[s::workflow(linger = s::minutes(1))]
+async fn pipeline(c: s::Context, input: Order) -> s::Result<String> {
+    let job = c.start(&pack, input).await?;
+    job.result().await
+}
+```
+
+```ts
+const pipeline = s.workflow("pipeline", async (c, { order }: { order: string }) => {
+  const job = await c.start(pack, { order });
+  return await job.result();
+}, { linger: s.minutes(1) });
+```
+
+</details>
+
+A run started through the `Substantial` of a worker that serves it, and a child its worker serves, are created with that worker's lease when it has room under `concurrency`, so their first replay reads nothing.
+
+While a run lingers its worker renews its lease every `claim_ttl / 2`, 240 writes an hour, and another worker leaves its wakeups alone. Linger pays where a deployment routes each chain's wakeups to one process, which `run.holder()` names by `worker.id`. A worker lingers on `lingering` runs at most, 1,000 by default, and lets them go when it stops or drains. More in [workers](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-18-workers).
+
+<p align="right"><a href="#top">back to top ↑</a></p>
+
+## Polling and schedules
 
 ```python
 url = await c.poll("export_url", provider.export_url, job, every=s.minutes(1), timeout=s.hours(2))   # None after 2 hours
@@ -344,83 +761,19 @@ await sub.schedule(nightly, "nightly", new s.Cron("0 3 * * *", "Europe/Zurich"),
 
 </details>
 
-`poll` tries a step until it returns a value, sleeping between tries, each try recorded. A schedule is a run looping on `c.schedule()`, configured by `sub.schedule`: every pod can call it at startup, a config applies only if its revision is higher, fires missed while no worker ran come oldest first, up to `backfill` of them (5 unless given, 7 nights here), and clock changes fire once. More in [I-30] and [I-31].
+`poll` tries a step until it returns a value, sleeping between tries, each try recorded.
 
-### Messages
+A schedule is a run looping on `c.schedule()`, configured by `sub.schedule`. Every pod can call it at startup, and a config applies only if its revision is higher. Fires missed while no worker ran come oldest first, up to `backfill` of them (5 unless given, 7 nights here), and clock changes fire once. More in [polling](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-30-polling) and [schedules](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-31-schedules).
 
-```python
-approvers: list[str] = []
-c.handle("approve", approvers.append)        # every "approve" so far, then each new one
-c.handle({"add": add, "remove": remove})     # several names bound together
-by = await c.receive("by")                   # the next "by"
-note = await c.receive("note", timeout=s.hours(1))   # or WaitTimeout after an hour
-await c.send(other_chain, "note", "hello")   # to another run
-await register(webhook, reply_to=c.chain)    # this run's id, for an answer
-```
+<p align="right"><a href="#top">back to top ↑</a></p>
 
-<details>
-<summary>In Rust and TypeScript</summary>
-
-```rust
-let approvers = s::Var::new(Vec::<String>::new());                         // shared by handlers and predicates
-c.handle("approve", approvers.handler(|a, name: String| a.push(name)))?;
-c.handle_all(s::Handlers::new().on("add", add).on("remove", remove))?;
-let by: u32 = c.receive("by").await?;
-let note: String = c.receive("note").timeout(s::hours(1)).await?;
-c.send(&other_chain, "note", "hello").await?;
-register(webhook, c.chain().to_owned()).await?;
-```
-
-```ts
-const approvers: string[] = [];
-c.handle<string>("approve", (name) => approvers.push(name));
-c.handle({ add, remove });
-const by = await c.receive<number>("by");
-const note = await c.receive<string>("note", { timeout: s.hours(1) });
-await c.send(otherChain, "note", "hello");
-await register(webhook, c.chain);
-```
-
-</details>
-
-Messages come from clients (`run.send`) or other runs (`c.send`), and a message id makes a resend delivered once. Sending to a run that ended raises `RunEnded`, to a chain that does not exist `RunNotFound`, from a run too. Handlers bound together see their past messages in arrival order, across names. A run consumes one sender's messages in the order sent; across a continue as new, a message that arrives as the run continues may be consumed after one sent later. More in [I-9].
-
-### Children
+## Loops and continue as new
 
 ```python
-check = await c.start(verify, {"archive": archive})     # a run of its own
-ok = await check.result()
-await other.cancel("not needed")                         # a child ends cancelled
-await c.start(reindex, {"archive": archive}, abandon=True)  # goes on after this run ends
-paid = await c.result("payment-42")                      # the end of any chain, a child or not
-```
+@dataclass
+class Walk:
+    after: str | None = None             # the loop's state, a JSON object
 
-<details>
-<summary>In Rust and TypeScript</summary>
-
-```rust
-let check = c.start(&verify, VerifyInput { archive }).await?;   // a run of its own
-let ok = check.result().await?;
-other.cancel("not needed").await?;
-c.start(&reindex, ReindexInput { archive }).abandon().await?;
-let paid: Paid = c.result("payment-42").await?;
-```
-
-```ts
-const check = await c.start(verify, { archive });   // a run of its own
-const ok = await check.result();
-await other.cancel("not needed");
-await c.start(reindex, { archive }, { abandon: true });
-const paid = await c.result<Paid>("payment-42");
-```
-
-</details>
-
-A parent cancels a child it started as a client would, its outcome recorded. A run's end, completed, failed or cancelled, cancels its children still running, but those started with `abandon`. `c.result` awaits the end of any chain, without polling: the awaited run tells the waiting one when it ends. A child may start itself, for recursion over a tree, and may be a workflow of another language, through a stub of the same name. More in [I-11] and [I-5].
-
-### Loops and continue as new
-
-```python
 async for w in c.iterate(Walk()):
     page = await list_page(source, after=w.after)
     if not page:
@@ -450,19 +803,27 @@ let walk = c
 ```
 
 ```ts
+class Walk {
+  after: string | null = null;           // JSON has no undefined
+}
+
 for await (const w of c.iterate(new Walk())) {
   const page = await listPage(source, w.after);
   if (page.length === 0) break;
   await copyFiles(page, target);
-  w.after = page.at(-1);
+  w.after = page.at(-1) ?? null;
 }
 ```
 
 </details>
 
-Once the history passes a threshold, `iterate` continues the run as a new one carrying the loop's state, and only it, so a loop can run forever on a short history. `await c.continue_as_new(input)` does it by hand. A loop keeps its version through its continuations; `c.iterate(Walk(), upgrade=True)` (TypeScript `{ upgrade: true }`, Rust `.upgrade()`) moves it at its next iteration to the highest version of its workflow the worker serves, and `c.schedule(upgrade=True)` does the same for a schedule, which `sub.schedule` with the new version then moves instead of raising `RunExists`. More in [I-12] and [I-31].
+Once the history passes a threshold, `iterate` continues the run as a new one carrying the loop's state, and only it, so a loop can run forever on a short history. `await c.continue_as_new(input)` does it by hand.
 
-### Undo and sagas
+A loop keeps its version through its continuations. `c.iterate(Walk(), upgrade=True)` (TypeScript `{ upgrade: true }`, Rust `.upgrade()`) moves it at its next iteration to the highest version of its workflow the worker serves. `c.schedule(upgrade=True)` does the same for a schedule, which `sub.schedule` with the new version then moves instead of raising `RunExists`. More in [loops and compression](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-12-loops-and-compression) and [schedules](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-31-schedules).
+
+<p align="right"><a href="#top">back to top ↑</a></p>
+
+## Undo and sagas
 
 ```python
 @s.step(undo=refund)                   # refund(payment, card, amount)
@@ -506,9 +867,11 @@ await c.rollback("fraud");               // undo every step so far, most recent 
 
 </details>
 
-An undo receives the step's result then its arguments, and runs with the step's retry. More in [I-10].
+An undo receives the step's result then its arguments, and runs with the step's retry. More in [undo, rollback and sagas](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-10-undo-rollback-and-sagas).
 
-### Cancellation
+<p align="right"><a href="#top">back to top ↑</a></p>
+
+## Cancellation
 
 ```python
 await run.cancel("not needed")         # from a client
@@ -544,52 +907,11 @@ try {
 
 </details>
 
-A cancelled run raises `Cancelled` where it waits, and a step already running is interrupted, its outcome dropped: a step its runtime cannot stop, a thread, ends at its next `s.heartbeat()`, which raises `Abandoned`. Undos are never cancelled. More in [I-13].
+A cancelled run raises `Cancelled` where it waits, and a step already running is interrupted, its outcome dropped. A step its runtime cannot stop, a thread, ends at its next `s.heartbeat()`, which raises `Abandoned`. Undos are never cancelled. More in [cancellation](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-13-cancellation).
 
-### Clients
+<p align="right"><a href="#top">back to top ↑</a></p>
 
-```python
-sub = await s.Substantial.create("file:/var/lib/shop")   # or s.Substantial.open(url)
-async with s.Substantial.open(url) as sub: ...           # closed at the end
-run = await sub.start(checkout, {"order": "a-42", "amount": 1999}, id="order-a-42")
-run = sub.run(checkout, "order-a-42")                 # a handle on an existing run
-await run.send("address", "1 rue du Lac", id="address-a-42")
-status = await run.status()       # pending, running, suspended, blocked, completed, failed, cancelled
-result = await run.result(timeout=s.hours(2))
-progress = await run.read("progress")                 # what the run published with c.publish
-cart = await sub.start(shopping, {}, id="cart-7", message=s.Message("add", item, id="add-1"))   # starts or finds it, then sends
-```
-
-<details>
-<summary>In Rust and TypeScript</summary>
-
-```rust
-let sub = s::Substantial::create("file:/var/lib/shop").await?;   // or s::Substantial::open(url)
-let run = sub.start(checkout, order).id("order-a-42").await?;
-let run = sub.run(checkout, "order-a-42");                // a handle on an existing run
-run.send("address", "1 rue du Lac").id("address-a-42").await?;
-let status = run.status().await?;                         // an s::RunStatus
-let result = run.result().timeout(s::hours(2)).await?;
-let progress: Option<Progress> = run.read("progress").await?;
-let cart = sub.start(shopping, Cart {}).id("cart-7").message(s::Message::new("add", item).id("add-1")).await?;
-```
-
-```ts
-await using sub = await s.Substantial.create("file:/var/lib/shop");   // or s.Substantial.open(url); closed at the end of the scope
-let run = await sub.start(checkout, { order: "a-42", amount: 1999 }, { id: "order-a-42" });
-run = sub.run(checkout, "order-a-42");                    // a handle on an existing run
-await run.send("address", "1 rue du Lac", { id: "address-a-42" });
-const status = await run.status();
-const result = await run.result({ timeout: s.hours(2) });
-const progress = await run.read("progress");
-const cart = await sub.start(shopping, {}, { id: "cart-7", message: { name: "add", value: item, id: "add-1" } });
-```
-
-</details>
-
-`create` makes the namespace or opens it; `open` refuses one that does not exist. A start given a `message` sends it once the run is created or found, so the first event of a cart both starts it and lands in it. A Rust `Substantial` is freed when dropped. More in [I-16] and [I-17].
-
-### Live runs, history and retry
+## Live runs, history and retry
 
 ```python
 async for info in sub.runs(checkout):        # pending, waiting on time or messages, blocked, every version
@@ -649,9 +971,62 @@ throw new s.Fail("NotEligible", `order ${order} is past its refund window`);
 
 </details>
 
-A bug of the code, an exception it lets out or a change its history does not match, blocks the run instead of failing it: nothing is recorded, the worker logs a warning and tells its observer, `status` reads `blocked`, `runs` lists the run with its error, and the run is tried again with a backoff until a deploy fixes or rolls back the code, then goes on as if nothing happened. A run fails only with an outcome Substantial recorded, a step out of attempts, a budget passed, a rollback, or `s.Fail`, which the code raises on purpose. `runs` reads a workflow's queue, never its histories: ended runs are not listed, though one that just ended may be for a moment. `retry(keep=n)` resets an ended run, completed, failed or cancelled, to its first `n` events of `history()` and runs the code live from there. `retry` starts a new run of the chain that replays the failed one without its failure, so a payment that succeeded is not charged again and the failed step gets a fresh retry budget; `s.step_key()` stays the same. More in [I-17].
+A bug of the code, an exception it lets out or a change its history does not match, blocks the run instead of failing it. Nothing is recorded, the worker logs a warning and tells its observer, `status` reads `blocked`, and `runs` lists the run with its error. The run is tried again with a backoff until a deploy fixes or rolls back the code, then goes on as if nothing happened.
 
-### Cost, budgets and observing
+A run fails only with an outcome Substantial recorded: a step out of attempts, a budget passed, a rollback, or `s.Fail`, which the code raises on purpose.
+
+`runs` reads a workflow's queue, never its histories: ended runs are not listed, though one that just ended may be for a moment.
+
+`retry` starts a new run of the chain that replays the failed one without its failure, so a payment that succeeded is not charged again and the failed step gets a fresh retry budget. `s.step_key()` stays the same. `retry(keep=n)` resets an ended run, completed, failed or cancelled, to its first `n` events of `history()` and runs the code live from there. More in [starting and following runs](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-17-starting-and-following-runs).
+
+<p align="right"><a href="#top">back to top ↑</a></p>
+
+## Versions
+
+```python
+@s.workflow(name="checkout", version=2)
+async def checkout_v2(c: s.Context, order: str, amount: int) -> dict: ...
+
+if c.patched("fraud-check"):                 # true for runs that reach it with this code, false for older ones
+    await c.step("fraud", check_fraud, order)
+```
+
+<details>
+<summary>In Rust and TypeScript</summary>
+
+```rust
+#[s::workflow(name = "checkout", version = 2)]
+async fn checkout_v2(c: s::Context, input: Order) -> s::Result<Receipt> { ... }
+
+if c.patched("fraud-check")? {
+    check_fraud(order.clone()).await?;
+}
+```
+
+```ts
+const checkoutV2 = s.workflow("checkout", async (c, input: Order) => { ... }, { version: 2 });
+
+if (c.patched("fraud-check")) await checkFraud(order);
+```
+
+</details>
+
+A run started with a version is replayed only by that version's code, so old and new code serve their runs side by side through a deploy.
+
+A smaller change needs no version: `c.patched(id)` records which branch a run takes, true when the run first reaches it with the new code, false when it replays a history recorded before, so runs in flight keep their histories.
+
+To know whether new code still matches the runs in flight, replay them in CI before the deploy. The replay tester copies them from the store and replays them against their histories, writing nothing to the store and running no step.
+
+```python
+replayed = await s.testing.replay(url, [checkout], runs=[info.run async for info in sub.runs(checkout)], credentials="env")   # none on a file: or a sqlite: url
+assert [r.run for r in replayed if r.outcome == "diverged"] == []          # else give the change a new version
+```
+
+More in [workflows](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-5-workflows) and [testing](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-19-testing).
+
+<p align="right"><a href="#top">back to top ↑</a></p>
+
+## Cost, budgets and observing
 
 ```python
 @s.step
@@ -726,162 +1101,19 @@ const run = await sub.start(digest, { urls }, { budget: { USD: 5_000_000_000n } 
 
 </details>
 
-The core counts each run's store requests, the adapter's retries included, and with `prices` their money; steps add what they charge, children their totals. A run past a limit of its budget raises `s.BudgetExceeded` where it waits or calls next, may still roll back or publish, and ends failed. `observe` gets every store operation, step attempt, replay and scan, to feed any metrics system. More in [I-27], [I-28] and [I-29].
+The core counts each run's store requests, the adapter's retries included, and with `prices` their money. Steps add what they charge, and children their totals.
 
-### Versions
+A run past a limit of its budget raises `s.BudgetExceeded` where it waits or calls next, may still roll back or publish, and ends failed.
 
-```python
-@s.workflow(name="checkout", version=2)
-async def checkout_v2(c: s.Context, order: str, amount: int) -> dict: ...
+`observe` gets every store operation, step attempt, replay and scan, to feed any metrics system. More in [cost and charges](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-27-cost-and-charges), [budgets](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-28-budgets) and [observing](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-29-observing).
 
-if c.patched("fraud-check"):                 # true for runs that reach it with this code, false for older ones
-    await c.step("fraud", check_fraud, order)
-```
+<p align="right"><a href="#top">back to top ↑</a></p>
 
-<details>
-<summary>In Rust and TypeScript</summary>
+## Wasm workflows
 
-```rust
-#[s::workflow(name = "checkout", version = 2)]
-async fn checkout_v2(c: s::Context, input: Order) -> s::Result<Receipt> { ... }
+A Rust worker also serves workflows compiled to WebAssembly, which it loads from their bytes when it starts or later. A workflow's code changes without a rebuild of the worker, and runs isolated from it.
 
-if c.patched("fraud-check")? {
-    check_fraud(order.clone()).await?;
-}
-```
-
-```ts
-const checkoutV2 = s.workflow("checkout", async (c, input: Order) => { ... }, { version: 2 });
-
-if (c.patched("fraud-check")) await checkFraud(order);
-```
-
-</details>
-
-A run started with a version is replayed only by that version's code, so old and new code serve their runs side by side through a deploy. A smaller change needs no version: `c.patched(id)` records which branch a run takes, true when the run first reaches it with the new code, false when it replays a history recorded before, so runs in flight keep their histories. To know whether new code still matches the runs in flight, replay them in CI before the deploy: the replay tester copies them from the store and replays them against their histories, writing nothing to the store and running no step.
-
-```python
-replayed = await s.testing.replay(url, [checkout], runs=[info.run async for info in sub.runs(checkout)], credentials="env")
-assert [r.run for r in replayed if r.outcome == "diverged"] == []          # else give the change a new version
-```
-
-More in [I-5] and [I-19].
-
-### Stores
-
-| URL | Store |
-| --- | --- |
-| `memory://<ns>` | memory, in the process, for tests |
-| `file:<path>` | a directory, for development and one machine |
-| `s3://<endpoint>/<bucket>/<ns>?region=<r>` | a versioned S3 bucket with conditional writes: AWS, MinIO, Ceph RGW, R2 |
-| `redis://<host>:<port>/<ns>?db=0&replicas=0`, `redis+sentinel://`, `redis+cluster://` | Redis or Valkey 7.2+ with AOF, one server, Sentinel or a cluster, every create fsynced on every replica; workers wake as soon as a run is started or messaged |
-
-```python
-sub = await s.Substantial.open("s3://s3.eu-central-1.amazonaws.com/shop/prod?region=eu-central-1",
-                               credentials="env")
-sub = await s.Substantial.open(url, credentials=role_keys)   # a function returning s.Credentials
-sub = await s.Substantial.open("redis+sentinel://10.0.0.1:26379,10.0.0.2:26379/shop?master=main&db=0&replicas=all",
-                               credentials=s.Password("...", username="shop"))
-```
-
-<details>
-<summary>In Rust and TypeScript</summary>
-
-```rust
-let sub = s::Substantial::open(url).credentials(s::Credentials::Env).await?;
-let sub = s::Substantial::open(url).credentials(s::Credentials::provider(role_keys)).await?;
-let sub = s::Substantial::open(redis_url)
-    .credentials(s::Credentials::Password { password: "...".into(), username: Some("shop".into()) })
-    .await?;
-```
-
-```ts
-const sub = await s.Substantial.open(url, { credentials: "env" });
-const sub = await s.Substantial.open(url, { credentials: roleKeys });
-const sub = await s.Substantial.open(redisUrl, {
-  credentials: new s.Password({ password: "...", username: "shop" }),
-});
-```
-
-</details>
-
-S3 takes `"env"` (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`), explicit `s.Credentials(...)`, or a function, sync or async, returning keys with an optional `expires_at`: it is called at open and again within 5 minutes of that expiry, for roles and other temporary keys. `s3+http://` reaches a local server. Redis takes none, `"env"` (`REDIS_PASSWORD`, `REDIS_USERNAME`), a password, or such a function returning one (`s::Credentials::password_provider` in Rust). An ended run stays readable by its id, and its id refused to a new start, for 30 days after it ends, or the `retention` in whole days a worker or a workflow sets (Python `retention=30`, TypeScript `retention: 30`, Rust `.set("retention", "30d")` or `.with_retention(30)`), and as long as a run it started is kept; then the store removes it by itself, with no worker involved. On S3, each retention in use needs one lifecycle rule of the bucket, which a worker checks when it starts, failing with the JSON of the rule to add. Bucket versioning is optional. Never delete keys under a namespace yourself. More in [I-16].
-
-### Workers
-
-```python
-async with sub.worker([checkout], preset="script"):                             # inside a script
-    ...
-
-await sub.worker([checkout, verify], preset="service", concurrency=32).serve()   # a long-lived process
-```
-
-<details>
-<summary>In Rust and TypeScript</summary>
-
-```rust
-let worker = sub.worker(checkout).preset(s::Preset::Script).start()?;
-sub.worker((checkout, verify)).preset(s::Preset::Service).set("concurrency", 32).serve().await?;
-```
-
-```ts
-await using _worker = sub.worker([checkout], { preset: "script" });
-await sub.worker([checkout, verify], { preset: "service", concurrency: 32 }).serve();
-```
-
-</details>
-
-A preset, `script` or `service`, sets every setting; `concurrency`, `max_idle`, `shutdown_grace`, `claim_ttl`, `continue_as_new_after`, `step_timeout`, `retention`, `linger` and `lingering` can be overridden by name. `serve()` stops on SIGTERM or Ctrl-C, letting steps in flight end. A worker logs a warning for each run that ends failed or cancelled, and a worker that dies logs at once, fails the `result()` waits of its process and, once it has served, starts again under a new id. The runs of a worker that crashed are taken over by the others within 35 seconds. More in [I-18].
-
-A job run on a schedule, such as a Kubernetes CronJob, drains instead of serving:
-
-```python
-await sub.worker([nightly, report], preset="script").drain(within=s.minutes(2))
-```
-
-<details>
-<summary>In Rust and TypeScript</summary>
-
-```rust
-sub.worker((nightly, report)).preset(s::Preset::Script).drain(s::minutes(2)).await?;
-```
-
-```ts
-await sub.worker([nightly, report], { preset: "script" }).drain({ within: s.minutes(2) });
-```
-
-</details>
-
-`drain` serves every run due now or within 2 minutes, takes over the runs of crashed workers whose leases expire by then, and returns once nothing is due within that horizon and nothing is in flight; between two jobs no worker lists the store. A schedule it serves needs a `backfill` of at least the job's period divided by the cron's. More in [I-18] and the [integration] guide.
-
-A run that waits on its children can linger: its worker keeps its code paused and its lease for a while after each suspension, so the next wakeup resumes it with no read of its head and no replay.
-
-```python
-@s.workflow(linger=s.minutes(1))
-async def pipeline(c: s.Context, order: str) -> str:
-    job = await c.start(pack, order)
-    return await job.result()
-```
-
-<details>
-<summary>In Rust and TypeScript</summary>
-
-```rust
-#[s::workflow(linger = s::minutes(1))]
-async fn pipeline(c: s::Context, order: String) -> s::Result<String> { ... }
-```
-
-```ts
-const pipeline = s.workflow("pipeline", async (c, order: string) => { ... }, { linger: s.minutes(1) });
-```
-
-</details>
-
-A run started through the `Substantial` of a worker that serves it, and a child its worker serves, are created with that worker's lease when it has room under `concurrency`, so their first replay reads nothing. While a run lingers its worker renews its lease every `claim_ttl / 2`, 240 writes an hour, and another worker leaves its wakeups alone: linger pays where a deployment routes each chain's wakeups to one process, which `run.holder()` names by `worker.id`. A worker lingers on `lingering` runs at most, 1,000 by default, and lets them go when it stops or drains. More in [I-18].
-
-### Wasm workflows
-
-A Rust worker also serves workflows compiled to WebAssembly, which it loads from their bytes when it starts or later: a workflow's code changes without a rebuild of the worker, and runs isolated from it. A Wasm workflow is written with the crate `substantial` itself, as a `cdylib`, and the same source also builds as a native workflow, as long as its `#[workflow]` takes no option, since the worker gives a Wasm workflow its name and settings:
+A Wasm workflow is written with the crate `substantial` itself, as a `cdylib`. The same source also builds as a native workflow, as long as its `#[workflow]` takes no option, since the worker gives a Wasm workflow its name and settings:
 
 ```rust
 use serde::Deserialize;
@@ -906,7 +1138,7 @@ async fn greeting(c: s::Context, input: Input) -> s::Result<String> {
 s::export!(greeting, steps = [greet]);
 ```
 
-It is compiled for `wasm32-unknown-unknown`, then made a component of the world in [`wit/workflow.wit`](wit/workflow.wit):
+It is compiled for `wasm32-unknown-unknown`, then made a component of the world in [`wit/workflow.wit`](https://github.com/zifeo/substantial/blob/main/wit/workflow.wit):
 
 ```sh
 cargo build --release --target wasm32-unknown-unknown
@@ -927,17 +1159,97 @@ sub.start(&greeting, serde_json::json!({ "name": "Ada" })).await?;
 
 A module loaded after its worker started runs within a workflow of the worker's own, which calls `Module::run` with the run's context, for instance on the module its input names by digest.
 
-A Wasm workflow has no network, clock or filesystem: its workflow code calls only Substantial's verbs, each recorded, and its steps only the interfaces the worker adds with the closure of `Module::new`, a wasmtime linker, whose functions may be async. Each replay and each step attempt runs in an instance of its own, and a module that traps, or passes its memory or its code's time, fails what it ran with `WasmTrap` while the worker goes on: a step past its timeout fails with `StepTimeout` as any step, and an error of the worker's own interface traps its step, so a failure that may pass comes back as a value of that interface. Its workflow code calls steps, with their retry and timeout, `sleep`, `sleep_until`, `receive`, with its timeout, `send`, `publish`, `now`, `random`, `uuid` and `c.log`, and a step calls `s::step_key()`. A value JSON cannot hold, such as a NaN, is refused before it leaves the module, as in every host. The decisions are in [the Wasm workflow notes](docs/decisions/wasm-workflows.md).
+A Wasm workflow has no network, clock or filesystem. Its workflow code calls only Substantial's verbs, each recorded, and its steps only the interfaces the worker adds with the closure of `Module::new`, a wasmtime linker, whose functions may be async.
+
+Each replay and each step attempt runs in an instance of its own. A module that traps, or passes its memory or its code's time, fails what it ran with `WasmTrap` while the worker goes on. A step past its timeout fails with `StepTimeout` as any step, and an error of the worker's own interface traps its step, so a failure that may pass comes back as a value of that interface.
+
+Its workflow code calls steps, with their retry and timeout, `sleep`, `sleep_until`, `receive`, with its timeout, `send`, `publish`, `now`, `random`, `uuid` and `c.log`, and a step calls `s::step_key()`. A value JSON cannot hold, such as a NaN, is refused before it leaves the module, as in every host. The decisions are in [the Wasm workflow notes](https://github.com/zifeo/substantial/blob/main/docs/decisions/wasm-workflows.md).
+
+<p align="right"><a href="#top">back to top ↑</a></p>
 
 ## How it works
 
-- **No broker, no server.** Workers and clients coordinate through the store alone, with six operations: an exclusive create, a compare-and-set naming an ETag, a get, a list, a delete, and an expiry in days that every write carries. A chain of runs is one object, its head, rewritten at every commit only if it is still the value its writer read, so of two workers racing on a run one wins. Every run stays readable by its id, the runs a chain continued from in archives. A worker leases a run in its head before it runs a step, and finds due runs, timers and messages by listing the entries of each workflow it serves, one prefix per workflow.
+- **No broker, no server.** Workers and clients coordinate through the store alone, with six operations: an exclusive create, a compare-and-set naming an ETag, a get, a list, a delete, and an expiry in days that every write carries.
+- **One head per chain.** A chain of runs is one object, its head, rewritten at every commit only if it is still the value its writer read, so of two workers racing on a run one wins. A worker leases a run in its head before it runs a step, and finds due runs, timers and messages by listing the entries of each workflow it serves, one prefix per workflow. Every run stays readable by its id, the runs a chain continued from in archives.
 - **Checked at open.** Opening a namespace refuses a store that accepts two creates of one key, writes under an ETag that is not the key's, or brings a deleted key back, as an S3-compatible store ignoring conditional writes would.
-- **Removed by the store.** An ended run expires with its retention: S3 lifecycle rules, Redis expiries and the file store's sweep remove it, with no worker collecting anything, so a namespace stops growing. It holds runs, not records: keep what must last, such as a job's outcome, in your own storage, and large data such as audio in your own bucket, its key in the run.
-- **What it costs.** On S3 a run costs its requests: a commit is one write of its head, a wakeup one read. The per-verb counts and the monthly cost of typical workflows are in [the architecture](https://github.com/zifeo/substantial/blob/main/docs/architecture.md). An idle worker of the `service` preset lists each workflow it serves every 30 s, $0.43 a month per workflow.
+- **Removed by the store.** An ended run expires with its retention: S3 lifecycle rules, Redis expiries and the daily sweep of a file or SQL store remove it, so a namespace stops growing. On a versioned bucket, old versions stay until a rule of yours removes them. Values are stored as they are, so use the store's encryption, and give write access only to processes you trust with every run. A namespace is not an archive: keep what must last, such as a job's outcome, in your own storage, and large data such as audio in your own bucket, its key in the run.
+- **What it costs.** On S3 a run costs its requests: a commit is one write of its head, a wakeup one read. An idle worker of the `service` preset lists each workflow it serves every 30 s, $0.43 a month per workflow. The per-verb counts and the monthly cost of typical workflows are in [the architecture](https://github.com/zifeo/substantial/blob/main/docs/architecture.md).
 - **One core.** The protocol lives in a core compiled to WebAssembly, with no I/O, clock or randomness of its own. Every host loads the same module and only runs your code and talks to the store, so a namespace can be shared by workers and clients in all three languages.
 
-The store contract and the core's boundary are in [the reference][I-22]. What each verb does to the store, its round trips, its failure behaviour and its monthly cost on S3 are in [the architecture](https://github.com/zifeo/substantial/blob/main/docs/architecture.md).
+```mermaid
+flowchart LR
+  subgraph P["Your processes, in Rust, Python or TypeScript"]
+    C["Clients<br/>start, send, result"]
+    W["Workers<br/>run workflows and steps"]
+  end
+  S[("Store<br/>memory, directory, SQLite,<br/>Postgres, Redis or S3")]
+  C <-->|"create, compare-and-set,<br/>get, list, delete"| S
+  W <-->|"create, compare-and-set,<br/>get, list, delete"| S
+```
+
+A wakeup, as one worker sees it:
+
+```mermaid
+sequenceDiagram
+  participant W as Worker
+  participant S as Store
+  W->>S: list the due runs of a workflow
+  W->>S: lease the run in its head
+  W->>W: replay the function from its first line
+  Note over W: recorded steps return their values, nothing runs again
+  W->>W: run the first step with no record
+  W->>S: commit the head, only if it is still the value read
+```
+
+What each verb does to the store, its round trips, its failure behaviour and its monthly cost on S3 are in [the architecture](https://github.com/zifeo/substantial/blob/main/docs/architecture.md). The store contract and the core's boundary are in [the reference](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-22-for-implementers).
+
+<p align="right"><a href="#top">back to top ↑</a></p>
+
+## Reference
+
+| What | Where |
+| --- | --- |
+| Every call in Rust, Python and TypeScript | [Actions in each host](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-21-actions-in-each-host) |
+| Every interface, numbered | [The reference](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md) |
+| Worker inside a web service on several pods | [The integration guide](https://github.com/zifeo/substantial/blob/main/docs/integration.md) |
+| Tests on a virtual clock | [The testing guide](https://github.com/zifeo/substantial/blob/main/docs/testing.md) |
+| Store operations and monthly cost on S3 | [The architecture](https://github.com/zifeo/substantial/blob/main/docs/architecture.md) |
+| Why Wasm workflows work as they do | [The Wasm workflow notes](https://github.com/zifeo/substantial/blob/main/docs/decisions/wasm-workflows.md) |
+
+| Store URL | Credentials |
+| --- | --- |
+| `memory://<ns>`, `file:<path>`, `sqlite:<path>` | none |
+| `s3://<endpoint>/<bucket>/<ns>?region=<r>` | `"env"` (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`), `s.Credentials(...)`, or a function |
+| `redis://`, `redis+sentinel://`, `redis+cluster://` | none, `"env"` (`REDIS_PASSWORD`, `REDIS_USERNAME`), a password, or a function |
+| `postgres://<host>:<port>/<database>/<ns>?tls=on&standby=none&connections=10` | `"env"` (`PGUSER`, `PGPASSWORD`), a password with its user name, or a function |
+
+| Errors | Raised when |
+| --- | --- |
+| `ValueTooLarge` | a value passes 64 MiB |
+| `StepFailed` | a step is out of attempts, or raised `Permanent`; `cause` is the last attempt's failure |
+| `StepTimeout` | an attempt passes its timeout: the `cause` of a `StepFailed` |
+| `WaitTimeout` | a `receive` or a `result` with a timeout passes it; `blocked` holds the error of a blocked run |
+| `RunBlocked` | `result(raise_on_block=True)` of a run a bug of its code blocks |
+| `RunEnded` | a message or a cancel is sent to a run that ended |
+| `RunNotFound` | no run has this id |
+| `RunExists` | `start` uses an id taken by another workflow, version, input or budget, or `sub.schedule` a new version without `upgrade` |
+| `RunFailed` | `result()` of a run that failed or was cancelled |
+| `Cancelled` | a cancelled run waits |
+| `Abandoned` | a step in a thread reaches `s.heartbeat()` after its attempt was abandoned |
+| `BudgetExceeded` | a run passes a limit of its budget |
+| `StoreError` | the store failed after the retries |
+| `ConfigError` | a setting, a URL or a store that cannot be used |
+| `WasmTrap` | a Wasm module traps or passes its memory or time |
+
+Every error is in [the reference](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-20-errors).
+
+| Worker setting | Overrides the preset's |
+| --- | --- |
+| `concurrency`, `max_idle`, `shutdown_grace`, `claim_ttl`, `continue_as_new_after`, `step_timeout`, `retention`, `linger`, `lingering` | value, by name, in `sub.worker(...)` |
+
+Defaults stated above: step attempt timeout 5 minutes, retention 30 days, `backfill` 5, `lingering` 1,000, takeover of a crashed worker's runs within 35 seconds.
+
+<p align="right"><a href="#top">back to top ↑</a></p>
 
 ## Development
 
@@ -949,45 +1261,21 @@ uv run pytest
 npm ci && npm run check && npm test
 ```
 
-The tests run against every store, S3 on a local RustFS and Redis on Valkey standalone, with Sentinel and as a cluster, all in `dev/compose.yaml`. Start them first: a test whose store does not answer fails, none is skipped.
+The tests run against every store, S3 on a local RustFS, Redis on Valkey standalone, with Sentinel and as a cluster, and Postgres with a synchronous standby, all in `dev/compose.yaml`. Start them first: a test whose store does not answer fails, none is skipped.
 
 ```sh
 docker compose -f dev/compose.yaml up -d --wait
 cargo test --workspace --all-features  # or uv run pytest, or npm test
 ```
 
-`dev/stores.env` gives the tests of every host and `dev/cross` the URL and test credentials of each store; a variable set in the environment wins over its line there. The Rust Redis tests need the `redis` feature. `cargo test -p substantial --no-default-features` runs the memory and directory stores alone, with no store to start.
+`dev/stores.env` gives the tests of every host and `dev/cross` the URL and test credentials of each store; a variable set in the environment wins over its line there. The Rust tests of a Redis, SQLite or Postgres store need its feature. `cargo test -p substantial --no-default-features` runs the memory and directory stores alone, with no store to start.
 
 Each host has two examples on a file or memory store, `first_workflow` and `backup`: `cargo run -p substantial --example first_workflow -- /tmp/demo`, `uv run python/examples/first_workflow.py /tmp/demo-py`, `node --conditions=substantial-source typescript/examples/first_workflow.ts /tmp/demo-ts`.
 
-`rust/wasm` and `rust/proto` are symlinks to `wasm/` and `proto/`, so that the published crate carries them. `npm run gen` regenerates the TypeScript protobuf code from `proto/`.
+`rust/wasm`, `rust/proto`, `rust/redis` and `rust/sql` are symlinks to the folders of the same name at the root, so that the published crate carries them. `npm run gen` regenerates the TypeScript protobuf code from `proto/`.
+
+<p align="right"><a href="#top">back to top ↑</a></p>
 
 ## License
 
 [MPL-2.0](https://github.com/zifeo/substantial/blob/main/LICENSE)
-
-[I-1]: https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-1-how-a-workflow-runs
-[I-2]: https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-2-rules-for-workflow-code
-[I-5]: https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-5-workflows
-[I-6]: https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-6-steps
-[I-8]: https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-8-sleeping-and-waiting
-[I-9]: https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-9-messages
-[I-10]: https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-10-undo-rollback-and-sagas
-[I-11]: https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-11-starting-other-workflows
-[I-12]: https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-12-loops-and-compression
-[I-13]: https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-13-cancellation
-[I-15]: https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-15-large-values
-[I-16]: https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-16-creating-and-opening-a-namespace
-[I-17]: https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-17-starting-and-following-runs
-[I-18]: https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-18-workers
-[I-19]: https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-19-testing
-[I-21]: https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-21-actions-in-each-host
-[I-22]: https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-22-for-implementers
-[I-27]: https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-27-cost-and-charges
-[I-28]: https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-28-budgets
-[I-29]: https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-29-observing
-[I-30]: https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-30-polling
-[I-31]: https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-31-schedules
-[integration]: https://github.com/zifeo/substantial/blob/main/docs/integration.md
-[reference]: https://github.com/zifeo/substantial/blob/main/docs/interfaces.md
-[testing]: https://github.com/zifeo/substantial/blob/main/docs/testing.md

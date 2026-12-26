@@ -205,7 +205,7 @@ async def _drive(
         # An error of the code that is no end: the replay is blocked with it.
         blocked: Failure | None = None
         while True:
-            # § k3zma9hjs@dea7g
+            # § k3zma9hjs@a6kc6
             blocked = _fail_code(shared, blocked)
             if code is not None and blocked is None:
                 await executor.run()
@@ -454,7 +454,7 @@ def _spawn_attempt(
     timeout_ms = e.timeout_ms if e.HasField("timeout_ms") else None
 
     async def run_attempt() -> tuple[int, int, run.Outcome, list[layout.Amount]]:
-        # § yp7fv5sa7.a@1t7yt
+        # § yp7fv5sa7.a@fqm7r
         started = shared.clock.seconds()
         # Unless it reaches its outcome: cancelled by a shutdown, a lost claim or a crash.
         ended = "abandoned"

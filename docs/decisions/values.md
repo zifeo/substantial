@@ -8,6 +8,10 @@ Every value a run handles is stored in its history (I-15), and a namespace can b
 
 - (a) A workflow's input is one JSON object, and a workflow without input gets `{}`.
 
+A JSON parser may trade the last digit of a double for speed: serde_json without its feature `float_roundtrip` reads about one double in five as its neighbor.
+
+- (b) A double is read back, by the code, `read`, `result` and `history`, with the bits it was written with, but an input's negative zero, which canonical JSON writes as zero.
+
 Each host writes a value with its own JSON encoder, and every host refuses what JSON cannot hold the same way, so a value of the code is either written as it is or refused, never written as another value that another host would then read.
 
 ## What JSON cannot hold
@@ -65,3 +69,7 @@ A start is deduplicated by comparing its input with the stored one byte for byte
 - (b) Children's inputs and `continue_as_new`'s are encoded the same way.
 
 - (c) In Python, an input whose dict has a key that is not a string raises `InvalidArgument`.
+
+Canonical JSON writes a double from 2^53 up to 1e21 without exponent, `10000000000000000` for `1e16`, which Python and Rust read as an integer past 2^53 - 1: the first call that carried it on would refuse it and block the run, long after `start` accepted it. From 1e21 up it has an exponent, and is read as a double.
+
+- (d) In Python and Rust, a double that canonical JSON writes as an integer past 2^53 - 1 raises `InvalidArgument`.

@@ -141,7 +141,7 @@ async def test_a_cancel_interrupts_an_async_step_within_max_idle() -> None:
         assert "cancelled: no longer needed" in seen, "the step call raised Cancelled"
         assert "step" not in [e.kind for e in await run.history()], "no outcome recorded"
         # § end vmk2ydwta.f
-        # § vmk2ydwta.e@d1z4z
+        # § vmk2ydwta.h@4r9pv
         assert interrupted_at() - cancelled_at < IDLE.total_seconds() + SLACK
 
 
@@ -157,10 +157,10 @@ async def test_a_full_worker_sees_a_cancel_from_another_process_within_max_idle(
         await other.run(transcription, run.chain).cancel("no longer needed")
         with pytest.raises(s.RunFailed) as failed:
             await run.result(timeout=LONG)
-        # § vmk2ydwta.e@qw4cc
+        # § vmk2ydwta.h@1xgpf
         assert interrupted_at() - cancelled_at < IDLE.total_seconds() + SLACK
         assert failed.value.status == s.RunStatus.CANCELLED
-        # § end vmk2ydwta.e
+        # § end vmk2ydwta.h
 
 
 def beating(why: str) -> None:
@@ -203,7 +203,7 @@ async def test_a_heartbeat_in_an_abandoned_attempt_raises_abandoned(why: str) ->
             return len(seen) > 1
 
         await eventually("the heartbeat raising Abandoned", raised)
-        # § vvp37rp40.c@rma71
+        # § vvp37rp40.c@12xxj
         assert seen[1:] == [f"{why}: the step attempt was abandoned"]
 
 

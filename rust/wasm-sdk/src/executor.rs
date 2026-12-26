@@ -112,7 +112,7 @@ pub(crate) fn block_on<F: Future>(future: F) -> F::Output {
             "the code awaits something other than a call of its context, which nothing would end"
         );
         let calls: Vec<&wit::Call> = pending.iter().map(|(_, call)| &**call).collect();
-        // § .:gtezqzzdn@93zfn
+        // § .:gtezqzzdn@171yn
         for i in wit::wait(&calls) {
             let id = pending[i as usize].0;
             // Woken once the registry is released: a waker may poll or drop a call re-entrantly.

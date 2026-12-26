@@ -469,10 +469,10 @@ async fn client_verbs() {
 
     // Polls at 0, 10, 30, 70, 150, 310, 630, 1,270, 2,550 and 5,110 ms, the interval doubling up
     // to 30 s: 10 in 6 s.
-    // § hnjtggsx7@ewmv7
+    // § hnjtggsx7@j64j7
     let (not_ended, t) = b.client(run.result().timeout(Duration::from_secs(6))).await;
     assert!(
-        matches!(not_ended, Err(Error::WaitTimeout)),
+        matches!(not_ended, Err(Error::WaitTimeout { .. })),
         "{not_ended:?}"
     );
     row("result, 6 s of polls, not ended", &t);
@@ -540,16 +540,18 @@ async fn steps_and_commit_every() {
         b.check_recorded(&label, &w, run.chain(), &[run.chain()])
             .await;
     }
-    // § wkryj60b0@hhqk4
+    // § wkryj60b0@2asjv
     // The last step is in the end's segment; each step before it is a progress commit, the
-    // head's cas and a listing of the chain's messages, made as the next one starts. A wakeup
+    // head's cas, made as the next one starts; it lists the chain's messages once a second passed
+    // since the last look at them, which these steps are too fast for. A wakeup
     // reads the head, and one that runs a step takes the lease first, a cas of the head; the
     // end's cas writes the head with its expiry, then lists its watchers and deletes the served
     // entry.
     let (stepless, stepped) = (ops(0, 1, 1, 1, 1, 4), ops(0, 2, 1, 1, 1, 5));
     check("0 steps, start to end", measured[0], stepless);
     check("1 step, start to end", measured[1], stepped);
-    let progress = ops(0, 1, 0, 1, 0, 2);
+    // § one bte3wkz77@bwtyx
+    let progress = ops(0, 1, 0, 0, 0, 1);
     for k in 2..4 {
         let d = Tally {
             put: measured[k].put - measured[k - 1].put,
@@ -651,6 +653,32 @@ async fn store_requests_priced() {
     worker.shutdown().await.unwrap();
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn steps_slower_than_a_second_list_their_messages_each() {
+    let b = bench().await;
+    let wf = Workflow::without_input("slow", |c: Context| async move {
+        for i in 0..3u32 {
+            c.step("s", move || async move {
+                tokio::time::sleep(Duration::from_millis(1100)).await;
+                Ok::<_, Error>(i)
+            })
+            .await?;
+        }
+        Ok(1)
+    });
+    let worker = b.started(b.worker(&wf)).await;
+    let mark = b.workers.mark();
+    let run = b.sub.start(&wf, ()).await.unwrap();
+    internal::wake(&worker);
+    run.result().timeout(LONG).await.unwrap();
+    let w = b.since(mark).await;
+    let label = "3 steps of 1.1 s";
+    check_wakeups(label, &w, &[ops(0, 4, 1, 3, 1, 9)]);
+    b.check_recorded(label, &w, run.chain(), &[run.chain()])
+        .await;
+    worker.shutdown().await.unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn three_steps_a_sleep_and_the_end() {
     let b = bench().await;
@@ -668,10 +696,11 @@ async fn three_steps_a_sleep_and_the_end() {
     run.result().timeout(LONG).await.unwrap();
     let w = b.since(mark).await;
     // § czph3f9yv.d@v7en1
-    // § vvp6xkqj4@3baty
-    // The third step lands in the suspension, after its timer's due entry; the worker holds the
+    // § vvp6xkqj4@ftqj8
+    // The third step lands in the suspension, after its timer's due entry, and the suspension then
+    // lists the messages the two progress commits did not; the worker holds the
     // head for the second wakeup, which needs no GET.
-    let expected = [ops(1, 4, 1, 2, 1, 9), ops(0, 1, 0, 1, 1, 3)];
+    let expected = [ops(1, 4, 1, 1, 1, 8), ops(0, 1, 0, 1, 1, 3)];
     check_wakeups("3 steps, sleep, end", &w, &expected);
     assert_eq!(w.scans, 2, "each wakeup found by a scan");
     // § end vvp6xkqj4
@@ -754,8 +783,8 @@ async fn an_order_waits_for_its_payment() {
     // Nothing to record before the payment: the first wakeup writes an empty segment, so the
     // run reads suspended, and creates its rest marker instead of a due entry; its end deletes it.
     // The message is a due entry holding its body: one GET.
-    let expected = [ops(1, 1, 1, 0, 1, 4), ops(0, 3, 1, 2, 2, 8)];
-    // § one d9vmk6y6y.b@bheby
+    let expected = [ops(1, 1, 1, 0, 1, 4), ops(0, 3, 1, 1, 2, 7)];
+    // § one d9vmk6y6y.b@6xbec
     // silcrow:follow
     check_wakeups("receive, 2 steps, end", &w, &expected);
     assert_eq!(w.scans, 2, "each wakeup found by a scan");
@@ -1090,7 +1119,7 @@ async fn a_retry_and_a_rollback() {
     assert!(run.result().timeout(LONG).await.is_err());
     let w = b.since(mark).await;
     let label = "a step, a rollback undoing it";
-    check_wakeups(label, &w, &[ops(0, 3, 1, 2, 1, 7)]);
+    check_wakeups(label, &w, &[ops(0, 3, 1, 1, 1, 6)]);
     b.check_recorded(label, &w, run.chain(), &[run.chain()])
         .await;
     worker.shutdown().await.unwrap();
@@ -1941,10 +1970,10 @@ fn drained(b: &Bench, label: &str, mark: usize, expected: Tally, scans: usize) -
 async fn a_drain() {
     let b = bench().await;
     let wf = steps();
-    // § m2284agp0@yeg1w
+    // § m2284agp0@8zqmx
     let mark = b.workers.mark();
     b.worker(&wf).drain(SLEEP).await.unwrap();
-    // § one m2284agp0.b@8xrpz
+    // § one m2284agp0.b@d20v7
     // silcrow:follow
     drained(&b, "drain, nothing due", mark, ops(0, 0, 0, 1, 0, 1), 1);
 
@@ -2003,7 +2032,8 @@ async fn a_poll_not_ready() {
     internal::wake(&worker);
     assert_eq!(run.result().timeout(LONG).await.unwrap(), 3);
     let w = b.since(mark).await;
-    // The first wakeup also gets the head and makes a progress commit; the third poke is ready and
+    // The first wakeup also gets the head and makes a progress commit, which its suspension lists
+    // the messages for; the third poke is ready and
     // ends the run.
     let not_ready = ops(1, 2, 0, 0, 1, 4);
     let expected = [ops(1, 3, 1, 1, 1, 7), not_ready, ops(0, 2, 0, 1, 1, 4)];
@@ -2079,12 +2109,13 @@ async fn a_schedule_fire() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     let w = b.since(mark).await;
-    // The lease, three progress commits (a cas and a listing of the chain's messages each), the
-    // published value in the head, then the suspension's due entry and cas.
+    // The lease, three progress commits (a cas each, too close to list the chain's messages), the
+    // published value in the head, then the suspension's due entry, its cas and the listing the
+    // commits did not make.
     check_wakeups(
         "schedule, a fire whose body runs a step",
         &w,
-        &[ops(1, 5, 0, 3, 1, 10)],
+        &[ops(1, 5, 0, 1, 1, 8)],
     );
     worker.shutdown().await.unwrap();
 }

@@ -82,12 +82,12 @@ export function jsonText(value: unknown): string {
 }
 
 // Far larger values trap the core, which then fails every run of its worker (D1).
-// § one h8wg39cct@zmxpb
+// § one h8wg39cct@9n0fx
 export const MAX_VALUE = 64 * 1024 * 1024;
 
 /** `json` itself, or `ValueTooLarge` naming `what`. */
 export function capped(json: Uint8Array, what: string): Uint8Array {
-  // § h8wg39cct@eqx74
+  // § h8wg39cct@ss3y6
   if (json.length > MAX_VALUE) {
     throw new ValueTooLarge(
       `${what} is ${json.length} bytes of JSON, over the limit of ${MAX_VALUE} bytes`,
@@ -101,7 +101,7 @@ export function capped(json: Uint8Array, what: string): Uint8Array {
 export function encodeJson(value: unknown, what: string): Uint8Array {
   // § h8wg39cct.c@z2zzy
   let json: Uint8Array;
-  // § one z6zyx22ss.c@wrx59
+  // § one z6zyx22ss.c@wa25g
   try {
     json = encoder.encode(jsonText(value));
   } catch (e) {
@@ -112,7 +112,7 @@ export function encodeJson(value: unknown, what: string): Uint8Array {
 
 /** As `encodeJson`, canonical (RFC 8785): keys sorted, numbers as ECMAScript prints them. */
 export function encodeCanonical(value: unknown, what: string): Uint8Array {
-  // § aaev3rs1q.a@2m6ej
+  // § aaev3rs1q.a@ea1pp
   let json: Uint8Array;
   try {
     // The strict text first: canonicalize alone would turn a Map into {}.

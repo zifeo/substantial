@@ -64,10 +64,10 @@ impl Answer {
         &self,
         out: &ListObjectsV2Output,
     ) -> Result<Vec<(String, Object)>, Fault> {
-        // § x24qvbnpt@028q0
+        // § x24qvbnpt@b66xx
         let answered = self.0.lock().expect("never poisoned");
         // A server without the extension answers the listing alone.
-        // § one x24qvbnpt.a@1bnah
+        // § one x24qvbnpt.a@ye5zh
         let Some(count) = &answered.inline_count else {
             return Ok(Vec::new());
         };

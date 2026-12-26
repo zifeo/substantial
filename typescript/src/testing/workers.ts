@@ -316,6 +316,7 @@ export class EnvWorker extends Worker {
           hooks.died(error);
           world.errors.push(error);
         },
+        ended: (key) => hooks.ended(key),
       },
       metering,
     );

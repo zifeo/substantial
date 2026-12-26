@@ -72,7 +72,7 @@ export function agentConfig(
     workflows: workflows.served().map(({ retention, linger, ...served }) => ({
       ...served,
       ...(retention === undefined ? {} : { retention: retentionOf(retention) }),
-      // § one q6qn4p3r6.a@sp6jf
+      // § one q6qn4p3r6.a@ff1e1
       lingerMs: BigInt((linger ?? s.linger).ms),
     })),
     concurrency: s.concurrency,
@@ -119,6 +119,8 @@ export interface WorkerHooks {
   stopped(): void;
   /** A loop of it died with `error`, whether restarted or not. */
   died(error: unknown): void;
+  /** It wrote the end of the run whose head is `key`. */
+  ended(key: string): void;
 }
 
 /** What one life of a worker runs on: the test environment gives each its own. */
@@ -251,7 +253,7 @@ export class Worker {
 
   static {
     wakeWorker = (worker) => worker.#wake();
-    // § one c46hgkfse@y3fjx
+    // § one c46hgkfse@95zbb
     wakeWorkerOn = (worker, workflow) => worker.#events.push({ kind: "wakeWorkflow", workflow });
     restartWorker = (worker, incarnation) => worker.#start(incarnation, true);
     leaveWorker = (worker, graceMs) => worker.#leave(graceMs);
@@ -271,7 +273,7 @@ export class Worker {
     const { core, store, clock, id } = incarnation;
     const waits = store.capabilities.wait;
     const s = this.#settings;
-    // § q6qn4p3r6.b@hq65d
+    // § q6qn4p3r6.b@ffxs4
     for (const { name, linger } of this.#workflows.served()) {
       if ((linger ?? s.linger).ms > 0 && s.lingering === 0) {
         throw new ConfigError(`workflow ${JSON.stringify(name)} lingers, and lingering is 0`);
@@ -452,7 +454,13 @@ export class Worker {
             if (op === undefined) throw new ProtocolError("store command without an op");
             clock.spawn(async () => {
               try {
-                events.push({ kind: "feed", id, result: await perform(store, op) });
+                const result = await perform(store, op);
+                // Only an end's write carries an expiry; the wait reads the end from the store.
+                const cas = op.op.case === "cas" ? op.op.value : undefined;
+                if (result.result.case === "written" && cas?.expiryDays !== undefined) {
+                  this.#hooks.ended(cas.key);
+                }
+                events.push({ kind: "feed", id, result });
               } catch (e) {
                 if (!(e instanceof ObserverRaised)) throw e;
                 events.push({ kind: "died", error: e.error });
@@ -497,7 +505,7 @@ export class Worker {
                 "by more than claim_skew",
             );
             // The agent released the run already: telling is all there is to do.
-            // § yp7fv5sa7.c@bkf6w
+            // § yp7fv5sa7.c@bj7pc
             this.#metering.tell(new Skewed(left, current, at, clockNow));
             break;
           }
@@ -514,7 +522,7 @@ export class Worker {
             const event = events.take();
             if (event === undefined) {
               if (graceEnds !== undefined && pastGrace && clock.elapsed() >= graceEnds) {
-                // § dh7y75pvn.b@nd0fw
+                // § dh7y75pvn.b@4gnga
                 replays.stopAll();
                 graceEnds = clock.elapsed() + grace;
               }
@@ -554,7 +562,7 @@ export class Worker {
                 break;
               case "shutdown":
                 if (graceEnds === undefined) {
-                  // § dh7y75pvn@j3zkh
+                  // § dh7y75pvn@xgcw2
                   grace = event.graceMs ?? this.#settings.shutdownGrace.ms;
                   graceEnds = clock.elapsed() + grace;
                   machine.shutdown();

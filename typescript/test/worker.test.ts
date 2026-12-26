@@ -83,12 +83,10 @@ test("create states what is unknown or not built", async () => {
         e instanceof ConfigError && /^unknown scheme .* memory:\/\/, file:, s3:/.test(e.message),
     );
   }
-  for (const url of ["sqlite:x.db", "mysql://u@h/db"]) {
-    await assert.rejects(
-      Substantial.create(url),
-      (e) => e instanceof ConfigError && /not available in this host yet/.test(e.message),
-    );
-  }
+  await assert.rejects(
+    Substantial.create("mysql://u@h/db"),
+    (e) => e instanceof ConfigError && /not available in this host yet/.test(e.message),
+  );
   await assert.rejects(
     Substantial.create("file:~/x"),
     (e) => e instanceof ConfigError && /give an absolute or relative path/.test(e.message),
@@ -183,7 +181,7 @@ test("a worker checks the rule of the probe keys at start", async () => {
   const run = await sub.start(example);
   assert.equal(await run.result({ timeout: LONG }), 1);
   await worker.shutdown();
-  // § cfdckf61n.c@8e7at
+  // § cfdckf61n.c@wdx9f
   assert.equal(store.checked.length, 1, JSON.stringify(store.checked));
   const [days] = store.checked;
   assert.ok(days?.includes(30) && days.includes(1), JSON.stringify(days));
@@ -377,6 +375,20 @@ class Waiting extends MemoryStore {
   }
 }
 
+test("an end written by a worker of the handle ends the wait at once", async () => {
+  const one = workflow("one-step", async (c) => c.step("first", () => 1));
+  const sub = await createOn(new MemoryStore("worker-end-told"));
+  const run = await sub.start(one);
+  const result = run.result({ timeout: LONG });
+  // The polls are 5 s apart by then, the next one 5 s away.
+  await sleep(5200);
+  const began = performance.now();
+  const worker = script(sub, [one]);
+  assert.equal(await result, 1);
+  assert.ok(performance.now() - began < 2500);
+  await worker.shutdown();
+});
+
 test("a result wait abandoned when its worker dies stops listing", async () => {
   const { AgentMachine } = await import("../src/machines.ts");
   const feed = AgentMachine.prototype.feed;
@@ -484,7 +496,7 @@ test("result cuts its wait at the timeout", async () => {
   const run = await sub.start(example);
   store.slow = true;
   const began = performance.now();
-  // § hnjtggsx7@wj7pe
+  // § hnjtggsx7@fxx4z
   await assert.rejects(run.result({ timeout: milliseconds(50) }), WaitTimeout);
   const deadline = began + 50;
   assert.ok(performance.now() - began < 200, `${performance.now() - began} ms`);
@@ -519,7 +531,7 @@ test("result stops the retries of its read at the timeout", async () => {
   const run = await sub.start(example);
   store.transient = true;
   const began = performance.now();
-  // § hnjtggsx7@7zdnx
+  // § hnjtggsx7@90e40
   await assert.rejects(run.result({ timeout: milliseconds(50) }), WaitTimeout);
   const deadline = began + 50;
   assert.ok(
