@@ -16,7 +16,7 @@ import {
 import { checkKey, checkSentName } from "./names.ts";
 import { Metering, type Observed } from "./observe.ts";
 import { outcomeOf, planOutcomes, type Read, runPlan, ulid } from "./plan.ts";
-import { encodeJson, failureFrom, jsonValue, type layout, plan, time } from "./proto.ts";
+import { encodeMessage, failureFrom, jsonValue, type layout, plan, time } from "./proto.ts";
 import { Ends, type Namespace, Run, sentOutcome } from "./run.ts";
 import { type Config, type Cron, checkConfig, config, MESSAGE, messageId } from "./schedule.ts";
 import {
@@ -334,7 +334,7 @@ export class Substantial {
     options: StartOptions,
     upgrade: boolean,
   ): Promise<{ run: Run<O>; versioned?: plan.Started_Versioned }> {
-    // § bxb0ygj7m@zwjjd
+    // § bxb0ygj7m@bswwe
     if (!(workflow instanceof Workflow)) {
       throw new InvalidArgument(`start takes a workflow, not ${workflow}`);
     }
@@ -397,7 +397,7 @@ export class Substantial {
     const ord = this.#host.ulid(Number(at.ms));
     return create(plan.StartMessageSchema, {
       name: checkSentName(message.name),
-      value: jsonValue(encodeJson(message.value, "the message")),
+      value: jsonValue(encodeMessage(message.value)),
       id: id ?? ord,
       ord,
     });

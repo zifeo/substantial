@@ -40,17 +40,24 @@ function plain(value: object): boolean {
 
 // JSON.stringify would turn NaN into null, a Map into {} and a Date into a string through its
 // toJSON, drop undefined in an object and write a hole of a sparse array as null: values are
-// checked whole first, and refused instead.
-function strict(root: unknown): void {
+// checked whole first, and refused instead. So is, in a `shared` value, one given to a run of any
+// host, a number written as an integer that a Python or Rust run may refuse to write again.
+function strict(root: unknown, shared: boolean): void {
   const seen = new Set<object>();
   const stack: unknown[] = [root];
   while (stack.length > 0) {
     const value = stack.pop();
-    // § one z6zyx22ss@s8j61, aaev3rs1q.a@1yfxd
+    // § one z6zyx22ss@gb17q, aaev3rs1q.a@6vdkv
     if (typeof value === "number" && !Number.isFinite(value)) {
       throw new TypeError(`${value} is not a JSON number`);
     }
-    // § z6zyx22ss.b@addfx
+    // § one aaev3rs1q.e@pejrd, z6zyx22ss.f@8s2a1
+    if (shared && typeof value === "number" && writtenPastSafe(value)) {
+      throw new TypeError(
+        `${value} is written as an integer past 2^53 - 1, which Python and Rust may refuse: give it as a string`,
+      );
+    }
+    // § z6zyx22ss.b@3k1yf
     if (value === undefined) throw new TypeError("undefined is not JSON");
     if (typeof value === "function" || typeof value === "symbol" || typeof value === "bigint") {
       throw new TypeError(`a ${typeof value} is not JSON`);
@@ -73,11 +80,16 @@ function strict(root: unknown): void {
   }
 }
 
+// From 1e21 on, a number is written with an exponent, which every host reads as a double.
+function writtenPastSafe(value: number): boolean {
+  return Math.abs(value) > Number.MAX_SAFE_INTEGER && Math.abs(value) < 1e21;
+}
+
 /** The JSON text of a value of the code; `undefined` is `null`, as a function without result. */
-export function jsonText(value: unknown): string {
+export function jsonText(value: unknown, shared = false): string {
   const whole = value === undefined ? null : value;
-  strict(whole);
-  // § one e1dc4dar4@sm1fz
+  strict(whole, shared);
+  // § one e1dc4dar4@a09ng
   return JSON.stringify(whole);
 }
 
@@ -98,26 +110,31 @@ export function capped(json: Uint8Array, what: string): Uint8Array {
 
 /** The JSON bytes of a value of the code, or `InvalidArgument` or `ValueTooLarge` naming
  * `what`. */
-export function encodeJson(value: unknown, what: string): Uint8Array {
-  // § h8wg39cct.c@z2zzy
+export function encodeJson(value: unknown, what: string, shared = false): Uint8Array {
+  // § h8wg39cct.c@gmycy
   let json: Uint8Array;
-  // § one z6zyx22ss.c@wa25g
+  // § one z6zyx22ss.c@npzct
   try {
-    json = encoder.encode(jsonText(value));
+    json = encoder.encode(jsonText(value, shared));
   } catch (e) {
     throw new InvalidArgument(`${what} is not JSON: ${e instanceof Error ? e.message : e}`);
   }
   return capped(json, what);
 }
 
-/** As `encodeJson`, canonical (RFC 8785): keys sorted, numbers as ECMAScript prints them. */
+/** The JSON bytes of a message, which a run of any host may read. */
+export function encodeMessage(value: unknown): Uint8Array {
+  return encodeJson(value, "the message", true);
+}
+
+/** As `encodeMessage`, canonical (RFC 8785): keys sorted, numbers as ECMAScript prints them. */
 export function encodeCanonical(value: unknown, what: string): Uint8Array {
   // § aaev3rs1q.a@ea1pp
   let json: Uint8Array;
   try {
     // The strict text first: canonicalize alone would turn a Map into {}.
-    // § one aaev3rs1q@hb24q
-    json = encoder.encode(canonicalize(JSON.parse(jsonText(value))));
+    // § one aaev3rs1q@4m1g4
+    json = encoder.encode(canonicalize(JSON.parse(jsonText(value, true))));
   } catch (e) {
     throw new InvalidArgument(`${what} is not JSON: ${e instanceof Error ? e.message : e}`);
   }

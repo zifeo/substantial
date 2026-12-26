@@ -234,7 +234,7 @@ function quiescent(): Promise<void> {
 type Settled = { ok: true; value: unknown } | { ok: false; error: unknown };
 
 function inputOf(start: layout.Start): unknown {
-  // § e1dc4dar4.a@vdpn0
+  // § e1dc4dar4.a@hqjy3
   const input = start.input?.kind.case === undefined ? {} : decodeValue(start.input);
   if (typeof input !== "object" || input === null || Array.isArray(input)) {
     throw new InvalidArgument(`an input is a JSON object, not ${jsonText(input)}`);
@@ -267,7 +267,7 @@ function ending(end: MessageInitShape<typeof run.EndSchema>["end"]): Outcome {
 }
 
 function endOf(workflow: AnyWorkflow, settled: Settled): Outcome {
-  // § dxgjekysz@cctm2
+  // § dxgjekysz@s572k
   if (!settled.ok) {
     const e = settled.error;
     if (e instanceof Cancelled) return ending({ case: "cancelled", value: { reason: e.reason } });

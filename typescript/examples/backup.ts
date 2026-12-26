@@ -57,7 +57,7 @@ export const backup = s.workflow("backup", async (c, input: { source: string; ta
   return { url, approved_by: approvedBy, check: await check.result() };
 });
 
-export async function main(url: string): Promise<unknown> {
+async function main(url: string): Promise<unknown> {
   await using sub = await s.Substantial.create(url);
   await using _worker = sub.worker([backup, verify], { preset: "script" });
   const run = await sub.start(
@@ -70,11 +70,9 @@ export async function main(url: string): Promise<unknown> {
   return await run.result({ timeout: s.minutes(1) });
 }
 
-if (import.meta.main) {
-  const url = process.argv[2];
-  if (url === undefined) {
-    console.error("usage: backup.ts <memory://ns | file:path>");
-    process.exit(2);
-  }
-  console.log(JSON.stringify(await main(url)));
+const url = process.argv[2];
+if (url === undefined) {
+  console.error("usage: backup.ts <memory://ns | file:path>");
+  process.exit(2);
 }
+console.log(JSON.stringify(await main(url)));
