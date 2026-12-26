@@ -154,6 +154,10 @@ services:
     container_name: substantial-sentinel-net
     init: true
     command: ["sleep", "infinity"]
+    # Its processes listen on ports Linux also gives to outgoing connections, and one that took 39521
+    # first keeps a sentinel from starting: those of this network start above every port listened on.
+    sysctls:
+      net.ipv4.ip_local_port_range: "51000 60999"
     ports:
       - "127.0.0.1:39511-39513:39511-39513"
       - "127.0.0.1:39521-39523:39521-39523"
@@ -201,6 +205,9 @@ services:
     container_name: substantial-cluster-net
     init: true
     command: ["sleep", "infinity"]
+    # As for `sentinel-net`; the cluster's bus listens 10,000 above each port.
+    sysctls:
+      net.ipv4.ip_local_port_range: "51000 60999"
     ports:
       - "127.0.0.1:39531-39536:39531-39536"
 
