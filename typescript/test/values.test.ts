@@ -120,6 +120,41 @@ test("a value JSON cannot hold is refused, never written as another", async () =
   }
 });
 
+// Python and Rust read 1e16, which JSON.stringify writes 10000000000000000, as an integer past
+// 2^53 - 1, which they refuse to write again: their run would block on it.
+test("a number written as an integer past 2^53 - 1 is refused in inputs and messages", async () => {
+  const sub = await Substantial.create(`memory://values-${token()}`);
+  const refused = (e: unknown) => e instanceof InvalidArgument && /past 2\^53 - 1/.test(e.message);
+  const echo = workflow("large-echo", async (_c: Context, input: { x: number[] }) => input.x);
+  const waiting = workflow("large-waiting", async (c: Context) => c.receive<number[]>("n"));
+  const carrying = workflow("large-carrying", async (c: Context, input: { again: boolean }) => {
+    const x = [1e16];
+    assert.throws(() => c.start(echo, { x }), refused);
+    assert.throws(() => c.send("other", "n", x), refused);
+    c.publish("n", x);
+    assert.deepEqual(await c.step("n", () => x), x);
+    if (input.again) await c.continueAsNew({ x });
+    return x;
+  });
+  const run = await sub.start(waiting);
+  for (const x of [1e16, -1e16, 2 ** 53, 9.99e20]) {
+    await assert.rejects(sub.start(echo, { x: [x] }), refused);
+    await assert.rejects(run.send("n", [x]), refused);
+    await assert.rejects(sub.start(waiting, {}, { message: { name: "n", value: [x] } }), refused);
+  }
+  await using _ = script(sub, [echo, waiting, carrying]);
+  // The largest integer, and numbers written with an exponent.
+  const held = [2 ** 53 - 1, 1e21, -1e300];
+  assert.deepEqual(await (await sub.start(echo, { x: held })).result({ timeout: LONG }), held);
+  await run.send("n", held);
+  assert.deepEqual(await run.result({ timeout: LONG }), held);
+  const kept = await sub.start(carrying, { again: false });
+  assert.deepEqual(await kept.result({ timeout: LONG }), [1e16]);
+  assert.deepEqual(await kept.read("n"), [1e16]);
+  const error = await blockedBy(sub, carrying, await sub.start(carrying, { again: true }));
+  assert.equal(error.type, "InvalidArgument", error.message);
+});
+
 test("a duration past the longest is refused", () => {
   // § b60bm4szk@wya1t
   const longest = 2 ** 53 - 1;
@@ -144,23 +179,27 @@ function doubles(): number[] {
 
 test("a double comes back with the same bits", async () => {
   const given = doubles();
+  // An input or a message holds none written as an integer past 2^53 - 1.
+  const sent = given.filter((v) => Math.abs(v) < 2 ** 53 || Math.abs(v) >= 1e21);
   const same = (what: string, got: unknown) => {
-    const changed = given.filter((v, i) => !Object.is(v, (got as number[])[i]));
+    const expected = ["input", "child", "message"].includes(what) ? sent : given;
+    assert.equal((got as number[]).length, expected.length, what);
+    const changed = expected.filter((v, i) => !Object.is(v, (got as number[])[i]));
     assert.equal(changed.length, 0, `${what}: ${changed.length} doubles changed, ${changed[0]}`);
   };
   const kid = workflow("double-child", async (_c: Context, input: { x: number[] }) => input.x);
   const echo = workflow("doubles", async (c: Context, input: { x: number[] }) => {
     const message = await c.receive("doubles");
-    c.publish("doubles", message);
+    c.publish("doubles", given);
     const step = await c.step("give", () => given);
     const child = await (await c.start(kid, { x: input.x })).result();
     return { input: input.x, message, step, child };
   });
   const sub = await Substantial.create(`memory://values-${token()}`);
-  const run = await sub.start(echo, { x: given });
-  await run.send("doubles", given);
+  const run = await sub.start(echo, { x: sent });
+  await run.send("doubles", sent);
   await using _ = script(sub, [echo, kid]);
-  // § e1dc4dar4.b@q470s
+  // § e1dc4dar4.b@kytq6
   const result = await run.result({ timeout: LONG });
   for (const [what, got] of Object.entries(result as object)) same(what, got);
   same("published", await run.read("doubles"));
@@ -170,5 +209,5 @@ test("a double comes back with the same bits", async () => {
     return Array.isArray(value) ? [{ kind: e.kind, value }] : [];
   });
   assert.deepEqual(shown.map((e) => e.kind).sort(), ["message", "published", "step"]);
-  for (const e of shown) same(`history's ${e.kind}`, e.value);
+  for (const e of shown) same(e.kind, e.value);
 });

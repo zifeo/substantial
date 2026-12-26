@@ -21,7 +21,7 @@ import { ObserverRaised } from "./observe.ts";
 import { outcomeOf, type Read, type runPlan } from "./plan.ts";
 import {
   decodeValue,
-  encodeJson,
+  encodeMessage,
   failureFrom,
   jsonValue,
   layout,
@@ -285,9 +285,9 @@ export class Run<O = unknown> {
       prefix: "",
       chain,
       name: checkSentName(name),
-      // § one h8wg39cct.a@1ezv0
-      value: jsonValue(encodeJson(value, "the message")),
-      // § one wtwx1e769.a@9hq2m
+      // § one h8wg39cct.a@h5eb9
+      value: jsonValue(encodeMessage(value)),
+      // § one wtwx1e769.a@0hx4r
       id: id ?? ord,
       now: at,
       ord,
