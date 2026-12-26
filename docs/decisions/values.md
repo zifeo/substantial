@@ -30,7 +30,7 @@ A JSON encoder may write a value it cannot hold as another one: `JSON.stringify`
 
 - (e) Python and Rust refuse an integer past 2^53 - 1 anywhere in a value, which a TypeScript reader would round; TypeScript, whose numbers are doubles, holds such an integer exactly only as a `bigint`, refused by (b).
 
-JSON writes a TypeScript number from 2^53 up to 1e21 without exponent, `10000000000000000` for `1e16`. Python and Rust read it as an integer past 2^53 - 1 and refuse to write it again, so a run of theirs that carried it on from a message would block, long after `send` accepted it. What a TypeScript run records of its own, its step values, published values, loop states and results, may hold such a number, which TypeScript reads back as it was.
+JSON writes a TypeScript number from 2^53 up to 1e21, or its negative, without exponent, `10000000000000000` for `1e16`. Python reads it as an integer past 2^53 - 1 and refuses to write it again, and so does Rust where the code's type is not a float; a Rust float refuses it in an input alone. A run of theirs that carried it on from a message would block, long after `send` accepted it. What a TypeScript run records of its own, its step values, published values, loop states and results, may hold such a number, which TypeScript reads back as it was.
 
 - (f) TypeScript refuses, anywhere in a message, a number that JSON writes as an integer past 2^53 - 1.
 

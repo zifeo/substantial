@@ -634,6 +634,8 @@ async def test_a_refusal_counts_only_before_the_first_subscription() -> None:
 
 async def test_a_standby_met_after_open_is_retried(postgres: PostgresStore, monkeypatch) -> None:
     await postgres.create("runs/h", b"v", expiry=None)
+    # asyncpg 0.30 keeps a connection the sweep was opening while the others expired.
+    await asyncio.wait([postgres._sweeping, postgres._telling])
     await postgres._pool.expire_connections()
     connect_once, met = postgres._connect, 0
 

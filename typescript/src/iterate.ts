@@ -84,9 +84,9 @@ export class Iteration<S extends object> implements AsyncIterableIterator<S> {
       replaceFields(this.#state, carried);
       return { value: this.#state, done: false };
     }
-    // § hy3f1z5jj@vdxwe
+    // § hy3f1z5jj@sm9ry
     if (shouldContinueAsNew(shared, this.#upgrade)) {
-      // § hy3f1z5jj.c@wa7gf
+      // § hy3f1z5jj.c@ck1vb
       const state = encodeState(
         this.#state,
         (cause) => new NotCompressible(`the state of iterate does not serialize to JSON: ${cause}`),
