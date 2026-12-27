@@ -2,9 +2,10 @@
 import process from "node:process";
 import { create } from "@bufbuild/protobuf";
 import { type Clock, Inbox, REAL } from "./clock.ts";
+import { type Held, heldOf, type Settled } from "./copies.ts";
 import type { Core } from "./core.ts";
 import { type Prices, pricesProto } from "./cost.ts";
-import { Duration } from "./durations.ts";
+import { Duration, seconds } from "./durations.ts";
 import { ConfigError, CoreError, InvalidArgument, onlyOptions, ProtocolError } from "./errors.ts";
 import { AgentMachine } from "./machines.ts";
 import { type Metering, ObserverRaised, Scan, Skewed } from "./observe.ts";
@@ -72,7 +73,7 @@ export function agentConfig(
     workflows: workflows.served().map(({ retention, linger, ...served }) => ({
       ...served,
       ...(retention === undefined ? {} : { retention: retentionOf(retention) }),
-      // § one q6qn4p3r6.a@ff1e1
+      // § one q6qn4p3r6.a@cm2kq
       lingerMs: BigInt((linger ?? s.linger).ms),
     })),
     concurrency: s.concurrency,
@@ -231,6 +232,8 @@ export class Worker {
   /** The machine of the running loop. */
   #machine: AgentMachine | undefined;
   #id = "";
+  /** The runs due that a drain left to the workers that hold them, by chain, until it replays one. */
+  readonly #held = new Map<string, Held>();
   /** The horizon of a drain asked for, which a life Chaos starts in place of another drains to. */
   #drainUntil: number | undefined;
 
@@ -253,7 +256,7 @@ export class Worker {
 
   static {
     wakeWorker = (worker) => worker.#wake();
-    // § one c46hgkfse@95zbb
+    // § one c46hgkfse@vj163
     wakeWorkerOn = (worker, workflow) => worker.#events.push({ kind: "wakeWorkflow", workflow });
     restartWorker = (worker, incarnation) => worker.#start(incarnation, true);
     leaveWorker = (worker, graceMs) => worker.#leave(graceMs);
@@ -395,6 +398,15 @@ export class Worker {
     return this.#ended();
   }
 
+  /** Drains what is due now, and says which of it another worker holds: once it returns, every other
+   * run it serves, those its own work started included, has ended, is blocked, or waits on a
+   * message or on a later time. The worker has stopped then, as after `drain`. */
+  async settle(): Promise<Settled> {
+    // § z9vdfgcg9@6s368
+    await this.drain({ within: seconds(0) });
+    return { held: [...this.#held.values()] };
+  }
+
   #drain(within: Duration): void {
     // § cjtegwkna@k3gbp
     this.#drainUntil = this.#clock.now() + within.ms;
@@ -470,6 +482,7 @@ export class Worker {
           }
           case "replay":
             if (c.value.input === undefined) throw new ProtocolError("replay without input");
+            this.#held.delete(c.value.run);
             replays.spawn(c.value.run, c.value.input, c.value.dueAt);
             life.served = true;
             break;
@@ -488,6 +501,11 @@ export class Worker {
           case "claimed":
             replays.claimed(c.value);
             break;
+          case "held": {
+            const { run: chain, worker, until } = c.value;
+            this.#held.set(chain, heldOf(chain, worker, until));
+            break;
+          }
           case "scanned":
             // After its observer heard of it: one that throws at each scan would restart it forever.
             this.#metering.tell(new Scan(c.value.workflow, c.value.due));
@@ -505,7 +523,7 @@ export class Worker {
                 "by more than claim_skew",
             );
             // The agent released the run already: telling is all there is to do.
-            // § yp7fv5sa7.c@bj7pc
+            // § yp7fv5sa7.c@7bpdc
             this.#metering.tell(new Skewed(left, current, at, clockNow));
             break;
           }
@@ -522,7 +540,7 @@ export class Worker {
             const event = events.take();
             if (event === undefined) {
               if (graceEnds !== undefined && pastGrace && clock.elapsed() >= graceEnds) {
-                // § dh7y75pvn.b@4gnga
+                // § dh7y75pvn.b@d179a
                 replays.stopAll();
                 graceEnds = clock.elapsed() + grace;
               }
@@ -562,7 +580,7 @@ export class Worker {
                 break;
               case "shutdown":
                 if (graceEnds === undefined) {
-                  // § dh7y75pvn@xgcw2
+                  // § dh7y75pvn@q4qtc
                   grace = event.graceMs ?? this.#settings.shutdownGrace.ms;
                   graceEnds = clock.elapsed() + grace;
                   machine.shutdown();

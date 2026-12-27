@@ -415,6 +415,11 @@ impl EnvWorker {
             .inspect_err(|_| self.world.forget_died(&current.inc.id))
     }
 
+    /// The runs due that it left to the workers that hold them.
+    pub(crate) fn held(&self) -> Vec<crate::client::Held> {
+        self.current().running.held()
+    }
+
     /// Settles, then leaves as a SIGTERM does with no grace: steps that returned are recorded,
     /// held ones abandoned, and the runs it leaves have their claims deleted, for another worker.
     pub(crate) async fn shutdown(&self) -> Result<()> {

@@ -1952,6 +1952,74 @@ async fn live_runs_history_and_a_retry() {
     worker.shutdown().await.unwrap();
 }
 
+/// Continues twice, then waits on a child and on a message.
+fn copied() -> (Workflow<String>, Workflow<String>) {
+    let go = |c: Context| async move { c.receive::<String>("go").await };
+    let kid = Workflow::without_input("kid", go);
+    let child = kid.clone();
+    let parent = Workflow::new("parent", move |c: Context, turn: serde_json::Value| {
+        let child = child.clone();
+        async move {
+            let n = turn["n"].as_u64().unwrap();
+            if n < 2 {
+                let next = serde_json::json!({ "n": n + 1 });
+                return Err(c.continue_as_new(next).await);
+            }
+            let started: substantial::Child<String> = c.start(&child, ()).id("k").await?;
+            let word: String = c.receive("word").await?;
+            Ok(word + &started.result().await?)
+        }
+    });
+    (parent, kid)
+}
+
+#[tokio::test]
+async fn a_chain_is_followed_and_copied() {
+    let (b, there) = (bench().await, bench().await);
+    let (parent, kid) = copied();
+    let first = serde_json::json!({ "n": 0 });
+    let run = b.sub.start(&parent, first).id("p").await.unwrap();
+    let worker = b.started(b.worker((parent.clone(), kid.clone()))).await;
+    quiet(&b.workers).await;
+    let (seen, t) = b.client(run.changes(None)).await;
+    check("changes, a chain of 3 runs", t, ops(0, 0, 3, 0, 0, 3));
+    let cursor = seen.unwrap().cursor;
+    let (_, t) = b.client(run.changes(Some(&cursor))).await;
+    check("changes, since its current run", t, ops(0, 0, 1, 0, 0, 1));
+    worker.shutdown().await.unwrap();
+
+    run.send("late", "unread").await.unwrap();
+    let (text, t) = b.client(run.snapshot()).await;
+    let text = text.unwrap();
+    let label = "snapshot, a run, its child and an unread message";
+    check(label, t, ops(0, 0, 5, 2, 0, 7));
+    let (imported, t) = there.client(there.sub.import(&text)).await;
+    assert_eq!(imported.unwrap(), substantial::Imported::Created);
+    let label = "import, a run and its child";
+    check(label, t, ops(7, 0, 2, 0, 0, 9));
+    let (imported, t) = there.client(there.sub.import(&text)).await;
+    assert_eq!(imported.unwrap(), substantial::Imported::Unchanged);
+    check("import, the same again", t, ops(4, 0, 2, 0, 2, 8));
+
+    let worker = b.started(b.worker((parent.clone(), kid.clone()))).await;
+    run.send("word", "hello").await.unwrap();
+    internal::wake(&worker);
+    quiet(&b.workers).await;
+    worker.shutdown().await.unwrap();
+    let text = run.snapshot().await.unwrap();
+    let (imported, t) = there.client(there.sub.import(&text)).await;
+    assert_eq!(imported.unwrap(), substantial::Imported::Continued);
+    check(
+        "import, over the copy it goes on from",
+        t,
+        ops(4, 1, 2, 0, 1, 8),
+    );
+    let theirs = there.sub.run(&parent, "p");
+    theirs.cancel("done").await.unwrap();
+    let old = b.client(b.sub.import(&text)).await;
+    assert_eq!(old.0.unwrap(), substantial::Imported::Unchanged);
+}
+
 /// What a drain of the worker does since `mark`, its scans and the wakeups of its runs.
 fn drained(b: &Bench, label: &str, mark: usize, expected: Tally, scans: usize) -> Worked {
     let ops = b.workers.since(mark);
@@ -2260,7 +2328,7 @@ async fn a_watched_chain_continues_as_new() {
     internal::wake(&worker);
     let w = b.since(mark).await;
     let label = "c.result, the watched run continues as new, carrying its watcher";
-    check_wakeups(label, &w, &[ops(4, 2, 2, 0, 3, 10)]);
+    check_wakeups(label, &w, &[ops(3, 2, 1, 0, 2, 7)]);
     let mark = b.workers.mark();
     b.sub.run(&target, "t").send("go", "second").await.unwrap();
     internal::wake(&worker);

@@ -244,6 +244,7 @@ async fn other_calls_than_the_history_block_the_run() {
         attempt: 1,
         value: Some(json(b"1".to_vec()).unwrap()),
         charges: Vec::new(),
+        args: None,
     };
     h.history.push(layout::Event {
         kind: Some(Kind::Step(recorded)),

@@ -1,5 +1,6 @@
 //! Creating and opening a namespace (I-16), starting runs (I-17), and the workers serving it.
 
+mod copies;
 mod open;
 mod run;
 mod runs;
@@ -13,6 +14,7 @@ use futures::stream::{self, BoxStream, StreamExt};
 use serde::Serialize;
 use tokio::sync::watch;
 
+pub use copies::{Apart, ApartEvent, Change, Changes, Gap, Held, Imported, Settled, Trial};
 pub(crate) use open::Source;
 #[cfg(feature = "testing")]
 pub(crate) use open::attached;
@@ -32,9 +34,10 @@ use crate::proto::boundary::v1::{self as b, plan_input::Plan, plan_step::Step, s
 use crate::proto::layout::v1::{self as layout, Time};
 use crate::settings::{self, Preset, Settings};
 use crate::store::{Object, Store};
+use crate::worker::trial::trial;
 use crate::worker::{Ends, OnDeath, Wakes, Worker};
 use crate::workflow::schedule::{self, Cron};
-use crate::workflow::{AsWorkflow, IntoWorkflows, Workflow, input_object, json};
+use crate::workflow::{AsWorkflow, IntoWorkflows, Untyped, Workflow, input_object, json};
 
 /// An opened namespace: the store, and the workers of this process serving it.
 #[derive(Clone)]
@@ -161,6 +164,12 @@ impl Substantial {
         Ok(())
     }
 
+    async fn trial(&self, chain: &str, workflow: &Untyped) -> Result<Option<Trial>> {
+        self.check_runtime()?;
+        let settings = Settings::preset(Preset::Script, false);
+        trial(&self.0.core, &*self.0.store, chain, workflow, &settings).await
+    }
+
     async fn plan(&self, plan: Plan) -> Result<Step> {
         self.plan_reading(plan, None).await
     }
@@ -279,7 +288,7 @@ impl<O: 'static> IntoFuture for StartRun<O> {
                 check_key("run id", id)?;
             }
             let budget = self.budget.as_ref().map(Budget::to_proto).transpose()?;
-            // § cq034wpjp@j63c4
+            // § cq034wpjp@5fd22
             let now = self.sub.now();
             let id = self.id.unwrap_or_else(|| self.sub.ulid(now.ms));
             // § end cq034wpjp
@@ -303,7 +312,7 @@ impl<O: 'static> IntoFuture for StartRun<O> {
             let input = json(input)?;
             let (name, version) = (self.workflow.name(), self.workflow.version());
             let reserved = self.sub.reserve(&id, name, version, now)?;
-            // § h8wg39cct.a@0w3d3
+            // § h8wg39cct.a@725y3
             let start = b::StartPlan {
                 prefix: String::new(),
                 workflow: self.workflow.name().to_owned(),
@@ -335,7 +344,7 @@ impl<O: 'static> IntoFuture for StartRun<O> {
                     head: _,
                 }) => match outcome {
                     started::Started::Created(_) | started::Started::Existing(_) => sent,
-                    // § sfzkmddwj@8htv5
+                    // § sfzkmddwj@t67tn
                     started::Started::Versioned(v) => {
                         let running = v.version.map_or("none".into(), |v| v.to_string());
                         let new = self
@@ -531,6 +540,11 @@ impl WorkerBuilder {
     /// Starts the worker and drains it, as `Worker::drain`.
     pub async fn drain(self, within: std::time::Duration) -> Result<()> {
         self.start()?.drain(within).await
+    }
+
+    /// Starts the worker and settles it, as `Worker::settle`.
+    pub async fn settle(self) -> Result<Settled> {
+        self.start()?.settle().await
     }
 }
 

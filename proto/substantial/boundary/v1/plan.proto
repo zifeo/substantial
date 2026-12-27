@@ -20,6 +20,9 @@ message PlanInput {
     RunsPlan runs = 9;
     HistoryPlan history = 10;
     RetryPlan retry = 11;
+    ChangesPlan changes = 12;
+    SnapshotPlan snapshot = 13;
+    ImportPlan import = 14;
   }
 }
 
@@ -143,6 +146,33 @@ message RunsPlan {
 message HistoryPlan {
   string prefix = 1;
   string chain = 2;
+}
+
+// The events recorded across the chain's runs since a cursor: one read, and one more for each run
+// the chain continued, retried or reset since.
+message ChangesPlan {
+  string prefix = 1;
+  string chain = 2;
+  // Changes.since.cursor of an earlier call; absent, from the chain's first run.
+  optional string since = 3;
+}
+
+// The chain and the children it still waits on, at rest, as one text: a read of each head and a
+// listing of its messages, and a read of each unread message found there.
+message SnapshotPlan {
+  string prefix = 1;
+  string chain = 2;
+  // Tells a live lease from an expired one.
+  layout.v1.Time now = 3;
+}
+
+// The chains of a snapshot created, or put in place of the copies they go on from.
+message ImportPlan {
+  string prefix = 1;
+  // Snapshot.taken, unchanged.
+  string snapshot = 2;
+  // The time of the wakeups it creates.
+  layout.v1.Time now = 3;
 }
 
 // A retry of the chain's last run, which failed: a run with a derived id resuming it. With keep,
@@ -383,6 +413,89 @@ message History {
   }
 }
 
+message Change {
+  // The chain goes on as run, a retry or a reset of the run before: the events of that run are now
+  // history, what run replays of them.
+  message Rewound {
+    string run = 1;
+    repeated HistoryEvent history = 2;
+  }
+  oneof change {
+    HistoryEvent event = 1;
+    Rewound rewound = 2;
+  }
+}
+
+message Changes {
+  // The archives of the runs after `after`, or since the chain's first run without it, and before
+  // `before` are past their retention: the changes start with before's.
+  message Gap {
+    optional string after = 1;
+    string before = 2;
+  }
+  message Since {
+    repeated Change changes = 1;
+    // Where the next call goes on from.
+    string cursor = 2;
+    Gap gap = 3;
+  }
+  oneof changes {
+    Since since = 1;
+    NoChain no_chain = 2;
+    // Why the cursor is none of this chain's.
+    string not_of_chain = 3;
+    StoreFailure failed = 4;
+  }
+}
+
+// A chain of the snapshot is held by a worker, or its last write is not over.
+message NotAtRest {
+  string chain = 1;
+  string message = 2;
+}
+
+message Snapshot {
+  oneof snapshot {
+    string taken = 1;
+    NotAtRest not_at_rest = 2;
+    NoChain no_chain = 3;
+    StoreFailure failed = 4;
+  }
+}
+
+message Imported {
+  // The workflows a worker of this process serving one is woken on.
+  message Copy {
+    string chain = 1;
+    repeated string workflows = 2;
+  }
+  // An event as HistoryEvent gives it.
+  message Shown {
+    string kind = 1;
+    bytes data = 2;
+  }
+  // Where the copy held and the snapshot part, nothing written.
+  message Apart {
+    string chain = 1;
+    string run = 2;
+    // The first event that differs, as HistoryPlan numbers them; absent when only the run is known.
+    optional uint64 event = 3;
+    // That event in each copy; absent past its last.
+    Shown held = 4;
+    Shown given = 5;
+    string message = 6;
+  }
+  oneof imported {
+    Copy created = 1;
+    Copy continued = 2;
+    Copy unchanged = 3;
+    Apart refused = 4;
+    NotAtRest not_at_rest = 5;
+    // Importing again goes on from where it stopped.
+    StoreFailure failed = 6;
+  }
+}
+
 message Retried {
   // The retry, whose due entry is under the queue of workflow, which a worker of this process
   // serving it is woken on.
@@ -422,6 +535,9 @@ message PlanStep {
     Runs runs = 8;
     History history = 9;
     Retried retried = 10;
+    Changes changes = 11;
+    Snapshot snapshot = 12;
+    Imported imported = 13;
   }
 }
 

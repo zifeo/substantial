@@ -48,7 +48,7 @@ def _object(type_: str, details: Any) -> dict[str, Any] | None:
     raise ProtocolError(f"{type_} with details {details!r}, not an object")
 
 
-# § rabbgjpb2@pq9fy
+# § rabbgjpb2@n65ez
 class SubstantialError(Exception):
     """The base of every error Substantial raises, control flow excepted."""
 
@@ -208,6 +208,55 @@ class RunExists(SubstantialError):
     def __init__(self, id: str) -> None:
         super().__init__(f"id {id} is taken by another workflow, version or input")
         self.id = id
+
+
+class NotAtRest(SubstantialError):
+    """`Run.snapshot` of a chain that a worker runs, or `Substantial.import_` onto one that a
+    worker holds: `chain`, that chain or a child it waits on."""
+
+    def __init__(self, chain: str, message: str) -> None:
+        super().__init__(f"chain {chain} is not at rest: {message}")
+        self.chain = chain
+
+
+@dataclass(frozen=True)
+class ApartEvent:
+    """The kind and the fields of an event, as a `HistoryEvent`'s."""
+
+    kind: str
+    data: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class Apart:
+    """Where the copy of a chain that a namespace holds and a snapshot of it part."""
+
+    chain: str
+    run: str
+    # The first event that differs, as `Run.history` numbers them from zero; `None` when only the
+    # run is known, as both copies were compressed since.
+    event: int | None
+    # That event in each copy, `None` past its last.
+    held: ApartEvent | None
+    given: ApartEvent | None
+    message: str
+
+
+class ImportRefused(SubstantialError):
+    """`Substantial.import_` of a snapshot that does not go on from the copy of the chain that is
+    there: nothing was written."""
+
+    def __init__(self, apart: Apart) -> None:
+        at = "" if apart.event is None else f", event {apart.event}"
+        shown = "".join(
+            f"; {copy}: {event.kind} {json.dumps(event.data)}"
+            for copy, event in (("held", apart.held), ("given", apart.given))
+            if event is not None
+        )
+        super().__init__(
+            f"import refused: {apart.message}: chain {apart.chain}, run {apart.run}{at}{shown}"
+        )
+        self.apart = apart
 
 
 class InvalidArgument(SubstantialError):

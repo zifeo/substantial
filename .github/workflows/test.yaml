@@ -14,13 +14,30 @@ jobs:
   rust-lint:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env: &rust-env
+      RUSTC_WRAPPER: sccache
+      SCCACHE_CACHE_SIZE: 1G
+      # What sccache cannot keep.
+      CARGO_INCREMENTAL: 0
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
         with:
           version: ${{ env.MISE_VERSION }}
-          install_args: rust
-      - uses: Swatinem/rust-cache@v2
+          install_args: rust aqua:mozilla/sccache aqua:nextest-rs/nextest/cargo-nextest
+      - &sccache-restore
+        id: sccache
+        uses: actions/cache/restore@v6
+        with:
+          path: &sccache-path |
+            ~/.cache/sccache
+            ~/Library/Caches/Mozilla.sccache
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: &sccache-key sccache-${{ runner.os }}-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            sccache-${{ runner.os }}-${{ github.job }}-
+            sccache-${{ runner.os }}-rust-
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
@@ -29,10 +46,22 @@ jobs:
       - run: cargo clippy -p substantial --no-default-features --features redis --all-targets -- -D warnings
       - run: cargo clippy -p substantial --no-default-features --features sqlite --all-targets -- -D warnings
       - run: cargo clippy -p substantial --no-default-features --features postgres --all-targets -- -D warnings
+      - run: cargo clippy -p substantial --no-default-features --features luau-runner --all-targets -- -D warnings
       - run: cargo clippy -p substantial-wasm-sdk --target wasm32-unknown-unknown --all-targets -- -D warnings
       # The crate for wasm32 and its Wasm workflows: its other examples are native programs.
-      - run: cargo clippy -p substantial --target wasm32-unknown-unknown --lib --example bounds --example edges --example failures --example receive_with_timeout --example same_source --example sleep_then_step --example verbs -- -D warnings
+      - run: cargo clippy -p substantial --target wasm32-unknown-unknown --lib --example bounds --example edges --example failures --example receive_with_timeout --example same_source --example shared_verbs --example sleep_then_step --example verbs -- -D warnings
       - run: cargo package --workspace
+      # Whatever the job's outcome: one cut at its limit would otherwise start from nothing each time.
+      - &sccache-stats
+        if: always()
+        run: sccache --show-stats
+      # A pull request reads what main saved, and saves only where main has nothing yet.
+      - &sccache-save
+        if: always() && (github.ref == 'refs/heads/main' || steps.sccache.outputs.cache-matched-key == '')
+        uses: actions/cache/save@v6
+        with:
+          path: *sccache-path
+          key: *sccache-key
 
   # The gate of the laws: pre-commit runs Silcrow's commit hook, but not its pre-push one, which
   # reads the refs git writes on stdin. Compares against the target, whose history it reads.
@@ -66,23 +95,28 @@ jobs:
 
   rust:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+    env: *rust-env
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
         with:
           version: ${{ env.MISE_VERSION }}
-          install_args: rust
-      - uses: Swatinem/rust-cache@v2
+          install_args: rust aqua:mozilla/sccache aqua:nextest-rs/nextest/cargo-nextest
+      - *sccache-restore
       - run: docker compose -f dev/compose.yaml up -d --wait
-      - run: cargo test --workspace --all-features
+      # Every test at once, each in a process of its own: those that stop a store wait for a lock.
+      - run: cargo nextest run --locked --workspace --all-features --no-fail-fast
+      - run: cargo test --locked --workspace --all-features --doc
       # The memory and directory stores alone, without the AWS SDK.
-      - run: cargo test -p substantial --no-default-features
+      - run: cargo nextest run --locked -p substantial --no-default-features --no-fail-fast
       # Without the AWS SDK, nothing else gives rustls its cryptography.
-      - run: cargo test -p substantial --no-default-features --features redis --test redis
+      - run: cargo nextest run --locked -p substantial --no-default-features --features redis --test redis
       - name: Show the logs of the stores
         if: failure()
         run: docker compose -f dev/compose.yaml logs --timestamps
+      - *sccache-stats
+      - *sccache-save
 
   # Rust and every direct dependency at the floors the Cargo.toml files declare, so a floor cannot
   # silently become wrong. Cargo resolves them with an unstable flag, which the bootstrap variable
@@ -90,26 +124,29 @@ jobs:
   rust-floors:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env: *rust-env
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
         with:
           version: ${{ env.MISE_VERSION }}
-          install_args: python rust
+          install_args: python rust aqua:mozilla/sccache aqua:nextest-rs/nextest/cargo-nextest
       - name: Install Rust at its floor
         run: |
           floor="$(python -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["rust-version"])')"
           rustup toolchain install "$floor" --profile minimal --target wasm32-unknown-unknown
           echo "RUSTUP_TOOLCHAIN=$floor" >> "$GITHUB_ENV"
-      - uses: Swatinem/rust-cache@v2
+      - *sccache-restore
       - name: Resolve every direct dependency to its floor
         run: RUSTC_BOOTSTRAP=1 rustup run "$RUSTUP_TOOLCHAIN" cargo update -Z direct-minimal-versions
       - run: docker compose -f dev/compose.yaml up -d --wait
       - name: Run the tests at every floor
-        run: rustup run "$RUSTUP_TOOLCHAIN" cargo test --locked --workspace --all-features
+        run: rustup run "$RUSTUP_TOOLCHAIN" cargo nextest run --locked --workspace --all-features --no-fail-fast
       - name: Show the logs of the stores
         if: failure()
         run: docker compose -f dev/compose.yaml logs --timestamps
+      - *sccache-stats
+      - *sccache-save
 
   # The host without the Wasm runner holds no compiler: the core compiled by the build script must
   # load as it is, on each system. The stores that need no container alone, as macOS runs none.
@@ -120,22 +157,25 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    env: *rust-env
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
         with:
           version: ${{ env.MISE_VERSION }}
-          install_args: rust
-      - uses: Swatinem/rust-cache@v2
+          install_args: rust aqua:mozilla/sccache aqua:nextest-rs/nextest/cargo-nextest
+      - *sccache-restore
       - name: Check that no compiler is linked
         shell: bash
         run: |
           tree="$(cargo tree --locked -p substantial --no-default-features --features sqlite,testing -e normal --prefix none)"
           grep -q '^wasmtime ' <<< "$tree"
           if grep '^cranelift-codegen ' <<< "$tree"; then exit 1; fi
-      - run: cargo test --locked -p substantial --no-default-features --features sqlite,testing
+      - run: cargo nextest run --locked -p substantial --no-default-features --features sqlite,testing --no-fail-fast
       # Beside a program's own wasmtime, which turns on more of its features than the build script.
       - run: cargo test --locked -p substantial --no-default-features --features wasmtime/component-model-async --lib core::module
+      - *sccache-stats
+      - *sccache-save
 
   python:
     runs-on: ubuntu-latest

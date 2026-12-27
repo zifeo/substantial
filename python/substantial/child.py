@@ -137,6 +137,11 @@ class Child[R]:
         return self._shared.future(run.Call(cancel=data), decode_json)
 
 
+def child(shared: Shared, chain: str) -> asyncio.Future[Child[Any]]:
+    call = run.Call(child=check_key("run id", chain))
+    return shared.future(call, lambda _: Child(shared, chain))
+
+
 def start[R](
     shared: Shared,
     workflow: Workflow[..., R],

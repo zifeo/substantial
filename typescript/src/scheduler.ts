@@ -73,6 +73,7 @@ const NAMED = new Set([
   "receive",
   "bind",
   "start",
+  "child",
   "childResult",
   "chainResult",
   "send",
@@ -278,7 +279,7 @@ export class Shared {
       }
       // Only a history limit passed live ends the run while its code still runs: the core
       // recorded the end, which the next `next` commits.
-      // § vkpvtd54g.a@78vjz
+      // § vkpvtd54g.a@82pfh
       if (e instanceof CoreError && e.kind === "ENDED") {
         this.tooLarge = true;
         this.abandoned = true;
@@ -342,6 +343,9 @@ export class Shared {
         return handled(settle(decode, answer.value) as Promise<T>);
       case "done":
         return Promise.resolve(undefined as T);
+      // A child the core knows, whose handle `decode` makes of its chain alone.
+      case "run":
+        return handled(settle(decode, undefined) as Promise<T>);
       default:
         throw this.protocol(`unexpected answer ${answer.case} to ${call.call.case}`);
     }
@@ -360,10 +364,11 @@ export class Shared {
     this.codeFailure ??= failure;
   }
 
-  /** Binds `handler` to `names`: the messages consumed so far first, then each new one. */
-  bind(names: string[], handler: Handler): void {
-    const past = this.expect(makeCall({ case: "bind", value: { names } }), "messages");
-    // § aeby9bgqd@dz7zg
+  /** Binds `handler` to `names`: the messages consumed so far first, then each new one. With
+   * `counts`, they stay unread: a compression carries those no `receive` took. */
+  bind(names: string[], handler: Handler, counts = false): void {
+    const past = this.expect(makeCall({ case: "bind", value: { names, counts } }), "messages");
+    // § aeby9bgqd@47q9q
     try {
       for (const m of past.messages) handler(m);
     } catch (e) {

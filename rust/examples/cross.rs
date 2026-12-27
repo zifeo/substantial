@@ -6,6 +6,8 @@
 //! cargo run -p substantial --example cross -- client <url>   # starts a run with a budget, waits until it waits on messages, messages it, prints its result and history, and the failure of a run of `over` that passes its budget and the config a run of `ticks` published
 //! cargo run -p substantial --example cross -- start <url>    # starts the run `same-input`, its input written its own way
 //! ```
+//!
+//! With `luau` before `worker` or `watcher`, the workflows it serves are the Luau ones below.
 
 use std::ops::ControlFlow;
 use std::time::Duration;
@@ -15,7 +17,7 @@ use futures::TryStreamExt;
 use serde::{Deserialize, Serialize};
 use substantial::{
     Context, Credentials, Cron, Error, Preset, Result, RunStatus, Substantial, WaitingOn, Workflow,
-    charge, minutes, step, workflow,
+    charge, luau, minutes, step, workflow,
 };
 
 const LANGUAGE: &str = "rust";
@@ -182,6 +184,56 @@ fn watcher(language: &str) -> Workflow<serde_json::Value> {
     .with_version(1)
 }
 
+const CROSS: &str = r#"
+    return function(c, input)
+      local greeting = c:greet(input.name)
+      c:sleep(input.delay_ms / 1000)
+      local suffix = c:receive("suffix")
+      local repeated = c:again(suffix.text, suffix.times)
+      local cost = c:cost()
+      return {
+        greeting = greeting, suffix = repeated, worker = "luau",
+        charged = tostring(cost.steps.again.USD), counted = cost.requests > 0,
+      }
+    end
+"#;
+
+const OVER: &str = r#"
+    return function(c, input)
+      return c:greet(c:again(input.text, 1))
+    end
+"#;
+
+const AWAITED: &str = r#"
+    return function(c)
+      return { worker = "luau", go = c:receive("go") }
+    end
+"#;
+
+const WATCH: &str = r#"
+    return function(c, input)
+      return { watcher = "luau", result = c:result(input.chain) }
+    end
+"#;
+
+/// The workflow `name` of a script, with the steps of the Rust ones: `repeat` is a word of Luau.
+fn scripted(name: &str, source: &str) -> Result<Workflow<serde_json::Value>> {
+    let limits = luau::Limits {
+        memory: 16 << 20,
+        code_time: Duration::from_secs(1),
+    };
+    let kit = luau::Kit::new(limits)
+        .step("greet", |name: String| async move {
+            Ok::<_, anyhow::Error>(format!("hello {name}"))
+        })
+        .step("again", |text: String, times: usize| async move {
+            charge("USD", 1_500_000)?;
+            Ok::<_, anyhow::Error>(text.repeat(times))
+        });
+    let script = kit.script(&format!("{name}.luau"), source)?;
+    Ok(script.workflow(name).with_version(1))
+}
+
 /// Starts `cross-awaited`, served by the worker, and `cross-watch`, served by the watcher of
 /// `language`, which awaits it; once the watcher waits, lets `cross-awaited` end.
 async fn watched(sub: &Substantial, language: &str) -> anyhow::Result<serde_json::Value> {
@@ -215,7 +267,11 @@ async fn waits_on_messages(sub: &Substantial) -> Result<()> {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let in_luau = args.first().is_some_and(|first| first == "luau");
+    if in_luau {
+        args.remove(0);
+    }
     let (mode, url, watching) = match args.as_slice() {
         [mode, url] if mode != "client" => (mode, url, None),
         [mode, url, watching] if mode == "client" => (mode, url, Some(watching.as_str())),
@@ -228,6 +284,21 @@ async fn main() -> anyhow::Result<()> {
         create.await?
     };
     match mode.as_str() {
+        "worker" if in_luau => {
+            let scripts = (
+                scripted("cross", CROSS)?,
+                scripted("over", OVER)?,
+                ticks,
+                scripted("awaited", AWAITED)?,
+            );
+            sub.worker(scripts).preset(Preset::Script).serve().await?
+        }
+        "watcher" if in_luau => {
+            sub.worker(scripted("watch-luau", WATCH)?)
+                .preset(Preset::Script)
+                .serve()
+                .await?
+        }
         "worker" => {
             sub.worker((cross, over, ticks, awaited))
                 .preset(Preset::Script)

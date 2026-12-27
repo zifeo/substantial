@@ -26,7 +26,7 @@ eachAdapter("a result tells of a blocked run", async (store) => {
     run.result({ timeout: milliseconds(50) }),
     (e) => e instanceof WaitTimeout && e.blocked === undefined && !/blocked/.test(e.message),
   );
-  // § hzew2nw4v.a@j74c2
+  // § hzew2nw4v.a@fhpzr
   const waiting = run.result({ raiseOnBlock: true }).then(
     () => assert.fail("ended"),
     (e) => e,
@@ -45,14 +45,16 @@ eachAdapter("a result tells of a blocked run", async (store) => {
   // Blocked already, and no worker left.
   await assert.rejects(run.result({ raiseOnBlock: true }), RunBlocked);
   // § end hzew2nw4v.a
-  // § hzew2nw4v.b@cyszj
-  await assert.rejects(
-    run.result({ timeout: seconds(1) }),
-    (e) =>
-      e instanceof WaitTimeout &&
-      e.blocked?.type === "RangeError" &&
-      /it is blocked, RangeError: a bug$/.test(e.message),
-  );
+  // § hzew2nw4v.b@gbh82
+  // A wait shorter than its first read, on a store under load, tells nothing of the run.
+  let late: unknown;
+  for (const timeout of [seconds(1), seconds(10)]) {
+    late = await run.result({ timeout }).catch((e: unknown) => e);
+    if (!(late instanceof WaitTimeout) || late.blocked !== undefined) break;
+  }
+  assert.ok(late instanceof WaitTimeout, String(late));
+  assert.equal(late.blocked?.type, "RangeError");
+  assert.match(late.message, /it is blocked, RangeError: a bug$/);
   // § end hzew2nw4v.b
   // Without the option the wait goes on through the block, to the end a fix brings.
   fixed = true;

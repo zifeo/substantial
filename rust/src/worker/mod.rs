@@ -5,6 +5,7 @@ pub(crate) mod replay;
 mod replays;
 #[cfg(test)]
 mod tests;
+pub(crate) mod trial;
 
 use std::sync::Arc;
 
@@ -13,6 +14,7 @@ pub(crate) use agent::Agent;
 use agent::os_seed;
 pub(crate) use agent::{Ends, Event, Launch, OnDeath, Running, panicked};
 
+use crate::client::Settled;
 use crate::clock::Clock;
 use crate::error::{Error, Result};
 use crate::observe::Metering;
@@ -150,6 +152,25 @@ impl Worker {
             #[cfg(feature = "testing")]
             Kind::Env(w) => w.drain(within).await,
         }
+    }
+
+    /// Drains what is due now, and says which of it another worker holds: once it returns, every
+    /// other run it serves, those its own work started included, has ended, is blocked, or waits on a
+    /// message or on a later time. The worker has stopped then, as after `drain`.
+    ///
+    /// # Panics
+    ///
+    /// As `drain`.
+    pub async fn settle(&self) -> Result<Settled> {
+        // § z9vdfgcg9@gb71e
+        self.drain(std::time::Duration::ZERO).await?;
+        Ok(Settled {
+            held: match &self.0 {
+                Kind::Real(r) => r.held(),
+                #[cfg(feature = "testing")]
+                Kind::Env(w) => w.held(),
+            },
+        })
     }
 
     /// Whether its loop runs: started, and neither left nor dead.

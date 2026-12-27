@@ -14,6 +14,12 @@ Substantial 0.7.0 stores runs in SQLite and Postgres in every host, makes fewer 
 
 - SQLite and Postgres stores in every host, `sqlite:<path>` and `postgres://<host>:<port>/<database>/<ns>?tls=<on or off>&standby=<sync or none>&connections=<n>`: the same objects and the same behaviour as on every other store, their listings waiting. They need the `postgres` extra in Python, the `sqlite` and `postgres` features in Rust, and `pg` for Postgres in TypeScript. A pooler that shares sessions between clients, as PgBouncer in transaction mode, raises `ConfigError`.
 - `result(raise_on_block=True)`, in TypeScript `{ raiseOnBlock: true }` and in Rust `.raise_on_block()`, raises `RunBlocked` once a bug of its code blocks the run, with the error and when the run is tried again. Without it, `result` waits for the fix as before.
+- In Rust, workflows written in Luau and run from their source, with the feature `luau-runner`: `luau::Kit` gives scripts steps, functions and modules, within a memory and a processor time, and every error names the script's line. The feature needs a C++ compiler and adds 2.1 MB to a stripped program.
+- `c.child(chain)` gives a run the handle of a child that an earlier run of its chain started, so a loop awaits, cancels or messages after a compression a child it started before.
+- `run.changes(cursor)` gives the events a chain recorded since a cursor, through its compressions, retries and resets, and names the runs past their retention.
+- `run.snapshot()` gives a run at rest, its messages and the children it waits on as one JSON text, and `sub.import(text)`, `import_` in Python, goes on with it in another namespace or over the copy it came from. Where the two went separate ways it raises `ImportRefused`, which names the event where they part.
+- `worker.settle()` serves everything that can be done now, and names the runs another worker holds.
+- In Rust, `run.try_with(workflow)` tells whether new code replays a run's history with the same calls and the same values, without running a step or writing.
 
 ### Changed
 
@@ -23,12 +29,23 @@ Substantial 0.7.0 stores runs in SQLite and Postgres in every host, makes fewer 
 - A Redis compare-and-set no longer hashes the value in the server, which held every other client meanwhile, and sends only what changed since the value the same worker wrote last: a commit of a run of 800 KB takes 6 ms instead of 16, and adds 4 KB to the server's log instead of the whole run. A store keeps up to 64 MiB of the values it wrote in memory for it.
 - The Python host calls the core about four times faster, which takes less processor time for each step on every store. It needs wasmtime 20 or later, instead of 7.
 - **Breaking:** Rust's `Error::WaitTimeout` holds `blocked`, the error that blocks the run a `result` waited for: match it as `Error::WaitTimeout { .. }`. In Python and TypeScript `WaitTimeout` has the same `blocked`, and its message names the error.
+- **Breaking:** Rust's `Error` has new variants, `RunBlocked`, `NotAtRest` and `ImportRefused`: a `match` over all of them needs an arm for each.
+- The history of a Wasm workflow holds the arguments of each step, `args` in `history`: they count in its size.
+- Before copying runs with `snapshot` and `import`, upgrade every worker of the namespace: an older one that writes a run drops what a later import of it compares.
 - **Breaking:** in TypeScript, a message and an input, of `start`, a child or `continueAsNew`, refuse a number from 2^53 up to 1e21, or its negative, such as `1e16` or a time in nanoseconds, with `InvalidArgument`: give it as a string. JSON writes it as an integer past 2^53 - 1, and a Python run that carried it on blocked, as did a Rust one that read it as an integer or gave it to a child. A run in progress whose code sends one, or starts a child or continues with one, blocks at its next replay on this release: let it end before upgrading. Step values, published values and results still hold such numbers.
 - A Rust program built without the `wasm-runner` feature no longer holds a compiler: a small one takes 8.1 MB instead of 13.8. The core is still compiled when the program is built. Where that compiled core does not load, the program raises an `Error::Module` that names the cause, the platform and what to do, instead of compiling the core at start.
 - The oldest versions of Rust and of its dependencies that the Rust crates declare are ones their tests pass on: `serde_json` 1.0.105, `serde` 1.0.229, `tokio` 1.51 and `anyhow` 1.0.103 among them. Several crates were declared older than the other dependencies already required.
 
 ### Fixed
 
+- A Wasm workflow that calls `patched` loads. The runner refused its module with a `ConfigError`.
+- A drain serves the children its runs create, whatever its `within` and its `concurrency`. With one run at a time, as in the `script` preset under `drain(0)`, a child was left to the next drain.
+- Calls made together are answered in the order the code made them, the first time as at every replay. When one of them had its answer at once and another read the store first, such as `result` of a chain already awaited beside a `send`, the first time answered them in another order: two steps started right after them under one name could give each other's value at the next replay, without an error. Two `result` of a chain that does not exist, or one with a timeout beside one of the same ended chain, made together, blocked the run.
+- A step in flight when its run passes its budget gives its value at a replay as it did the first time. The replay raised `BudgetExceeded` in its place.
+- A message whose entry a crash left behind is not delivered again to the next run of a chain that continued after `dedup_window`.
+- A message that a run consumed and that its code did not read before it continued as new goes to the next run, for the latest 1,000 of them within 4 MiB. It was lost, when a `receive` came only in a later turn of an `iterate` that had compressed meanwhile.
+- A worker slow to finish a continuation no longer deletes the marker by which `runs` lists the next run, which stayed unlisted while it waited on messages.
+- In Rust, a workflow suspended in a `wait_until`, or with a handler, whose closure holds a child or its context, no longer leaves its replay in memory at each wakeup.
 - `create` and `open` no longer refuse a sound store, with "the store accepted two creates", when the connection drops while they probe it.
 - A Redis Sentinel or cluster store no longer fails with a `ConfigError` on "no AOF" when it meets a former primary that is loading its new primary's data: it asks again for the primary.
 - A Redis store no longer fails with a `ConfigError` on "no AOF" when it meets a server that has just started and still reads its data: it asks again.

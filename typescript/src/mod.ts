@@ -30,6 +30,15 @@ export type {
   ReceiveOptions,
   WaitOptions,
 } from "./context.ts";
+export type {
+  Changes,
+  Gap,
+  Held,
+  HistoryEvent,
+  Imported,
+  Rewound,
+  Settled,
+} from "./copies.ts";
 export {
   Amount,
   type Budget,
@@ -41,6 +50,8 @@ export {
 export { Duration, days, hours, milliseconds, minutes, seconds } from "./durations.ts";
 export {
   Abandoned,
+  type Apart,
+  type ApartEvent,
   BudgetExceeded,
   Cancelled,
   ConfigError,
@@ -51,10 +62,12 @@ export {
   Failed,
   type Failure,
   HistoryTooLarge,
+  ImportRefused,
   InvalidArgument,
   isControl,
   LayoutError,
   NonDeterminism,
+  NotAtRest,
   NotCompressible,
   NotInWorkflow,
   RolledBack,
@@ -83,7 +96,6 @@ export {
   StoreOp,
 } from "./observe.ts";
 export {
-  type HistoryEvent,
   type ResultOptions,
   type RetryOptions,
   Run,

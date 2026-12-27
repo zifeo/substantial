@@ -172,7 +172,7 @@ impl Module {
     /// a Wasm workflow loaded after its worker started, such as the one its input names by digest: every
     /// replay of the run must find the same module under that name.
     pub async fn run(&self, ctx: Context, input: serde_json::Value) -> Result<serde_json::Value> {
-        // § c53nbqaa7.a@29nyw
+        // § c53nbqaa7.a@q020w
         // The run's history names no module: the one given replays its code against it.
         let state = CodeState {
             ctx,
@@ -287,7 +287,7 @@ pub(super) fn linker(engine: &Engine) -> wasmtime::Result<Linker<CodeState>> {
                     wasmtime::bail!("a wait on no call, which nothing would end");
                 }
                 // § end gtezqzzdn.c
-                // § gtezqzzdn@s16fy
+                // § gtezqzzdn@qshyp
                 let ended = std::future::poll_fn(|cx| {
                     let table = &mut store.data_mut().table;
                     let mut ended = Vec::new();
@@ -334,16 +334,17 @@ pub(super) fn linker(engine: &Engine) -> wasmtime::Result<Linker<CodeState>> {
             let (ctx, module) = (store.data().ctx.clone(), store.data().module.clone());
             Box::new(async move {
                 // The arguments cross to the step's instance: checked here, as every value is.
-                // § ea0fw6qrw@96z29
+                // § ea0fw6qrw@24x9w
                 if let Err(e) = module_value(&args) {
-                    // § one ea0fw6qrw.b@x1e7y
+                    // § one ea0fw6qrw.b@44gaj
                     let refused =
                         Error::InvalidArgument(format!("the step's arguments are not JSON: {e}"));
                     return start(&mut store, async move { Err(refused) }).await;
                 }
                 // § end ea0fw6qrw
+                let given = args.clone().into_bytes();
                 let body = module.attempts(name.clone(), args);
-                let mut step = ctx.step_of::<serde_json::Value>(&name, body);
+                let mut step = ctx.step_of::<serde_json::Value>(&name, given, body);
                 if let Some(r) = options.retry {
                     step = step.retry(Retry {
                         max_attempts: r.max_attempts,
@@ -406,7 +407,7 @@ pub(super) fn linker(engine: &Engine) -> wasmtime::Result<Linker<CodeState>> {
             let ctx = store.data().ctx.clone();
             Box::new(async move {
                 start(&mut store, async move {
-                    // § one ea0fw6qrw.b@pb2cw
+                    // § one ea0fw6qrw.b@g2qed
                     let value = module_value(&value).map_err(|e| {
                         Error::InvalidArgument(format!("the message is not JSON: {e}"))
                     })?;
@@ -444,7 +445,7 @@ pub(super) fn linker(engine: &Engine) -> wasmtime::Result<Linker<CodeState>> {
     i.func_wrap("publish", |mut store, (key, value): (String, String)| {
         new_time(&mut store);
         let state = store.data_mut();
-        // § one ea0fw6qrw.b@tshsj
+        // § one ea0fw6qrw.b@yx3yd
         let published = module_value(&value)
             .map_err(|e| Error::InvalidArgument(format!("the published value is not JSON: {e}")))
             .and_then(|value| state.ctx.publish(&key, value));
@@ -476,7 +477,7 @@ pub(super) fn linker(engine: &Engine) -> wasmtime::Result<Linker<CodeState>> {
             store.data_mut().panic = Some(message);
             Ok(())
         })?;
-    // § mry4d64zv.a@wb8ms
+    // § mry4d64zv.a@r2zdg
     linker.instance(ATTEMPT)?.func_wrap(
         "step-key",
         |_, (): ()| -> wasmtime::Result<(String,)> {

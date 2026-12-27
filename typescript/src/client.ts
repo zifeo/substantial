@@ -1,6 +1,8 @@
 // Creating and opening a namespace (I-16), starting and following runs (I-17), and workers.
+
 import { create } from "@bufbuild/protobuf";
 import { inputObject } from "./child.ts";
+import { type Imported, importedOf } from "./copies.ts";
 import { type Core, CoreModule } from "./core.ts";
 import { type Budget, effectiveBudget, type Prices } from "./cost.ts";
 import {
@@ -334,7 +336,7 @@ export class Substantial {
     options: StartOptions,
     upgrade: boolean,
   ): Promise<{ run: Run<O>; versioned?: plan.Started_Versioned }> {
-    // § bxb0ygj7m@bswwe
+    // § bxb0ygj7m@f70q2
     if (!(workflow instanceof Workflow)) {
       throw new InvalidArgument(`start takes a workflow, not ${workflow}`);
     }
@@ -436,7 +438,7 @@ export class Substantial {
     checkConfig(revision, cron, backfill);
     const wanted = config(revision, cron, backfill);
     const published = await this.run(workflow, id).read<Record<string, unknown>>("schedule");
-    // § ey8zhz0kq.b@w4gny
+    // § ey8zhz0kq.b@b13gc
     if (published !== undefined) {
       const applied = {
         revision: published.revision ?? null,
@@ -491,6 +493,25 @@ export class Substantial {
     return this.#host.handle<O>(namespace, workflow, id);
   }
 
+  /** Writes a snapshot of a chain, `Run.snapshot`'s text, into this namespace, where its workers go
+   * on with it: its timers, its messages and the children it waits on. A chain that is there already
+   * is replaced only by a snapshot that goes on from it, keeping its unread messages; any other is
+   * `ImportRefused`, which says where the two part, and writes nothing.
+   *
+   * `NotAtRest` while a worker holds the chain here, `InvalidArgument` for a text that is no
+   * snapshot or changed since it was taken. An import that failed halfway is done again. */
+  async import(snapshot: string): Promise<Imported> {
+    if (typeof snapshot !== "string") {
+      throw new InvalidArgument("a snapshot is the text Run.snapshot gave");
+    }
+    const value = { prefix: "", snapshot, now: time(this.#host.now()) };
+    const input = create(plan.PlanInputSchema, { plan: { case: "import", value } });
+    const outcome = outcomeOf("import", await this.#plan(input), "imported");
+    const [imported, workflows] = importedOf(outcome.imported);
+    for (const workflow of workflows) this.#wake(workflow);
+    return imported;
+  }
+
   #plan(input: plan.PlanInput, read?: Read, signal?: AbortSignal): ReturnType<typeof runPlan> {
     return runPlan(this.#core, this.#store, input, read, signal);
   }
@@ -512,7 +533,7 @@ export class Substantial {
   /** Wakes the workers of this process serving `workflow`, which then list its due entries at
    * once instead of after `maxIdle`. */
   #wake(workflow: string): void {
-    // § c46hgkfse@p14ce
+    // § c46hgkfse@e5e4m
     for (const worker of this.#workers) wakeOn(worker, workflow);
   }
 }

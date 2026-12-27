@@ -83,9 +83,17 @@ struct State {
     core_ended: bool,
     /// A failure outside the code's reach, a handler's: the run fails with it.
     code_failure: Option<Failure>,
+    /// The messages and the ends of children consumed so far.
+    heard: u64,
     /// The core's details of each `StepFailed` it resolved a step with, by the failure and its
     /// cause, which the run's end carries as they are: a retry reads the failed step from them.
     step_failures: Vec<(Failure, Failure, layout::Value)>,
+    /// Where a script raised the error that left it, and that error as text.
+    #[cfg(feature = "luau-runner")]
+    raised: Option<(String, String)>,
+    /// Where a script made its last call.
+    #[cfg(feature = "luau-runner")]
+    called: Option<String>,
 }
 
 /// What the code and the replay driver share for one replay.
@@ -136,7 +144,12 @@ impl Shared {
             diverged: None,
             core_ended: false,
             code_failure: None,
+            heard: 0,
             step_failures: Vec::new(),
+            #[cfg(feature = "luau-runner")]
+            raised: None,
+            #[cfg(feature = "luau-runner")]
+            called: None,
         };
         Arc::new(Self {
             state: Mutex::new(state),
@@ -149,6 +162,22 @@ impl Shared {
             heartbeat_timeout,
             live: AtomicBool::new(run_input.history.is_empty()),
         })
+    }
+
+    /// Drops what the code gave the replay, once the replay ended: the context the code holds
+    /// leads to it, and a predicate or a handler that holds the context back would keep both, and
+    /// the run's history, for good.
+    pub(crate) fn release(&self) {
+        let mut state = self.lock();
+        let given = (
+            std::mem::take(&mut state.waits),
+            std::mem::take(&mut state.handlers),
+            std::mem::take(&mut state.steps),
+            std::mem::take(&mut state.undos),
+        );
+        // Dropped unlocked: the code's own values may call the context as they go.
+        drop(state);
+        drop(given);
     }
 
     pub(crate) fn run(&self) -> &str {
@@ -205,6 +234,7 @@ impl Shared {
                 | Call::Receive(_)
                 | Call::Bind(_)
                 | Call::Start(_)
+                | Call::Child(_)
                 | Call::ChildResult(_)
                 | Call::ChainResult(_)
                 | Call::Send(_)
@@ -219,7 +249,7 @@ impl Shared {
             return Err(Error::NonDeterminism(message.clone()));
         }
         if state.core_ended {
-            // § vkpvtd54g.a@psvjp
+            // § vkpvtd54g.a@xyw2m
             return Err(history_too_large());
         }
         let answer =
@@ -257,7 +287,7 @@ impl Shared {
                 kind: ErrorKind::Ended,
                 ..
             }) => {
-                // § vkpvtd54g.a@t68zc
+                // § vkpvtd54g.a@tcfyc
                 state.core_ended = true;
                 state.waits.clear();
                 Err(history_too_large())
@@ -298,7 +328,14 @@ impl Shared {
     }
 
     pub(crate) fn child_ended(&self, run: String) {
-        self.lock().ended.insert(run);
+        let mut state = self.lock();
+        state.heard += 1;
+        state.ended.insert(run);
+    }
+
+    #[cfg(feature = "luau-runner")]
+    pub(crate) fn heard(&self) -> u64 {
+        self.lock().heard
     }
 
     pub(crate) fn has_ended(&self, run: &str) -> bool {
@@ -336,6 +373,41 @@ impl Shared {
         self.lock().code_failure.take()
     }
 
+    /// Notes that the script calls a verb at `place`.
+    #[cfg(feature = "luau-runner")]
+    pub(crate) fn called_at(&self, place: String) {
+        self.lock().called = Some(place);
+    }
+
+    /// `message`, of a call the history does not hold, after the place of the script's last call.
+    pub(crate) fn after_call(&self, message: String) -> String {
+        #[cfg(feature = "luau-runner")]
+        if let Some(place) = &self.lock().called {
+            return format!("{place}: {message}");
+        }
+        message
+    }
+
+    /// Notes that `error` left a script at `place`, a file and a line.
+    #[cfg(feature = "luau-runner")]
+    pub(crate) fn raised_at(&self, error: &Error, place: String) {
+        self.lock().raised = Some((error.to_string(), place));
+    }
+
+    /// `message`, of the error `error` that ends or blocks the run, after the place of the script
+    /// that raised it.
+    pub(crate) fn placed(&self, error: &str, message: String) -> String {
+        #[cfg(feature = "luau-runner")]
+        if let Some((raised, place)) = &self.lock().raised
+            && raised == error
+        {
+            return format!("{place}: {message}");
+        }
+        #[cfg(not(feature = "luau-runner"))]
+        let _ = error;
+        message
+    }
+
     pub(crate) fn add_handler(&self, name: String, handler: Handler) {
         self.lock().handlers.entry(name).or_default().push(handler);
     }
@@ -364,6 +436,7 @@ impl Shared {
             .unwrap_or_default();
         let result = handlers.iter_mut().try_for_each(|h| h(message));
         let mut state = self.lock();
+        state.heard += 1;
         let bound_meanwhile = state.handlers.remove(&message.name).unwrap_or_default();
         handlers.extend(bound_meanwhile);
         state.handlers.insert(message.name.clone(), handlers);
@@ -492,7 +565,7 @@ const LONGEST_MS: u64 = (1 << 53) - 1;
 /// `InvalidArgument` for a call carrying a duration past `LONGEST_MS`.
 fn check_durations(call: &b::call::Call) -> Result<()> {
     use b::call::Call;
-    // § b60bm4szk@jcycv
+    // § b60bm4szk@3x06p
     let durations: Vec<u64> = match call {
         Call::SleepMs(ms) => vec![*ms],
         Call::Wait(w) => w.timeout_ms.into_iter().collect(),

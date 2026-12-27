@@ -44,6 +44,7 @@ _NAMED = {
     "receive",
     "bind",
     "start",
+    "child",
     "child_result",
     "chain_result",
     "send",
@@ -170,7 +171,7 @@ class Shared:
         except CoreError as e:
             if e.kind == "INVALID" and call.WhichOneof("call") in _NAMED:
                 raise InvalidArgument(e.message) from None
-            # § vkpvtd54g.a@dckge
+            # § vkpvtd54g.a@00cyx
             if e.kind == "ENDED":
                 self.ended_by_core = True
                 self.waits = []
@@ -230,6 +231,9 @@ class Shared:
             _settle(fut, decode, called.value)
         elif which == "done":
             fut.set_result(None)
+        elif which == "run":
+            # A child the core knows, whose handle `decode` makes of its chain alone.
+            _settle(fut, decode, None)
         else:
             raise self.protocol(f"unexpected answer {which} to {call.WhichOneof('call')}")
         return fut
@@ -240,10 +244,11 @@ class Shared:
     def fail_code(self, failure: Failure) -> None:
         self.code_failure = self.code_failure or failure
 
-    def bind(self, names: list[str], handler: Handler) -> None:
-        """Binds `handler` to `names`: the messages consumed so far first, then each new one."""
-        past = self.expect(run.Call(bind=run.Call.Bind(names=names)), "messages")
-        # § aeby9bgqd@spjp9
+    def bind(self, names: list[str], handler: Handler, *, counts: bool = False) -> None:
+        """Binds `handler` to `names`: the messages consumed so far first, then each new one. With
+        `counts`, they stay unread: a compression carries those no `receive` took."""
+        past = self.expect(run.Call(bind=run.Call.Bind(names=names, counts=counts)), "messages")
+        # § aeby9bgqd@61073
         try:
             for m in past.messages:
                 handler(m)

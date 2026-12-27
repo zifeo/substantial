@@ -38,6 +38,59 @@ class CancelPlan(_message.Message):
     reason: str
     def __init__(self, prefix: _Optional[str] = ..., chain: _Optional[str] = ..., reason: _Optional[str] = ..., id: _Optional[str] = ..., now: _Optional[_Union[_layout_pb2.Time, _Mapping]] = ..., ord: _Optional[str] = ...) -> None: ...
 
+class Change(_message.Message):
+    __slots__ = ["event", "rewound"]
+    class Rewound(_message.Message):
+        __slots__ = ["history", "run"]
+        HISTORY_FIELD_NUMBER: _ClassVar[int]
+        RUN_FIELD_NUMBER: _ClassVar[int]
+        history: _containers.RepeatedCompositeFieldContainer[HistoryEvent]
+        run: str
+        def __init__(self, run: _Optional[str] = ..., history: _Optional[_Iterable[_Union[HistoryEvent, _Mapping]]] = ...) -> None: ...
+    EVENT_FIELD_NUMBER: _ClassVar[int]
+    REWOUND_FIELD_NUMBER: _ClassVar[int]
+    event: HistoryEvent
+    rewound: Change.Rewound
+    def __init__(self, event: _Optional[_Union[HistoryEvent, _Mapping]] = ..., rewound: _Optional[_Union[Change.Rewound, _Mapping]] = ...) -> None: ...
+
+class Changes(_message.Message):
+    __slots__ = ["failed", "no_chain", "not_of_chain", "since"]
+    class Gap(_message.Message):
+        __slots__ = ["after", "before"]
+        AFTER_FIELD_NUMBER: _ClassVar[int]
+        BEFORE_FIELD_NUMBER: _ClassVar[int]
+        after: str
+        before: str
+        def __init__(self, after: _Optional[str] = ..., before: _Optional[str] = ...) -> None: ...
+    class Since(_message.Message):
+        __slots__ = ["changes", "cursor", "gap"]
+        CHANGES_FIELD_NUMBER: _ClassVar[int]
+        CURSOR_FIELD_NUMBER: _ClassVar[int]
+        GAP_FIELD_NUMBER: _ClassVar[int]
+        changes: _containers.RepeatedCompositeFieldContainer[Change]
+        cursor: str
+        gap: Changes.Gap
+        def __init__(self, changes: _Optional[_Iterable[_Union[Change, _Mapping]]] = ..., cursor: _Optional[str] = ..., gap: _Optional[_Union[Changes.Gap, _Mapping]] = ...) -> None: ...
+    FAILED_FIELD_NUMBER: _ClassVar[int]
+    NOT_OF_CHAIN_FIELD_NUMBER: _ClassVar[int]
+    NO_CHAIN_FIELD_NUMBER: _ClassVar[int]
+    SINCE_FIELD_NUMBER: _ClassVar[int]
+    failed: _boundary_pb2.StoreFailure
+    no_chain: NoChain
+    not_of_chain: str
+    since: Changes.Since
+    def __init__(self, since: _Optional[_Union[Changes.Since, _Mapping]] = ..., no_chain: _Optional[_Union[NoChain, _Mapping]] = ..., not_of_chain: _Optional[str] = ..., failed: _Optional[_Union[_boundary_pb2.StoreFailure, _Mapping]] = ...) -> None: ...
+
+class ChangesPlan(_message.Message):
+    __slots__ = ["chain", "prefix", "since"]
+    CHAIN_FIELD_NUMBER: _ClassVar[int]
+    PREFIX_FIELD_NUMBER: _ClassVar[int]
+    SINCE_FIELD_NUMBER: _ClassVar[int]
+    chain: str
+    prefix: str
+    since: str
+    def __init__(self, prefix: _Optional[str] = ..., chain: _Optional[str] = ..., since: _Optional[str] = ...) -> None: ...
+
 class CreatePlan(_message.Message):
     __slots__ = ["prefix", "probe"]
     PREFIX_FIELD_NUMBER: _ClassVar[int]
@@ -85,9 +138,72 @@ class HistoryPlan(_message.Message):
     prefix: str
     def __init__(self, prefix: _Optional[str] = ..., chain: _Optional[str] = ...) -> None: ...
 
+class ImportPlan(_message.Message):
+    __slots__ = ["now", "prefix", "snapshot"]
+    NOW_FIELD_NUMBER: _ClassVar[int]
+    PREFIX_FIELD_NUMBER: _ClassVar[int]
+    SNAPSHOT_FIELD_NUMBER: _ClassVar[int]
+    now: _layout_pb2.Time
+    prefix: str
+    snapshot: str
+    def __init__(self, prefix: _Optional[str] = ..., snapshot: _Optional[str] = ..., now: _Optional[_Union[_layout_pb2.Time, _Mapping]] = ...) -> None: ...
+
+class Imported(_message.Message):
+    __slots__ = ["continued", "created", "failed", "not_at_rest", "refused", "unchanged"]
+    class Apart(_message.Message):
+        __slots__ = ["chain", "event", "given", "held", "message", "run"]
+        CHAIN_FIELD_NUMBER: _ClassVar[int]
+        EVENT_FIELD_NUMBER: _ClassVar[int]
+        GIVEN_FIELD_NUMBER: _ClassVar[int]
+        HELD_FIELD_NUMBER: _ClassVar[int]
+        MESSAGE_FIELD_NUMBER: _ClassVar[int]
+        RUN_FIELD_NUMBER: _ClassVar[int]
+        chain: str
+        event: int
+        given: Imported.Shown
+        held: Imported.Shown
+        message: str
+        run: str
+        def __init__(self, chain: _Optional[str] = ..., run: _Optional[str] = ..., event: _Optional[int] = ..., held: _Optional[_Union[Imported.Shown, _Mapping]] = ..., given: _Optional[_Union[Imported.Shown, _Mapping]] = ..., message: _Optional[str] = ...) -> None: ...
+    class Copy(_message.Message):
+        __slots__ = ["chain", "workflows"]
+        CHAIN_FIELD_NUMBER: _ClassVar[int]
+        WORKFLOWS_FIELD_NUMBER: _ClassVar[int]
+        chain: str
+        workflows: _containers.RepeatedScalarFieldContainer[str]
+        def __init__(self, chain: _Optional[str] = ..., workflows: _Optional[_Iterable[str]] = ...) -> None: ...
+    class Shown(_message.Message):
+        __slots__ = ["data", "kind"]
+        DATA_FIELD_NUMBER: _ClassVar[int]
+        KIND_FIELD_NUMBER: _ClassVar[int]
+        data: bytes
+        kind: str
+        def __init__(self, kind: _Optional[str] = ..., data: _Optional[bytes] = ...) -> None: ...
+    CONTINUED_FIELD_NUMBER: _ClassVar[int]
+    CREATED_FIELD_NUMBER: _ClassVar[int]
+    FAILED_FIELD_NUMBER: _ClassVar[int]
+    NOT_AT_REST_FIELD_NUMBER: _ClassVar[int]
+    REFUSED_FIELD_NUMBER: _ClassVar[int]
+    UNCHANGED_FIELD_NUMBER: _ClassVar[int]
+    continued: Imported.Copy
+    created: Imported.Copy
+    failed: _boundary_pb2.StoreFailure
+    not_at_rest: NotAtRest
+    refused: Imported.Apart
+    unchanged: Imported.Copy
+    def __init__(self, created: _Optional[_Union[Imported.Copy, _Mapping]] = ..., continued: _Optional[_Union[Imported.Copy, _Mapping]] = ..., unchanged: _Optional[_Union[Imported.Copy, _Mapping]] = ..., refused: _Optional[_Union[Imported.Apart, _Mapping]] = ..., not_at_rest: _Optional[_Union[NotAtRest, _Mapping]] = ..., failed: _Optional[_Union[_boundary_pb2.StoreFailure, _Mapping]] = ...) -> None: ...
+
 class NoChain(_message.Message):
     __slots__ = []
     def __init__(self) -> None: ...
+
+class NotAtRest(_message.Message):
+    __slots__ = ["chain", "message"]
+    CHAIN_FIELD_NUMBER: _ClassVar[int]
+    MESSAGE_FIELD_NUMBER: _ClassVar[int]
+    chain: str
+    message: str
+    def __init__(self, chain: _Optional[str] = ..., message: _Optional[str] = ...) -> None: ...
 
 class OpenPlan(_message.Message):
     __slots__ = ["prefix", "probe"]
@@ -110,19 +226,23 @@ class Opened(_message.Message):
     def __init__(self, open: _Optional[_Union[_boundary_pb2.Empty, _Mapping]] = ..., layout_error: _Optional[str] = ..., failed: _Optional[_Union[_boundary_pb2.StoreFailure, _Mapping]] = ..., config_error: _Optional[str] = ...) -> None: ...
 
 class PlanInput(_message.Message):
-    __slots__ = ["cancel", "create", "history", "open", "read", "result", "retry", "runs", "send", "start", "status"]
+    __slots__ = ["cancel", "changes", "create", "history", "open", "read", "result", "retry", "runs", "send", "snapshot", "start", "status"]
     CANCEL_FIELD_NUMBER: _ClassVar[int]
+    CHANGES_FIELD_NUMBER: _ClassVar[int]
     CREATE_FIELD_NUMBER: _ClassVar[int]
     HISTORY_FIELD_NUMBER: _ClassVar[int]
+    IMPORT_FIELD_NUMBER: _ClassVar[int]
     OPEN_FIELD_NUMBER: _ClassVar[int]
     READ_FIELD_NUMBER: _ClassVar[int]
     RESULT_FIELD_NUMBER: _ClassVar[int]
     RETRY_FIELD_NUMBER: _ClassVar[int]
     RUNS_FIELD_NUMBER: _ClassVar[int]
     SEND_FIELD_NUMBER: _ClassVar[int]
+    SNAPSHOT_FIELD_NUMBER: _ClassVar[int]
     START_FIELD_NUMBER: _ClassVar[int]
     STATUS_FIELD_NUMBER: _ClassVar[int]
     cancel: CancelPlan
+    changes: ChangesPlan
     create: CreatePlan
     history: HistoryPlan
     open: OpenPlan
@@ -131,9 +251,10 @@ class PlanInput(_message.Message):
     retry: RetryPlan
     runs: RunsPlan
     send: SendPlan
+    snapshot: SnapshotPlan
     start: StartPlan
     status: StatusPlan
-    def __init__(self, send: _Optional[_Union[SendPlan, _Mapping]] = ..., create: _Optional[_Union[CreatePlan, _Mapping]] = ..., open: _Optional[_Union[OpenPlan, _Mapping]] = ..., start: _Optional[_Union[StartPlan, _Mapping]] = ..., result: _Optional[_Union[ResultPlan, _Mapping]] = ..., status: _Optional[_Union[StatusPlan, _Mapping]] = ..., cancel: _Optional[_Union[CancelPlan, _Mapping]] = ..., read: _Optional[_Union[ReadPlan, _Mapping]] = ..., runs: _Optional[_Union[RunsPlan, _Mapping]] = ..., history: _Optional[_Union[HistoryPlan, _Mapping]] = ..., retry: _Optional[_Union[RetryPlan, _Mapping]] = ...) -> None: ...
+    def __init__(self, send: _Optional[_Union[SendPlan, _Mapping]] = ..., create: _Optional[_Union[CreatePlan, _Mapping]] = ..., open: _Optional[_Union[OpenPlan, _Mapping]] = ..., start: _Optional[_Union[StartPlan, _Mapping]] = ..., result: _Optional[_Union[ResultPlan, _Mapping]] = ..., status: _Optional[_Union[StatusPlan, _Mapping]] = ..., cancel: _Optional[_Union[CancelPlan, _Mapping]] = ..., read: _Optional[_Union[ReadPlan, _Mapping]] = ..., runs: _Optional[_Union[RunsPlan, _Mapping]] = ..., history: _Optional[_Union[HistoryPlan, _Mapping]] = ..., retry: _Optional[_Union[RetryPlan, _Mapping]] = ..., changes: _Optional[_Union[ChangesPlan, _Mapping]] = ..., snapshot: _Optional[_Union[SnapshotPlan, _Mapping]] = ..., **kwargs) -> None: ...
 
 class PlanRequest(_message.Message):
     __slots__ = ["feed", "next"]
@@ -154,28 +275,34 @@ class PlanResponse(_message.Message):
     def __init__(self, error: _Optional[_Union[_boundary_pb2.CoreError, _Mapping]] = ..., step: _Optional[_Union[PlanStep, _Mapping]] = ..., done: _Optional[_Union[_boundary_pb2.Empty, _Mapping]] = ...) -> None: ...
 
 class PlanStep(_message.Message):
-    __slots__ = ["history", "opened", "read", "result", "retried", "runs", "sent", "started", "status", "store"]
+    __slots__ = ["changes", "history", "imported", "opened", "read", "result", "retried", "runs", "sent", "snapshot", "started", "status", "store"]
+    CHANGES_FIELD_NUMBER: _ClassVar[int]
     HISTORY_FIELD_NUMBER: _ClassVar[int]
+    IMPORTED_FIELD_NUMBER: _ClassVar[int]
     OPENED_FIELD_NUMBER: _ClassVar[int]
     READ_FIELD_NUMBER: _ClassVar[int]
     RESULT_FIELD_NUMBER: _ClassVar[int]
     RETRIED_FIELD_NUMBER: _ClassVar[int]
     RUNS_FIELD_NUMBER: _ClassVar[int]
     SENT_FIELD_NUMBER: _ClassVar[int]
+    SNAPSHOT_FIELD_NUMBER: _ClassVar[int]
     STARTED_FIELD_NUMBER: _ClassVar[int]
     STATUS_FIELD_NUMBER: _ClassVar[int]
     STORE_FIELD_NUMBER: _ClassVar[int]
+    changes: Changes
     history: History
+    imported: Imported
     opened: Opened
     read: ReadValue
     result: RunResult
     retried: Retried
     runs: Runs
     sent: Sent
+    snapshot: Snapshot
     started: Started
     status: RunState
     store: _boundary_pb2.StoreOp
-    def __init__(self, store: _Optional[_Union[_boundary_pb2.StoreOp, _Mapping]] = ..., sent: _Optional[_Union[Sent, _Mapping]] = ..., opened: _Optional[_Union[Opened, _Mapping]] = ..., started: _Optional[_Union[Started, _Mapping]] = ..., result: _Optional[_Union[RunResult, _Mapping]] = ..., status: _Optional[_Union[RunState, _Mapping]] = ..., read: _Optional[_Union[ReadValue, _Mapping]] = ..., runs: _Optional[_Union[Runs, _Mapping]] = ..., history: _Optional[_Union[History, _Mapping]] = ..., retried: _Optional[_Union[Retried, _Mapping]] = ...) -> None: ...
+    def __init__(self, store: _Optional[_Union[_boundary_pb2.StoreOp, _Mapping]] = ..., sent: _Optional[_Union[Sent, _Mapping]] = ..., opened: _Optional[_Union[Opened, _Mapping]] = ..., started: _Optional[_Union[Started, _Mapping]] = ..., result: _Optional[_Union[RunResult, _Mapping]] = ..., status: _Optional[_Union[RunState, _Mapping]] = ..., read: _Optional[_Union[ReadValue, _Mapping]] = ..., runs: _Optional[_Union[Runs, _Mapping]] = ..., history: _Optional[_Union[History, _Mapping]] = ..., retried: _Optional[_Union[Retried, _Mapping]] = ..., changes: _Optional[_Union[Changes, _Mapping]] = ..., snapshot: _Optional[_Union[Snapshot, _Mapping]] = ..., imported: _Optional[_Union[Imported, _Mapping]] = ...) -> None: ...
 
 class ReadPlan(_message.Message):
     __slots__ = ["chain", "key", "prefix"]
@@ -382,6 +509,28 @@ class Sent(_message.Message):
     no_chain: NoChain
     refused: Sent.Refused
     def __init__(self, accepted: _Optional[_Union[Sent.Accepted, _Mapping]] = ..., refused: _Optional[_Union[Sent.Refused, _Mapping]] = ..., no_chain: _Optional[_Union[NoChain, _Mapping]] = ..., failed: _Optional[_Union[_boundary_pb2.StoreFailure, _Mapping]] = ...) -> None: ...
+
+class Snapshot(_message.Message):
+    __slots__ = ["failed", "no_chain", "not_at_rest", "taken"]
+    FAILED_FIELD_NUMBER: _ClassVar[int]
+    NOT_AT_REST_FIELD_NUMBER: _ClassVar[int]
+    NO_CHAIN_FIELD_NUMBER: _ClassVar[int]
+    TAKEN_FIELD_NUMBER: _ClassVar[int]
+    failed: _boundary_pb2.StoreFailure
+    no_chain: NoChain
+    not_at_rest: NotAtRest
+    taken: str
+    def __init__(self, taken: _Optional[str] = ..., not_at_rest: _Optional[_Union[NotAtRest, _Mapping]] = ..., no_chain: _Optional[_Union[NoChain, _Mapping]] = ..., failed: _Optional[_Union[_boundary_pb2.StoreFailure, _Mapping]] = ...) -> None: ...
+
+class SnapshotPlan(_message.Message):
+    __slots__ = ["chain", "now", "prefix"]
+    CHAIN_FIELD_NUMBER: _ClassVar[int]
+    NOW_FIELD_NUMBER: _ClassVar[int]
+    PREFIX_FIELD_NUMBER: _ClassVar[int]
+    chain: str
+    now: _layout_pb2.Time
+    prefix: str
+    def __init__(self, prefix: _Optional[str] = ..., chain: _Optional[str] = ..., now: _Optional[_Union[_layout_pb2.Time, _Mapping]] = ...) -> None: ...
 
 class StartMessage(_message.Message):
     __slots__ = ["id", "name", "ord", "value"]

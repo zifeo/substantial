@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import weakref
 from collections.abc import AsyncIterator, Coroutine, Generator, Iterable, Mapping
@@ -15,6 +14,14 @@ from typing import Any, Self
 from substantial._proto import dumps, json_value, layout, plan
 from substantial.child import effective_budget, input_object
 from substantial.clock import REAL, Clock
+from substantial.copies import (
+    Changes,
+    HistoryEvent,
+    Imported,
+    changes_of,
+    history_event,
+    imported_of,
+)
 from substantial.core import Core
 from substantial.cost import Prices, budget_proto
 from substantial.durations import millis
@@ -23,6 +30,7 @@ from substantial.errors import (
     Failure,
     InvalidArgument,
     LayoutError,
+    NotAtRest,
     ProtocolError,
     RunBlocked,
     RunEnded,
@@ -94,21 +102,6 @@ class Message:
     name: str
     value: Any = None
     id: str | None = None
-
-
-@dataclass(frozen=True)
-class HistoryEvent:
-    """An event of a run's history, with the segment that recorded it."""
-
-    # The run of the segment: the chain's last run, or a failed run it resumes.
-    run: str
-    segment: int
-    # When the segment was committed.
-    at: datetime
-    kind: str
-    # The event's fields: times in RFC 3339, failures as {"type", "message", "retryable",
-    # "details"}, a value of raw bytes as {"$bytes": <base64>}.
-    data: dict[str, Any]
 
 
 _WAITING = {
@@ -442,6 +435,28 @@ class Substantial:
                 return worker, lease
         return None
 
+    async def import_(self, snapshot: str) -> Imported:
+        """Writes a snapshot of a chain, `Run.snapshot`'s text, into this namespace, where its
+        workers go on with it: its timers, its messages and the children it waits on. A chain that
+        is there already is replaced only by a snapshot that goes on from it, keeping its unread
+        messages; any other is `ImportRefused`, which says where the two part, and writes nothing.
+
+        Returns `"created"` where the chain was not there, `"continued"` where the snapshot took
+        the place of the copy that was, `"unchanged"` where that copy is the same. `NotAtRest`
+        while a worker holds the chain here, `InvalidArgument` for a text that is no snapshot or
+        changed since it was taken. An import that failed halfway is done again."""
+        check_str("a snapshot", snapshot)
+        given = plan.PlanInput()
+        # Its field is a keyword of Python.
+        getattr(given, "import").CopyFrom(
+            plan.ImportPlan(prefix="", snapshot=snapshot, now=self._clock.now())
+        )
+        case, value = outcome_of("import", *await self._plan(given), "imported")
+        imported, workflows = imported_of(case, value)
+        for workflow in workflows:
+            self._wake_workers(workflow)
+        return imported
+
     def _wake_workers(self, workflow: str) -> None:
         """Wakes the workers of this process serving `workflow`, which then list its due
         entries at once instead of after `max_idle`."""
@@ -643,16 +658,48 @@ class Run[R]:
             raise self._not_found()
         if case == "failed":
             raise StoreError(value.message)
-        return [
-            HistoryEvent(
-                run=e.run,
-                segment=e.segment,
-                at=_datetime(e.at),
-                kind=e.kind,
-                data=json.loads(e.data),
-            )
-            for e in value.events
-        ]
+        return [history_event(e, _datetime) for e in value.events]
+
+    async def changes(self, cursor: str | None = None) -> Changes:
+        """The events the chain recorded since `cursor`, the `cursor` of an earlier call, or since
+        its first run without one, through its compressions, retries and resets. One read, and one
+        more for each run the chain left since. `InvalidArgument` for a cursor of another chain."""
+        check_key("run id", self.chain)
+        if cursor is not None:
+            check_str("a cursor", cursor)
+        data = plan.ChangesPlan(prefix="", chain=self.chain, since=cursor)
+        case, value = outcome_of(
+            "changes", *await self._sub._plan(plan.PlanInput(changes=data)), "changes"
+        )
+        if case == "no_chain":
+            raise self._not_found()
+        if case == "not_of_chain":
+            raise InvalidArgument(value)
+        if case == "failed":
+            raise StoreError(value.message)
+        return changes_of(value, _datetime)
+
+    async def snapshot(self) -> str:
+        """The chain as one JSON text, which `Substantial.import_` takes: the start and the events
+        of its last run, its published values, its unread messages, and the same of each child it
+        still waits on. It holds no lease and no queue, and is kept as it is: an import refuses a
+        text that changed. For the chain and for each of these children, a read of the head and a
+        listing of its messages, and a read of each message found there.
+
+        `NotAtRest` while a worker runs the chain or one of these children: `Worker.settle`
+        first."""
+        check_key("run id", self.chain)
+        data = plan.SnapshotPlan(prefix="", chain=self.chain, now=self._sub._clock.now())
+        case, value = outcome_of(
+            "snapshot", *await self._sub._plan(plan.PlanInput(snapshot=data)), "snapshot"
+        )
+        if case == "no_chain":
+            raise self._not_found()
+        if case == "not_at_rest":
+            raise NotAtRest(value.chain, value.message)
+        if case == "failed":
+            raise StoreError(value.message)
+        return value
 
     async def retry(
         self, *, budget: Mapping[str, int] | None = None, keep: int | None = None

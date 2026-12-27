@@ -203,7 +203,7 @@ export class RealClock implements Clock {
     let silent = false;
     let watching: ReturnType<typeof setTimeout> | undefined;
     if (heartbeat !== undefined) {
-      // § vvp37rp40@vvg9a
+      // § vvp37rp40@p0cxc
       const deadline = timeoutMs === undefined ? undefined : this.elapsed() + timeoutMs;
       const watch = () => {
         if (interrupt.signal.aborted) return;

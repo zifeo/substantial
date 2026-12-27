@@ -9,7 +9,7 @@ from typing import ClassVar as _ClassVar, Iterable as _Iterable, Mapping as _Map
 DESCRIPTOR: _descriptor.FileDescriptor
 
 class AgentCommand(_message.Message):
-    __slots__ = ["arrived", "claimed", "committed", "release", "replay", "resume", "scanned", "skewed", "stop", "stop_replay", "store", "wait_until"]
+    __slots__ = ["arrived", "claimed", "committed", "held", "release", "replay", "resume", "scanned", "skewed", "stop", "stop_replay", "store", "wait_until"]
     class Arrived(_message.Message):
         __slots__ = ["inbox", "run"]
         INBOX_FIELD_NUMBER: _ClassVar[int]
@@ -32,6 +32,15 @@ class AgentCommand(_message.Message):
         run: str
         won: bool
         def __init__(self, run: _Optional[str] = ..., n: _Optional[int] = ..., won: bool = ..., inbox: _Optional[_Iterable[_Union[_run_pb2.InboxMessage, _Mapping]]] = ..., cost: _Optional[_Union[_layout_pb2.Cost, _Mapping]] = ..., linger: bool = ...) -> None: ...
+    class Held(_message.Message):
+        __slots__ = ["run", "until", "worker"]
+        RUN_FIELD_NUMBER: _ClassVar[int]
+        UNTIL_FIELD_NUMBER: _ClassVar[int]
+        WORKER_FIELD_NUMBER: _ClassVar[int]
+        run: str
+        until: _layout_pb2.Time
+        worker: str
+        def __init__(self, run: _Optional[str] = ..., worker: _Optional[str] = ..., until: _Optional[_Union[_layout_pb2.Time, _Mapping]] = ...) -> None: ...
     class Replay(_message.Message):
         __slots__ = ["due_at", "input", "run"]
         DUE_AT_FIELD_NUMBER: _ClassVar[int]
@@ -78,6 +87,7 @@ class AgentCommand(_message.Message):
     ARRIVED_FIELD_NUMBER: _ClassVar[int]
     CLAIMED_FIELD_NUMBER: _ClassVar[int]
     COMMITTED_FIELD_NUMBER: _ClassVar[int]
+    HELD_FIELD_NUMBER: _ClassVar[int]
     RELEASE_FIELD_NUMBER: _ClassVar[int]
     REPLAY_FIELD_NUMBER: _ClassVar[int]
     RESUME_FIELD_NUMBER: _ClassVar[int]
@@ -90,6 +100,7 @@ class AgentCommand(_message.Message):
     arrived: AgentCommand.Arrived
     claimed: str
     committed: AgentCommand.Committed
+    held: AgentCommand.Held
     release: str
     replay: AgentCommand.Replay
     resume: AgentCommand.Resume
@@ -99,7 +110,7 @@ class AgentCommand(_message.Message):
     stop_replay: str
     store: AgentCommand.Store
     wait_until: _layout_pb2.Time
-    def __init__(self, store: _Optional[_Union[AgentCommand.Store, _Mapping]] = ..., replay: _Optional[_Union[AgentCommand.Replay, _Mapping]] = ..., committed: _Optional[_Union[AgentCommand.Committed, _Mapping]] = ..., stop_replay: _Optional[str] = ..., wait_until: _Optional[_Union[_layout_pb2.Time, _Mapping]] = ..., stop: _Optional[_Union[_boundary_pb2.Empty, _Mapping]] = ..., scanned: _Optional[_Union[AgentCommand.Scanned, _Mapping]] = ..., skewed: _Optional[_Union[AgentCommand.Skewed, _Mapping]] = ..., claimed: _Optional[str] = ..., resume: _Optional[_Union[AgentCommand.Resume, _Mapping]] = ..., release: _Optional[str] = ..., arrived: _Optional[_Union[AgentCommand.Arrived, _Mapping]] = ...) -> None: ...
+    def __init__(self, store: _Optional[_Union[AgentCommand.Store, _Mapping]] = ..., replay: _Optional[_Union[AgentCommand.Replay, _Mapping]] = ..., committed: _Optional[_Union[AgentCommand.Committed, _Mapping]] = ..., stop_replay: _Optional[str] = ..., wait_until: _Optional[_Union[_layout_pb2.Time, _Mapping]] = ..., stop: _Optional[_Union[_boundary_pb2.Empty, _Mapping]] = ..., scanned: _Optional[_Union[AgentCommand.Scanned, _Mapping]] = ..., skewed: _Optional[_Union[AgentCommand.Skewed, _Mapping]] = ..., claimed: _Optional[str] = ..., resume: _Optional[_Union[AgentCommand.Resume, _Mapping]] = ..., release: _Optional[str] = ..., arrived: _Optional[_Union[AgentCommand.Arrived, _Mapping]] = ..., held: _Optional[_Union[AgentCommand.Held, _Mapping]] = ...) -> None: ...
 
 class AgentConfig(_message.Message):
     __slots__ = ["blocked_initial_ms", "blocked_max_ms", "blocked_multiplier", "claim_skew_ms", "claim_ttl_ms", "concurrency", "due_page", "due_pages", "lingering", "max_idle_ms", "op_retries", "prefix", "seed", "settings", "store_waits", "wait_seconds", "worker", "workflows"]

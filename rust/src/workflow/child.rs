@@ -60,6 +60,35 @@ impl Context {
         }
     }
 
+    /// The handle of a child the run machine knows.
+    pub(crate) fn held<O>(&self, chain: String) -> Child<O> {
+        Child {
+            ctx: self.clone(),
+            chain,
+            output: PhantomData,
+        }
+    }
+
+    /// As `start`, of the workflow a script names: nothing of it is known here but its name.
+    #[cfg(feature = "luau-runner")]
+    pub(crate) fn start_named(
+        &self,
+        workflow: String,
+        version: Option<u32>,
+        input: impl Serialize,
+    ) -> StartChild<serde_json::Value> {
+        StartChild {
+            ctx: self.clone(),
+            workflow,
+            version,
+            input: input_object(input),
+            id: None,
+            budget: None,
+            abandon: false,
+            output: PhantomData,
+        }
+    }
+
     /// Sends a message to the last run of the chain `run`, delivered once per `.id(..)`, which
     /// the core derives from this call when none is given.
     pub fn send(&self, run: &str, name: &str, value: impl Serialize) -> SendFromWorkflow {
@@ -69,6 +98,19 @@ impl Context {
             name: name.to_owned(),
             value: super::argument_json(&value, "the message"),
             id: None,
+        }
+    }
+
+    /// The child whose chain is `chain`, which this run or an earlier one of its chain started: a
+    /// run continued as new finds in its state the chains of the children it still waits on, and
+    /// awaits and cancels them as its own. A child whose end an earlier run consumed takes one
+    /// read, recorded. `RunNotFound` for a chain that is no child of this one, or is past its
+    /// retention.
+    pub async fn child<O>(&self, chain: &str) -> Result<Child<O>> {
+        check_key("run id", chain)?;
+        match self.call(Call::Child(chain.to_owned())).await? {
+            Answer::Called(Called::Run(_)) | Answer::Resolved(_) => Ok(self.held(chain.to_owned())),
+            Answer::Called(other) => Err(Error::Protocol(format!("child answered {other:?}"))),
         }
     }
 
@@ -170,6 +212,7 @@ impl<O: 'static> IntoFuture for StartChild<O> {
 
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
+            check_key("workflow name", &self.workflow)?;
             if let Some(id) = &self.id {
                 check_key("run id", id)?;
             }

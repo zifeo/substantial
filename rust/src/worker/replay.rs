@@ -237,13 +237,14 @@ async fn drive(
         step_timeout,
         workflow.heartbeat_timeout(),
     );
-    // § g4kv2kj51@qf5x8
+    let _released = Released(shared.clone());
+    // § g4kv2kj51@xrs0f
     let mut code: Option<WorkflowFuture> =
         Some(workflow.start(Context::new(shared.clone()), input_json));
     // § end g4kv2kj51
     let executor = Executor::new();
     // Aborted when dropped, which drops the outcomes of the attempts in flight.
-    // § one v4n6ja42e.a@4j3mg
+    // § one v4n6ja42e.a@ezsx3
     let mut attempts = Tasks::default();
     // The attempts started, by call, which a resolution of their call while they run abandons.
     let mut flying: HashMap<u64, AbortHandle> = HashMap::new();
@@ -251,7 +252,7 @@ async fn drive(
     let told: Arc<dyn Ready> = inbox.clone();
     let mut arrived = Arrived::default();
     loop {
-        // § k3zma9hjs@tgx2m
+        // § k3zma9hjs@w6gzb
         if let Some(error) = code_failure(&shared, &mut code) {
             return Ok(Some(block(host, events, workflow, &shared, error).await));
         }
@@ -272,7 +273,7 @@ async fn drive(
             // commits the end it made itself. Dropping the future and the attempts in flight
             // stops the code where it is.
             code = None;
-            // § v4n6ja42e.a@qq91d
+            // § v4n6ja42e.a@mke1p
             attempts = Tasks::default();
             while attempted.pop().is_some() {}
             // § end v4n6ja42e.a
@@ -300,7 +301,7 @@ async fn drive(
             Some(other) => return Err(Error::Protocol(format!("{other:?} without a commit"))),
         }
         let next = shared.next();
-        // § awhhtbr5n.b@7zcm4
+        // § awhhtbr5n.b@tgcw5
         if host.clock.checks_only() {
             let diverged = shared.divergence().or_else(|| match &next {
                 Err(Error::NonDeterminism(m)) => Some(m.clone()),
@@ -321,7 +322,7 @@ async fn drive(
         // § end awhhtbr5n.b
         match next? {
             Next::Resolve(r) => {
-                // § v4n6ja42e.d@57ccc
+                // § v4n6ja42e.d@a65m0
                 if let Some(attempt) = flying.remove(&r.call) {
                     attempt.abort();
                 }
@@ -335,7 +336,7 @@ async fn drive(
                 })?;
                 let timeout = e.timeout_ms.map(Duration::from_millis);
                 let (clock, done) = (host.clock.clone(), attempted.clone());
-                // § yp7fv5sa7.a@qrd5z
+                // § yp7fv5sa7.a@bbg2n
                 let observed = Attempted {
                     host: host.clone(),
                     events: events.clone(),
@@ -365,13 +366,13 @@ async fn drive(
                                 abandon.ended();
                                 outcome
                             }
-                            // § one v4n6ja42e@44qw4
+                            // § one v4n6ja42e@17xg7
                             Ok(Err(Late::Timeout)) => timed_out(timeout),
                             Ok(Err(Late::Silent)) => silent(step.heartbeat),
                             Err(panic) => return done.push(Err(panicked(&*panic))),
                         };
                         observed.end(attempt_outcome(&ended, e.attempt, step.max_attempts));
-                        // § cvnf47vy8@xhg1t
+                        // § cvnf47vy8@r0kjx
                         done.push(Ok((e.call, e.attempt, ended, running.charges())));
                     });
                 flying.insert(e.call, task.aborter());
@@ -451,10 +452,10 @@ async fn drive(
                 let signals = [attempted.clone() as Arc<dyn Ready>, told.clone()];
                 host.clock.wait(&signals, wait.until).await;
             }
-            // § one qj5m7n52w@x6a0r
+            // § one qj5m7n52w@qhjtr
             Next::Idle(idle) if !lingers => return Ok(Some(replay_end::End::Idle(idle))),
             Next::Idle(idle) => {
-                // § nq3jsk76s@mvzcp
+                // § nq3jsk76s@0r0n5
                 report.ended(workflow, replay_end::End::Idle(idle), true);
                 // Kept while paused, the messages of a cancel go to the run machine once it
                 // resumed, with those of the suspension's commit: a resume may not carry them,
@@ -477,7 +478,10 @@ async fn drive(
                 // § end nq3jsk76s
             }
             Next::Blocked(error) => {
-                let error = error.try_into()?;
+                let mut error: Failure = error.try_into()?;
+                if error.kind == "NonDeterminism" {
+                    error.message = shared.after_call(error.message);
+                }
                 return Ok(Some(block(host, events, workflow, &shared, error).await));
             }
             Next::Store(op) => {
@@ -516,6 +520,16 @@ async fn drive(
                 shared.stored(result)?;
             }
         }
+    }
+}
+
+/// Drops what the code gave its replay once the replay ends, however it does.
+pub(super) struct Released(pub(super) Arc<Shared>);
+
+impl Drop for Released {
+    fn drop(&mut self) {
+        // § qj5m7n52w@5pb18
+        self.0.release();
     }
 }
 
@@ -664,7 +678,7 @@ fn near_limit(
     });
 }
 
-fn input_bytes(input: Option<layout::Value>) -> Result<Vec<u8>> {
+pub(super) fn input_bytes(input: Option<layout::Value>) -> Result<Vec<u8>> {
     // § e1dc4dar4.a@nd594
     match input.and_then(|v| v.kind) {
         None => Ok(b"{}".to_vec()),
@@ -702,20 +716,25 @@ fn too_large(e: Error) -> Failure {
 /// Records the end of the code: its value, its cancellation, its continuation, or the failure of
 /// an error that ends a run; any other error, a value over the limit included, is the failure that
 /// blocks the run, recording nothing.
-fn end_run(shared: &Shared, result: Result<Vec<u8>>) -> Result<Result<(), Failure>> {
-    // § dxgjekysz@3af5f
+pub(super) fn end_run(shared: &Shared, result: Result<Vec<u8>>) -> Result<Result<(), Failure>> {
+    // § dxgjekysz@9yzrj
+    let blocks = |e: Error| {
+        let mut failure = failure_of(&e);
+        failure.message = shared.placed(&e.to_string(), failure.message);
+        Ok(Err(failure))
+    };
     let end = match result {
         Ok(bytes) => match completed(bytes) {
             Ok(end) => end,
-            Err(e) => return Ok(Err(failure_of(&e))),
+            Err(e) => return blocks(e),
         },
         Err(Error::Cancelled(reason)) => end::End::Cancelled(layout::Cancelled { reason }),
         Err(Error::ContinuedAsNew(c)) => match continued(c) {
             Ok(end) => end,
-            Err(e) => return Ok(Err(failure_of(&e))),
+            Err(e) => return blocks(e),
         },
         Err(e) if ends(&e) => failed(shared, &e),
-        Err(e) => return Ok(Err(failure_of(&e))),
+        Err(e) => return blocks(e),
     };
     shared.call(b::call::Call::End(b::End { end: Some(end) }))?;
     Ok(Ok(()))
@@ -759,8 +778,8 @@ fn continued(c: Continuation) -> Result<end::End> {
 }
 
 fn failed(shared: &Shared, e: &Error) -> end::End {
-    // § r3sd261h4.b@cdzbn
-    let error = match e {
+    // § r3sd261h4.b@9z6nw
+    let mut error: layout::Failure = match e {
         Error::StepFailed { error, cause } => match shared.step_failure(error, cause) {
             Some(details) => layout::Failure {
                 details: Some(details),
@@ -770,5 +789,6 @@ fn failed(shared: &Shared, e: &Error) -> end::End {
         },
         other => failure_of(other).into(),
     };
+    error.message = shared.placed(&e.to_string(), error.message);
     end::End::Failed(layout::Failed { error: Some(error) })
 }

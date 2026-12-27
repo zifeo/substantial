@@ -51,7 +51,7 @@ What every verb does to the store, how many round trips it waits for, what happe
 - **The head.** A wakeup reads the chain's head once, 1 GET, replays the code against its segments, then commits. A worker keeps what it read and committed of a chain, its head and its ETag: its next wakeup of the chain reads nothing. A head grows with its history, bounded by `continue_as_new_after` (1,000 segments or 8 MiB), and every commit uploads it whole.
 - **Continuation.** A continuation is 4 writes: the next run's wakeup, the head holding the next run, pending with the run before as its archive, the archive (`archives/<chain>` for a chain's first run, else `runs/<run>`), and the pointer `runs/<next run>`, so every run stays readable by its id. The next run's first write clears the pending.
 - **Due entries.** A wakeup is an empty key sorting by time under its workflow; a message is a due entry at the epoch, which sorts before every timer. A worker lists the first page of each workflow it serves, takes the entries due, and sleeps until the earliest wakeup it saw, a timer, a retry or a message, or `max_idle`, whichever comes first; after its first scan, the worker's phase, drawn below `max_idle`, stands for `max_idle`.
-- **Rest markers.** A chain that waits on messages alone has no due entry: its first such wait creates `queues/<workflow>/rest/<chain>`, which only `runs` lists, and its segment records it, so no later wakeup creates it again. Its end deletes it, free on S3.
+- **Rest markers.** A chain that waits on messages alone has no due entry: its first such wait creates `queues/<workflow>/rest/<chain>`, which only `runs` lists, and its segment records it, so no later wakeup creates it again. It is kept through the chain's continuations as the same workflow. The chain's end deletes it, free on S3.
 - **Leases.** As its replay is about to start its first step attempt, a worker writes its lease into the head by a cas, and again every half `claim_ttl` while the replay runs; a commit in the middle of a replay keeps it. A replay that starts no step takes no lease. A lease only avoids running a step twice; the cas of the commit decides.
 - **Expiry.** An ended run is written with its retention as its expiry, on the same write as its end: the store removes it after its retention, at most 2 days later. Nothing collects, nothing is listed or deleted for it (see [Retention and expiry](#retention-and-expiry)).
 - **Several workers** serving a workflow list the same entries: a lease decides which one runs a chain's steps, and the others skip it; of two replays that start no step, the second's cas answers mismatch (see [Several workers](#several-workers)).
@@ -88,6 +88,12 @@ What every verb does to the store, how many round trips it waits for, what happe
 | `runs`, 2 waiting on messages | 0 | 2 | 3 | 0 | 5 | as pending; a chain found by its rest marker alone, its head |
 | `runs`, 1 blocked | 0 | 1 | 3 | 0 | 4 | as pending; a chain found by its blocked marker is not read again under `due/` |
 | `history`, a run or a retry | 0 | 1 | 0 | 0 | 1 | get the head, which holds a retry's resumed events with its own |
+| `changes`, a chain of 3 runs from its first | 0 | 3 | 0 | 0 | 3 | get the head, then the archive of each run the chain left since the cursor |
+| `changes`, since the current run | 0 | 1 | 0 | 0 | 1 | get the head |
+| `snapshot`, a run that waits on 1 child, 1 message unread | 0 | 5 | 2 | 0 | 7 | get the head of each chain, then list the messages of each and get each one found, then get each head again: a worker that wrote one meanwhile makes it `NotAtRest` |
+| `import`, that snapshot, a chain that is not there | 7 | 2 | 0 | 0 | 9 | get each chain's head, missing; for each its head, its rest marker and a due entry that wakes it; the pointer of a run that is not its chain's first |
+| `import`, the same again | 4 | 2 | 0 | 2 | 8 | the heads, the same, then the hints again, which an import cut halfway may lack, and the deletes of those it may have left |
+| `import`, over the copy it goes on from | 5 | 2 | 0 | 1 | 8 | as the first, the parent's head by a cas, 1 of the PUT, and the delete of the rest marker it no longer needs |
 | `retry` | 5 | 1 | 0 | 0 | 6 | get the head, its cas pending with the failed run's archive, the archive (`archives/<chain>` for a first run), the retry's pointer and its due entry, the cas that clears the pending; 2 of the PUT are cas |
 | `retry(keep=)`, a reset of a completed run, the second of its chain | 5 | 1 | 0 | 0 | 6 | get the head, its cas pending, the reset run's archive written over its pointer (a cas), the new run's pointer and its due entry, the cas that clears the pending; 3 of the PUT are cas |
 | `retry`, a failure that ran undos: `InvalidArgument` | 0 | 1 | 0 | 0 | 1 | get the head, whose last segment holds an undo |
@@ -177,7 +183,7 @@ What each call adds, at `commit_every` 0, on top of the open and the commit of i
 | step running long | `t / (claim_ttl / 2)` | 0 | 0 | 0 | renewals of the lease, each a cas; measured 4 to 6 in 1.2 s at `claim_ttl` 400 ms |
 | `now`, `random`, `uuid` | 0 | 0 | 0 | 0 | recorded with the next commit; measured |
 | `sleep`, `sleep_until` | 1 | 0 | 0 | 0 | the due entry of the suspension; then a scan and a wakeup at its time |
-| `receive`, `wait_until` without timeout | 0 or 1 | 0 | 0 | 0 or 1 | no due entry, the message brings one; the chain's first wait on messages alone creates its rest marker, for `runs`, and its end deletes it: 1 PUT and 1 free DELETE per chain that ever waits so, including a parent awaiting a child, and per continuation of an actor |
+| `receive`, `wait_until` without timeout | 0 or 1 | 0 | 0 | 0 or 1 | no due entry, the message brings one; the chain's first wait on messages alone creates its rest marker, for `runs`, and its end deletes it: 1 PUT and 1 free DELETE per chain that ever waits so, including a parent awaiting a child; an actor keeps its marker through its continuations |
 | a message consumed | 0 | 1 | 0 | 1 | the get of its due entry, which holds it, and the entry's delete at the wakeup's last commit; plus the sender's operations |
 | `handle` | 0 | 0 | 0 | 0 | messages as above |
 | `wait_until` with timeout | 1 | 0 | 0 | 1 | the timer's due entry; when a message wins, the commit after it deletes the entry |
@@ -246,7 +252,7 @@ Each line is one wakeup, a worker serving 1 workflow. PUT counts creates and cas
 | | watched run: end, tell 2 watchers | 3 | 1 | 3 | 1 | 4 | 11 | 11 |
 | | waiter: read the end, end | 1 | 1 | 1 | 1 | 2 | 5 | 5 |
 | | a chain already ended: register, end | 1 | 1 | 2 | 1 | 1 | 5 | 5 |
-| a watched run continues as new | continue, carry the watcher | 6 | 2 | 2 | 0 | 3 | 11 | 10 |
+| a watched run continues as new | continue, carry the watcher | 5 | 2 | 1 | 0 | 2 | 8 | 7 |
 | | next run: end, tell the watcher | 4 | 3 | 2 | 1 | 3 | 10 | 10 |
 | a step, then a bug of the code, fixed | start: blocked, nothing recorded, the head's block, the due entry of the backoff, the marker | 4 | 2 | 1 | 0 | 1 | 6 | 5 |
 | | after the fix: end, delete the marker | 2 | 2 | 0 | 1 | 2 | 5 | 4 |

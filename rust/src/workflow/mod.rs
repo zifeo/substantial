@@ -34,6 +34,8 @@ pub use log::Log;
 pub use messages::Handlers;
 pub use poll::Poll;
 pub use schedule::{Cron, Schedule};
+#[cfg(feature = "luau-runner")]
+pub(crate) use step::outcome;
 pub(crate) use step::{LiveAttempt, with_attempt};
 pub use step::{Step, charge, heartbeat, step_key};
 pub use var::Var;
@@ -107,7 +109,7 @@ impl<O: Serialize + Send + 'static> Workflow<O> {
         F: Fn(Context, I) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<O>> + Send + 'static,
     {
-        // § px8dv58y7.a@g6955
+        // § px8dv58y7.a@sxmjm
         if let Err(e) = crate::names::check_key("workflow name", name) {
             panic!("{e}");
         }
@@ -471,6 +473,8 @@ fn error_kind(e: &Error) -> &'static str {
         Error::RunNotFound { .. } => "RunNotFound",
         Error::InvalidArgument(_) => "InvalidArgument",
         Error::RunExists { .. } => "RunExists",
+        Error::NotAtRest { .. } => "NotAtRest",
+        Error::ImportRefused(_) => "ImportRefused",
         Error::RunFailed { .. } => "RunFailed",
         Error::BudgetExceeded { .. } => "BudgetExceeded",
         Error::RunBlocked { .. } => "RunBlocked",

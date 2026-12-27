@@ -22,7 +22,7 @@ export function makeFailure(
   return { type, message, retryable, details: details as Record<string, unknown> };
 }
 
-// § rabbgjpb2@4ysr7
+// § rabbgjpb2@5zn4p
 /** The base of every error Substantial raises, control flow excepted. */
 export class SubstantialError extends Error {
   constructor(message: string) {
@@ -220,6 +220,53 @@ export class RunExists extends SubstantialError {
     super(`id ${id} is taken by another workflow, version or input`);
   }
 }
+/** `Run.snapshot` of a chain that a worker runs, or `Substantial.import` onto one that a worker
+ * holds: `chain`, that chain or a child it waits on. */
+export class NotAtRest extends SubstantialError {
+  readonly chain: string;
+  constructor(chain: string, message: string) {
+    super(`chain ${chain} is not at rest: ${message}`);
+    this.chain = chain;
+  }
+}
+
+/** The kind and the fields of an event, as a `HistoryEvent`'s. */
+export interface ApartEvent {
+  readonly kind: string;
+  readonly data: Record<string, unknown>;
+}
+
+/** Where the copy of a chain that a namespace holds and a snapshot of it part. */
+export interface Apart {
+  readonly chain: string;
+  readonly run: string;
+  /** The first event that differs, as `Run.history` numbers them from zero; `undefined` when only
+   * the run is known, as both copies were compressed since. */
+  readonly event: number | undefined;
+  /** That event in the copy held, `undefined` past its last. */
+  readonly held: ApartEvent | undefined;
+  /** That event in the snapshot, `undefined` past its last. */
+  readonly given: ApartEvent | undefined;
+  readonly message: string;
+}
+
+/** `Substantial.import` of a snapshot that does not go on from the copy of the chain that is
+ * there: nothing was written. */
+export class ImportRefused extends SubstantialError {
+  readonly apart: Apart;
+  constructor(apart: Apart) {
+    const at = apart.event === undefined ? "" : `, event ${apart.event}`;
+    const shown = (copy: string, e: ApartEvent | undefined) =>
+      e === undefined ? "" : `; ${copy}: ${e.kind} ${JSON.stringify(e.data)}`;
+    super(
+      `import refused: ${apart.message}: chain ${apart.chain}, run ${apart.run}${at}` +
+        shown("held", apart.held) +
+        shown("given", apart.given),
+    );
+    this.apart = apart;
+  }
+}
+
 export class InvalidArgument extends SubstantialError {}
 export class RunEnded extends SubstantialError {}
 /** No such chain: it never existed, or it ended and its retention passed. */

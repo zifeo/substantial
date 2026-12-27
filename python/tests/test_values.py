@@ -136,7 +136,7 @@ async def test_the_core_refuses_a_value_past_the_cap_and_records_nothing(
     async with script(sub, [large]):
         run = await sub.start(large)
         message = await run.result(timeout=LONG)
-    # § w5rs0gck0@j16mt
+    # § w5rs0gck0@z8gw8
     assert str(len(LARGE) + 2) in message and str(MAX_VALUE) in message, message
     published = [e.data for e in await run.history() if e.kind == "published"]
     assert [p["value"] for p in published] == ["fits"], published

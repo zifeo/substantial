@@ -28,6 +28,14 @@ A chain is a run and every run it continued into, under its first run's id (I-12
 
 - (b) The child's `result()` then raises `RunFailed` with the status `cancelled` and the reason.
 
+A run's code holds the handle of a child in a variable, which a compression drops with the rest of its memory: only the state goes on. The child is still the run's, so its chain, which a state can hold, must give the handle back.
+
+**§ <a id="zesc0qve3">zesc0qve3</a> `c.child(chain)` gives a later run of a chain the handle of a child that an earlier run started, which awaits it, cancels it and says whether it is done as the handle of `start` does, the child's end consumed before included.**
+
+- (a) A chain that no run of this chain started raises `RunNotFound`.
+
+- (b) An end consumed in an earlier run is read again from the child's chain, once, and recorded.
+
 ## Awaiting a chain
 
 **§ <a id="gzga227zz">gzga227zz</a><a id="dgn4hcfv0"></a> `c.result(chain)` returns a chain's value, a chain it did not start included, without polling: a chain that ended failed or cancelled raises `RunFailed`, and one that does not exist or was removed `RunNotFound`.**

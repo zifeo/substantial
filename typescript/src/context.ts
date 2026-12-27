@@ -4,6 +4,7 @@ import {
   type Child,
   type ChildOptions,
   chainResult,
+  child,
   inputObject,
   type MessageOptions,
   send,
@@ -98,6 +99,11 @@ export interface Context {
   /** Starts a child run of `workflow`, under `id`, or an id the core derives from this run's,
    * with `budget`, else its workflow's. */
   start<I, O>(workflow: Workflow<I, O>, input?: I, options?: ChildOptions): Promise<Child<O>>;
+  /** The child whose chain is `chain`, which this run or an earlier one of its chain started: a
+   * run continued as new finds in its state the chains of the children it still waits on, and
+   * awaits and cancels them as its own. A child whose end an earlier run consumed takes one read,
+   * recorded. `RunNotFound` for a chain that is no child of this one, or is past its retention. */
+  child<O = unknown>(chain: string): Promise<Child<O>>;
   /** The value the chain `chain` ended with, a child of this run or not; `RunFailed` if it failed
    * or was cancelled, `RunNotFound` if there is none, `WaitTimeout` once `timeout` passed first. */
   result<T = unknown>(chain: string, options?: ChainResultOptions<T>): Promise<T>;
@@ -242,13 +248,13 @@ export class RunContext implements Context {
     if (decode !== undefined && typeof decode !== "function") {
       throw new InvalidArgument("decode is a function");
     }
-    // § one c5kkpjdz5.a@zskjk
+    // § one c5kkpjdz5.a@zx5z8
     const deadline = (await this.now()).getTime() + timeout.ms;
     for (;;) {
       // Not ready is the recorded `null`, which `decode` never sees.
       // § one c5kkpjdz5.b@gzsmy
       const value = await this.step(name, fn, retry === undefined ? {} : { retry });
-      // § c5kkpjdz5@yqr45
+      // § c5kkpjdz5@bwsnf
       if (value !== null && value !== undefined) {
         return decode === undefined ? (value as T) : decode(value);
       }
@@ -315,7 +321,7 @@ export class RunContext implements Context {
     }
     // § one p6tzbmjaq.a@dap0z
     if (counts.timed > 0) throw bothPending(name);
-    // § p6tzbmjaq@vcvhv
+    // § p6tzbmjaq@hnyvb
     const received = this.#shared.future<T>(makeCall({ case: "receive", value: name }), decoded);
     counts.taken += 1;
     // § end p6tzbmjaq
@@ -349,12 +355,13 @@ export class RunContext implements Context {
     counts: Receives,
   ): Promise<T> {
     if (!counts.bound) {
-      this.#shared.bind([name], () => {
+      const count = () => {
         counts.delivered += 1;
-      });
+      };
+      this.#shared.bind([name], count, true);
       counts.bound = true;
     }
-    // § p6tzbmjaq@m4mrf
+    // § p6tzbmjaq@z4a93
     let claimed = false;
     // Claiming in the predicate keeps two receives woken by one message from both taking it.
     const claim = () => {
@@ -428,6 +435,10 @@ export class RunContext implements Context {
 
   start<I, O>(workflow: Workflow<I, O>, input?: I, options: ChildOptions = {}): Promise<Child<O>> {
     return start(this.#shared, workflow, input, options);
+  }
+
+  child<O = unknown>(chain: string): Promise<Child<O>> {
+    return child(this.#shared, chain);
   }
 
   result<T = unknown>(chain: string, options: ChainResultOptions<T> = {}): Promise<T> {

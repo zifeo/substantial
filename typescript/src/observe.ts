@@ -215,7 +215,7 @@ class ObservingStore implements Store {
     outcome: (result: T) => StoreOp["outcome"],
     signal?: AbortSignal,
   ): Promise<T> {
-    // § yp7fv5sa7.a@5jpds
+    // § yp7fv5sa7.a@0y72w
     const started = performance.now();
     const sent = new Sent();
     let result: T;
@@ -232,7 +232,7 @@ class ObservingStore implements Store {
 
   #tell(op: StoreOp["op"], started: number, attempts: number, outcome: StoreOp["outcome"]): void {
     const seconds = (performance.now() - started) / 1000;
-    // § vg9yp9xsf@88j05
+    // § vg9yp9xsf@s1dkw
     const cost = this.#prices === undefined ? undefined : priceOf(this.#prices, op, attempts);
     // § one yp7fv5sa7.a@64p2e
     try {

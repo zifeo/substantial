@@ -1,6 +1,8 @@
 // A handle on a chain (I-17): `send`, `result`, `status`, `read`, `history`, `retry` and `cancel`
 // act on its last run.
+
 import { create } from "@bufbuild/protobuf";
+import { type Changes, changesOf, type HistoryEvent, historyEvent, notAtRest } from "./copies.ts";
 import { type Budget, budgetProto } from "./cost.ts";
 import { Duration, delay, MAX_TIMER_MS } from "./durations.ts";
 import {
@@ -19,15 +21,7 @@ import {
 import { checkKey, checkSentName } from "./names.ts";
 import { ObserverRaised } from "./observe.ts";
 import { outcomeOf, type Read, type runPlan } from "./plan.ts";
-import {
-  decodeValue,
-  encodeMessage,
-  failureFrom,
-  jsonValue,
-  layout,
-  parseJson,
-  plan,
-} from "./proto.ts";
+import { decodeValue, encodeMessage, failureFrom, jsonValue, layout, plan } from "./proto.ts";
 import { abandonedOn } from "./stores/attempts.ts";
 import { type Changed, listingChanged } from "./stores/s3.ts";
 import { type Store, StoreFailure } from "./stores/store.ts";
@@ -53,33 +47,6 @@ const STATUSES: (RunStatus | undefined)[] = [
   undefined,
   "blocked",
 ];
-
-/** An event of a run's history, as its replay reads it. */
-export interface HistoryEvent {
-  /** The run whose segment recorded it: the chain's last run, or a failed run it resumes. */
-  readonly run: string;
-  readonly segment: number;
-  /** When its segment was committed. */
-  readonly at: Date;
-  /** `step`, `step_retry`, `step_failed`, `timer`, `fired`, `message`, `child`, `sent`,
-   * `published`, `budget_exceeded`, `patched`, `completed`, `failed`, `cancelled` or
-   * `continued`. */
-  readonly kind: string;
-  /** Its fields: times in RFC 3339, failures as `{type, message, retryable, details}`, values as
-   * the code gave them, raw bytes as `{$bytes: <base64>}`. */
-  readonly data: Record<string, unknown>;
-}
-
-function historyEvent(event: plan.HistoryEvent): HistoryEvent {
-  if (event.at === undefined) throw new ProtocolError(`event of ${event.run} without its time`);
-  return {
-    run: event.run,
-    segment: Number(event.segment),
-    at: new Date(Number(event.at.ms)),
-    kind: event.kind,
-    data: parseJson(event.data) as Record<string, unknown>,
-  };
-}
 
 /** What a handle needs of its namespace. */
 export interface Namespace {
@@ -285,7 +252,7 @@ export class Run<O = unknown> {
       prefix: "",
       chain,
       name: checkSentName(name),
-      // § one h8wg39cct.a@h5eb9
+      // § one h8wg39cct.a@z9dyj
       value: jsonValue(encodeMessage(value)),
       // § one wtwx1e769.a@0hx4r
       id: id ?? ord,
@@ -342,7 +309,7 @@ export class Run<O = unknown> {
   async #raiseIfBlocked(signal?: AbortSignal): Promise<void> {
     const { run, blocked } = await this.#state(signal);
     if (blocked === undefined) return;
-    // § hzew2nw4v.a@2hytn
+    // § hzew2nw4v.a@84ffr
     if (blocked.error === undefined || blocked.retryAt === undefined) {
       throw new ProtocolError(`run ${run} blocked without its error`);
     }
@@ -399,6 +366,45 @@ export class Run<O = unknown> {
     return history.value.events.map(historyEvent);
   }
 
+  /** The events the chain recorded since `cursor`, the `cursor` of an earlier call, or since its
+   * first run without one, through its compressions, retries and resets. One read, and one more for
+   * each run the chain left since. `InvalidArgument` for a cursor of another chain. */
+  async changes(cursor?: string): Promise<Changes> {
+    if (cursor !== undefined && typeof cursor !== "string") {
+      throw new InvalidArgument(`a cursor is a string, not ${cursor}`);
+    }
+    const value = {
+      prefix: "",
+      chain: checkKey("run id", this.chain),
+      ...(cursor === undefined ? {} : { since: cursor }),
+    };
+    const input = create(plan.PlanInputSchema, { plan: { case: "changes", value } });
+    const changes = outcomeOf("changes", await this.#ns.plan(input), "changes").changes;
+    if (changes.case === "noChain") throw this.#notFound();
+    if (changes.case === "notOfChain") throw new InvalidArgument(changes.value);
+    if (changes.case === "failed") throw new StoreError(changes.value.message);
+    if (changes.case !== "since") throw new ProtocolError("empty changes outcome");
+    return changesOf(changes.value);
+  }
+
+  /** The chain as one JSON text, which `Substantial.import` takes: the start and the events of its
+   * last run, its published values, its unread messages, and the same of each child it still waits
+   * on. It holds no lease and no queue, and is kept as it is: an import refuses a text that
+   * changed. For the chain and for each of these children, a read of the head and a listing of its
+   * messages, and a read of each message found there.
+   *
+   * `NotAtRest` while a worker runs the chain or one of these children: `Worker.settle` first. */
+  async snapshot(): Promise<string> {
+    const value = { prefix: "", chain: checkKey("run id", this.chain), now: this.#ns.now() };
+    const input = create(plan.PlanInputSchema, { plan: { case: "snapshot", value } });
+    const taken = outcomeOf("snapshot", await this.#ns.plan(input), "snapshot").snapshot;
+    if (taken.case === "noChain") throw this.#notFound();
+    if (taken.case === "notAtRest") throw notAtRest(taken.value);
+    if (taken.case === "failed") throw new StoreError(taken.value.message);
+    if (taken.case !== "taken") throw new ProtocolError("empty snapshot outcome");
+    return taken.value;
+  }
+
   /** Retries the chain's last run, which failed: a new run replays its history without the
    * failure, so its successful steps keep their values and the failed step runs again. It keeps
    * the failed run's budget and its cost so far, unless `budget` gives another; a second retry of
@@ -452,7 +458,7 @@ export class Run<O = unknown> {
     const timedOut = () => this.#timedOut(timeout, blocked);
     // Cuts the whole wait at the deadline: the read or listing in flight is abandoned, and no
     // other starts.
-    // § hnjtggsx7@kgtgs
+    // § hnjtggsx7@ca5yt
     const cut = new AbortController();
     const expired = new Promise<never>((_, reject) => {
       cut.signal.addEventListener("abort", () => reject(cut.signal.reason), { once: true });
@@ -516,9 +522,9 @@ export class Run<O = unknown> {
     let unwatch: (() => void) | undefined;
     try {
       for (;;) {
-        // § y025f8qen@0r8ww
+        // § y025f8qen@rmyhq
         if (!same || ended === undefined) {
-          // § y025f8qen.b@kqbjf
+          // § y025f8qen.b@exd8z
           const read = await this.#ended(last, head, signal);
           head = undefined;
           if (read.done) return read.value as O;
@@ -599,7 +605,7 @@ export class Run<O = unknown> {
     switch (result.case) {
       case "notEnded":
         return { done: false, run: result.value.run, resultKey: result.value.resultKey };
-      // § one hnjtggsx7.a@4skwj
+      // § one hnjtggsx7.a@968g9
       case "noChain":
         throw this.#notFound();
       case "failed":

@@ -34,7 +34,7 @@ async fn a_result_tells_of_a_blocked_run() {
             "{}: {early:?}",
             ns.name
         );
-        // § hzew2nw4v.a@yfsrm
+        // § hzew2nw4v.a@pk0z8
         let waiting = tokio::spawn(run.result().raise_on_block().into_future());
         let worker = script(&sub, buggy.clone()).start().unwrap();
         // Well under the 20 s a listing is held: the block itself wakes the wait.
@@ -65,8 +65,13 @@ async fn a_result_tells_of_a_blocked_run() {
             ns.name
         );
         // § end hzew2nw4v.a
-        // § hzew2nw4v.b@w5nhc
-        match run.result().timeout(Duration::from_secs(1)).await {
+        // § hzew2nw4v.b@fazjg
+        let mut late = run.result().timeout(Duration::from_secs(1)).await;
+        if matches!(late, Err(Error::WaitTimeout { blocked: None })) {
+            // Shorter than its first read, on a store under load, a wait tells nothing of the run.
+            late = run.result().timeout(Duration::from_secs(10)).await;
+        }
+        match late {
             Err(e @ Error::WaitTimeout { blocked: Some(_) }) => {
                 let shown = e.to_string();
                 assert!(

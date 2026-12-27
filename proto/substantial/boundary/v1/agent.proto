@@ -113,8 +113,9 @@ message AgentRequest {
     // A start or send of this process created a due entry under this workflow: a scan of its due
     // entries alone; a workflow the worker does not serve is ignored.
     string wake_workflow = 7;
-    // Serve the entries due by this time, then stop as after shutdown: no idle scan, no waiting
-    // listing, no entry due after it taken or waited for (I-18, drain).
+    // Serve the entries due by this time and the children its runs create, then stop as after
+    // shutdown: no idle scan, no waiting listing, no other entry due after it taken or waited for
+    // (I-18, drain).
     layout.v1.Time drain = 8;
     // Next.claim of the replay: the agent writes its lease into the chain's head, then answers
     // AgentCommand.claimed, or stop_replay if the head changed since it read it.
@@ -192,6 +193,13 @@ message AgentCommand {
     string run = 1;
     repeated InboxMessage inbox = 2;
   }
+  // While it drains: the chain run is left alone, as worker holds a lease on it, alive or not, until
+  // until.
+  message Held {
+    string run = 1;
+    string worker = 2;
+    layout.v1.Time until = 3;
+  }
   // A scan listed the due entries of a workflow: how many of those it listed were due.
   message Scanned {
     string workflow = 1;
@@ -213,6 +221,7 @@ message AgentCommand {
     // nothing.
     string release = 11;
     Arrived arrived = 12;
+    Held held = 13;
   }
 }
 
