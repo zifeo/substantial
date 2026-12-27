@@ -534,7 +534,7 @@ await notify(url, callback=c.chain)                 # where to send the answer
 - `c.chain` (Rust `c.chain()`) is the run's chain id, the one a client gives `sub.run`, the same through continuations: pass it to whoever must send the run a message back.
 - A message is an entry of its chain in the queue of its current run's workflow, `<ord>-<id>` its key, holding its body, due at once for every worker whatever its sender's clock. A replay consumes every message handed to it, in key order, whether the code asks for it yet or not, and records it; a message no run consumed moves into the chain's head and goes on to its next run. On every replay the code sees the same messages at the same place.
 - **Order.** A run consumes its messages in the order of the sender's clock, then in the order one sender sent them: the sends of one client process, ids given or not, and a run's own sends in call order. Across processes within one millisecond, the order is arbitrary.
-- **Order is not kept across a continue-as-new.** The messages a run did not consume go on to the next run of the chain, ahead of those that came later, but one sent as the chain continues into another workflow is moved to that workflow's queue and may be consumed after a message sent later. Nothing is lost. When order matters across continuations, number the values and let the code sort them.
+- **Order is not kept across a continue-as-new.** The messages a run did not consume go on to the next run of the chain, ahead of those that came later, but one sent as the chain continues into another workflow is moved to that workflow's queue and may be consumed after a message sent later. Nothing is lost: a message that the run consumed and that its code read nowhere, no `receive` having taken it and no handler being bound to its name, goes on to the next run too, for the latest 1,000 of them within 4 MiB. When order matters across continuations, number the values and let the code sort them.
 - **Binding delivers the past first.** `c.handle(name, cb)` first delivers every message of its name consumed so far, in order, then each new one as it is consumed.
 - A message a handler cannot decode, and a handler that raises (in Rust, panics), block the run with the failure type `MessageDecode`, naming the message (I-20).
 - **Binding several names at once.** `c.handle({"add": f, "remove": g})` (TypeScript `c.handle({ add, remove })`, without `decode`; Rust `c.handle_all(s::Handlers::new().on("add", f).on("remove", g))?`) binds them together: their past messages come in the order they arrived, across names, then each new one. Separate `handle` calls deliver each name's past messages grouped, all of the first name's before the second's. In Rust, a name given twice to one `handle_all` raises `InvalidArgument`.
@@ -596,6 +596,7 @@ check.cancel("not needed any more").await?;
 - **Every end cancels the children still running.** A parent that ends, completed, failed or cancelled, cancels its children still running, with the reason `the parent run <run> completed` or `the parent run <run> failed`, or the parent's own for a cancel. `c.start(w, input, abandon=True)` (TypeScript `{ abandon: true }`, Rust `c.start(&w, input).abandon()`) starts a child that goes on after its parent ends, until its own end. A blocked parent has not ended and cancels nothing.
 - **`child.cancel(reason)`** cancels a child this run started, as a client's `run.cancel` does (I-13): the child raises `Cancelled` where it waits, its undos run, it ends cancelled, and `child.result()` then raises `RunFailed` with the status `cancelled` and the reason. The call returns once the message is sent, without waiting for the child's end. It is recorded like a workflow's send (I-9): every replay gives the same outcome, and the child is cancelled once. A child that ended raises `RunEnded`, a removed one `RunNotFound`; a child whose given `id` another run had taken is never cancelled, its call raising `RunEnded` with the status `failed`. A non-string reason raises `InvalidArgument`.
 - `check.done` says whether the child ended, for a `wait_until` over several things; `check.done()` in Rust. It turns true when the run consumes the child's end, at the same place on every replay.
+- **A child after a compression.** `c.child(chain)` gives the handle of a child that an earlier run of this chain started, by its chain id, which the loop's state keeps: `state.job = child.chain` in one turn, `job = await c.child(state.job)` in a later one (TypeScript `await c.child<R>(chain)`, Rust `c.child::<R>(&chain).await?`). The handle is that of `c.start`: `result`, `done`, `send` and `cancel`. A child whose end an earlier run consumed is `done` at once; its end is then read from its own chain once, and recorded. A chain that is no child of this chain's runs raises `RunNotFound`, as one that its retention removed.
 
 **Awaiting any chain.** `await c.result(chain, timeout=None)` waits for the end of a chain this run did not start, a run a client started or another workflow's child, as `child.result()` waits for a child's:
 
@@ -659,7 +660,7 @@ async def backup_bucket(c: s.Context, source: str, target: str) -> int:
 - A loop that never ends is a cron: `c.schedule()` is one, with its config, missed fires and clock changes handled (I-31).
 - `await c.continue_as_new(input, workflow=None)` compresses by hand: it ends the run and starts the next of its chain with this input, the same workflow or another. Continuing as itself keeps the run's version, naming its own workflow with a version moves it to that version, and another workflow runs with the version it was declared with, or none.
 - **Upgrades.** A loop that never ends keeps the version it started with, through every continuation. `c.iterate(state, upgrade=True)` and `c.schedule(upgrade=True)` (TypeScript `{ upgrade: true }`, Rust `.upgrade()`) continue at the loop's next boundary into the highest version of the workflow the worker serves, once it is higher than the run's, carrying the state: deploy the new version beside the old one, and the loop moves at its next iteration. The new version must read the old one's state.
-- Messages the run has not consumed are carried to the next run, and a message that reaches the chain as it continues is the next run's: none is lost, but order is not kept across the continuation (I-9). A client handle follows the chain: `send` and `result` reach its current run.
+- Messages the run has not consumed, and those its code read nowhere (I-9), are carried to the next run, and a message that reaches the chain as it continues is the next run's: none is lost, but order is not kept across the continuation (I-9). A client handle follows the chain: `send` and `result` reach its current run.
 
 ## I-13 Cancellation
 
@@ -925,7 +926,40 @@ async for info in sub.runs(backup):             # the live runs of a workflow, e
 - **Budgets.** `start(..., budget=)` gives the run limits on its cost, over its workflow's (I-28); the budget is part of the start, so the same id with another raises `RunExists`. `run.retry(budget=)` (TypeScript `run.retry({ budget })`, Rust `run.retry().budget(..)`) sets the retry's, else keeps the failed run's; the cost already spent stays the chain's.
 - **A workflow awaits a chain** with `c.result(chain)` (I-11), a chain it did not start included, without polling.
 - **`runs` lists the live runs of a workflow**, every version: pending, waiting on a timer or a retry's backoff, overdue, or waiting on messages only; ended runs are not. Each is a `RunInfo` (Rust `s::RunInfo`): `chain`, `run` (the chain's run that is live), `version` (none for a run without one), `due_at`, when it next wakes, none when it waits on messages only, and `waiting_on`: `"start"` (started, never run), `"time"` (a timer or a step's retry backoff), `"inbox"` (a message arrived and is due, consumed at its next wakeup), `"message"` (idle until a message comes, no timer) or `"blocked"` (a fix of its code, `due_at` its next try), and `error`, for a blocked run the `Failure` of its latest block, else none; TypeScript `dueAt` and `waitingOn`, Rust a `WaitingOn` enum. Python and TypeScript iterate with `async for` and `for await`, Rust consumes a `Stream` of `Result<RunInfo>`. A run is found in its workflow's queue, its blocked markers, its due entries and its rest markers, and each chain's head is read once, for its current run, its version and its block: it is listed once, by its earliest wakeup; a run waiting on messages is found by a marker its first such wait created, kept until its end even if it later waits on a timer too. A marker or an entry whose chain's head ended or is missing is skipped. Ended runs, failed ones included, are not listed: keep the ids you start to find those.
-- **`history` gives the events of the chain's current run**, the ones its replays read, from its head, for inspection: a list of `HistoryEvent` with `run` (the run whose segment recorded it: the current run, or the run a retry or a reset resumes, whose events come first), `segment`, `at` (when that segment was committed), `kind` and `data`, the event's fields as JSON with times in RFC 3339 and failures as `{"type", "message", "retryable", "details"}`. The kinds are `step` (`name`, `occurrence`, `attempt`, `value`), `step_retry` (with `error` and `at`, when the next attempt starts, and the step's `deadline` when it has one), `patched` (`id`), `step_failed` (with `error`), `timer` (`occurrence`, `until`), `fired`, `message` (`id`, `name`, `value`, or `ended` for a child's end, `at`), `child` (`occurrence`, `run`, `workflow`, `version`, `input`), `sent` (`occurrence`, `run`, `id`, `name`, `value`, and `to` or `refused`), `published` (`key`, `value`), `budget_exceeded` (`meter`, `limit`, `used`, I-28), and the end: `completed` (`value`), `failed` (`error`), `cancelled` (`reason`) or `continued` (`run`, `workflow`, `version`, `input`, `state`). A value of bytes reads `{"$bytes": "<base64>"}`. A chain that continued shows its current run only. A removed chain raises `RunNotFound`, as `status` does.
+- **`history` gives the events of the chain's current run**, the ones its replays read, from its head, for inspection: a list of `HistoryEvent` with `run` (the run whose segment recorded it: the current run, or the run a retry or a reset resumes, whose events come first), `segment`, `at` (when that segment was committed), `kind` and `data`, the event's fields as JSON with times in RFC 3339 and failures as `{"type", "message", "retryable", "details"}`. The kinds are `step` (`name`, `occurrence`, `attempt`, `value`, and `args` for a step of a script or of a Wasm workflow), `step_retry` (with `error` and `at`, when the next attempt starts, and the step's `deadline` when it has one), `patched` (`id`), `step_failed` (with `error`), `timer` (`occurrence`, `until`), `fired`, `message` (`id`, `name`, `value`, or `ended` for a child's end, `at`), `child` (`occurrence`, `run`, `workflow`, `version`, `input`), `sent` (`occurrence`, `run`, `id`, `name`, `value`, and `to` or `refused`), `published` (`key`, `value`), `budget_exceeded` (`meter`, `limit`, `used`, I-28), and the end: `completed` (`value`), `failed` (`error`), `cancelled` (`reason`) or `continued` (`run`, `workflow`, `version`, `input`, `state`). A value of bytes reads `{"$bytes": "<base64>"}`. A chain that continued shows its current run only. A removed chain raises `RunNotFound`, as `status` does.
+- **`changes` gives what the chain recorded since a cursor**, through its compressions, retries and resets, for a view that follows a run without reading it all again:
+
+  ```python
+  seen = await run.changes()              # everything, from the chain's first run
+  for item in seen.items: ...             # a HistoryEvent, or a Rewound
+  later = await run.changes(seen.cursor)  # what came since
+  ```
+
+  A `Changes` holds `items`, in the order recorded, `cursor`, a text to keep for the next call, and `gap`. An event names its `run`: a run after another one goes on from it. A `Rewound(run, history)` says that a retry or a reset took the place of the run before, whose events are now `history`; the new run's own events follow. `gap` (`after`, `before`) says that the runs between these two are not in the store, past their retention or left behind by an import, and the items start with `before`'s. TypeScript `await run.changes(cursor)`, a rewind being `{ kind: "rewound", run, history }`; Rust `run.changes(Some(&cursor)).await?`, its items `Change::Event` or `Change::Rewound`. A call is one get of the head, and one more for each run the chain left since the cursor. A cursor of another chain raises `InvalidArgument`.
+- **`snapshot` copies a chain, `import` puts the copy somewhere else.** `text = await run.snapshot()` gives a chain as one JSON text, and `await sub.import_(text)` (TypeScript and Rust `sub.import(text)`) writes it in another namespace, on any store, where a worker goes on with it: its timers, its messages and its children, each child whose end it has not consumed being copied with it, one started with `abandon` included. It answers `"created"`, `"continued"` when the text goes on from the copy that was there, or `"unchanged"` (Rust `Imported::Created`, `Continued`, `Unchanged`).
+  - Take it from a chain at rest: while a worker holds the chain, or a child it waits on, `snapshot` raises `NotAtRest`, which names it as `chain`. `worker.settle()` (I-18) brings it to rest.
+  - The copy left behind is a run like any other: its worker goes on with it, and both copies run their steps. Stop serving it, or import the other copy back.
+  - A chain that the run awaits with `c.result` is no child and is not copied: where it does not exist, the run waits until it is imported too, before or after.
+  - Only the current run is copied. The runs before it stay where they are, and those that a copy went through elsewhere are not brought back: after an import over a copy, their ids raise `RunNotFound` and `changes` gives a `gap`.
+  - An end brought back is told here: the parent and the runs that await the chain get it.
+  - Upgrade every worker of a namespace to 0.7.0 before copying its runs: an older one that writes a run drops what an import compares, and later imports of it are refused.
+  - An import never erases what the copy there did alone. It raises `ImportRefused`, whose `apart` names the `chain`, the `run` and the `event` where the two part, with the event `held` and the event `given`, and changes no run. A child that went further here than in the snapshot stays as it is. Two copies that each did the same work part there too, their events alike but not their times. Two copies that parted before their last compression are told by their run alone, and a copy more than 64 compressions behind is refused as well.
+  - The unread messages of the copy replaced are kept. An import cut by a failure is finished by importing again.
+  - A snapshot takes two gets and one list for the chain and for each child it waits on, and a get for each message found there. What an import takes is in [Architecture](architecture.md#clients).
+- **The snapshot's format.** One JSON object that a person can read. The fields of a chain are those of the stored head, documented in `proto/substantial/layout/v1/layout.proto`, its times in RFC 3339, its values the JSON recorded, and a field without a value left out:
+
+  | Field | What it holds |
+  |---|---|
+  | `snapshot` | the version of the format, `1` |
+  | `chains` | the chain, then each child whose end it has not consumed and theirs, a parent before its children |
+  | `chains[].run`, `start`, `first` | the current run's id and its start (`workflow`, `version`, `input`, `state`, `budget`, and what the chain cost before it), and the start of the chain's first run |
+  | `chains[].segments` | what the current run recorded, by commit, each event under its kind: `step`, `child`, `timer`, `message`, `published` and the others; after a retry or a reset, `resumed` holds the events it replays and `origins` where they come from |
+  | `chains[].messages`, `published` | the messages it has not read, and the last value under each published key |
+  | `chains[].parent`, `children` | the chain that started it, and the children that its earlier runs started and whose end none consumed |
+  | `chains[].lineage` | the digests of its 64 runs before the current one, which tell an import what the copy goes on from |
+  | `sha256` | the digest of the text before it |
+
+  A text that is not as it was taken is refused with `InvalidArgument`, and so is one of another version, both versions named. The runs before the current one are not in it: `changes` on the copy starts with a `gap`.
 
 ## I-18 Workers
 
@@ -1008,6 +1042,7 @@ sub.worker((nightly, report)).preset(s::Preset::Script).drain(s::minutes(2)).awa
 - `drain(within=)` serves every run due now or within `within` of the call: short sleeps, retry backoffs and timeouts that end by then, the children and messages its own runs create, and the runs of a crashed worker whose lease expires by then. It returns once nothing it knows of is due by then and nothing is in flight, stopping as `shutdown()` does, and raises the worker's error if the worker died. It starts the worker if it was not; on a started one (Rust `worker.drain(d)`), it drains from its next scan.
 - A run due after the horizon and work another process creates meanwhile are left to the next drain. A draining worker makes no idle listing and holds no waiting listing: between two drains, a namespace costs nothing ([Architecture](architecture.md#a-worker-run-on-a-schedule)).
 - `within` is a duration, not negative, and required: anything else raises `InvalidArgument`.
+- **`settle()` serves everything that can be done now.** It is `drain` within zero, the runs its own work starts included, and gives a `Settled`, whose `held` lists each run due that another worker, dead or alive, held when it looked: its `chain`, the `worker` and `until`, when its lease ends. Once it returned, every other run it serves has ended, is blocked, or waits on a message or a later time. `settled = await sub.worker([checkout], preset="script").settle()`, TypeScript `await sub.worker([checkout], { preset: "script" }).settle()`, Rust `sub.worker(checkout).preset(s::Preset::Script).settle().await?`.
 - **Step timeouts against the job's lifetime.** A step still running when the job ends is abandoned (I-6) and runs again at the next drain, and one that runs longer than the job's lifetime never ends, at every drain. The worker cannot know the job's lifetime: keep every step's timeout, its own, its workflow's `step_timeout` and the worker's, below `within` plus `shutdown_grace`, or give the job a longer lifetime.
 
 Leaving `async with` (TypeScript `await using`), `worker.shutdown()`, or a SIGTERM or Ctrl-C (SIGINT) to `serve()` starts no new replay and lets the steps in flight end within `shutdown_grace`, in every host, then interrupts those still running (I-6). A run the worker reaches meanwhile is left with its lease cleared and its wakeup kept, for another worker. Outside `serve()` no host handles signals: Ctrl-C ends a Rust or TypeScript script at once, without the grace, while Python's `asyncio.run` cancels the script, which leaves `async with` and shuts the worker down.
@@ -1049,6 +1084,8 @@ The same kinds in every host: Python and TypeScript classes, variants of `substa
 | `RunEnded` | `send`, `cancel`, a workflow's `send`, `child.cancel` | the chain's last run ended, its message naming how (`completed`, `failed`, `cancelled`), Rust `RunEnded { run, status }`; a workflow's send records it, so every replay raises it again |
 | `RunNotFound` | `send`, a workflow's `send`, `child.cancel`, `c.result`, `cancel`, `status`, `result`, `history`, `retry` | no chain has this id: it never existed, or it ended and its retention passed (I-16); `no chain <chain>`, with `chain` (Rust `RunNotFound { chain }`) |
 | `RunBlocked` | `run.result(raise_on_block=True)` | an error of the run's code blocks it (I-17): `run`, `error`, a `Failure`, and `retry_at` (TypeScript `retryAt`), when it is tried again; the run has not ended |
+| `NotAtRest` | `run.snapshot`, `sub.import_` | a worker holds the `chain` it names, the chain asked for or a child it waits on (I-17) |
+| `ImportRefused` | `sub.import_` | the namespace holds a copy of the chain that the snapshot does not go on from; its `apart` says where they part (I-17) |
 | `WaitTimeout` | `run.result(timeout=)`, `c.receive(timeout=)`, `c.result(timeout=)` | the timeout passed first; `blocked`, for a `result` whose run is blocked, holds the `Failure` that blocks it (Rust `WaitTimeout { blocked }`); raised in a workflow and not caught, it fails the run, as `RunFailed`, `RunNotFound` and `RunEnded` do |
 | `StoreError` | adapters | the store failed after the adapter's retries; in a worker, the wakeup stays and the run is tried again |
 | `LayoutError` | `create`, `open` | no namespace, a namespace of an older or unknown layout |
@@ -1099,6 +1136,7 @@ A suspension is not an error, and only Python's code sees it. When a replay ends
 | start | `child = await c.start(verify, {"archive": a}, id=)`, `child.chain`, `await sub.start(...)` | `const child = await c.start(verify, { archive }, { id })`, `child.chain`, `await sub.start(...)` | `let child = c.start(&verify, input).id(..).await?`, `child.chain()`, `child.result().await?`, `child.done()`, `sub.start(w, input).id(..).await?` |
 | await a chain | `await c.result(chain, timeout=)` | `await c.result<T>(chain, { timeout, decode })` | `c.result::<T>(chain).timeout(d).await?` |
 | cancel a child | `await child.cancel("reason")` | `await child.cancel("reason")` | `child.cancel("reason").await?` |
+| child after a compression | `child = await c.child(chain)` | `const child = await c.child<T>(chain)` | `let child = c.child::<T>(&chain).await?` |
 | iterate | `async for state in c.iterate(State(), upgrade=)` | `for await (const state of c.iterate(new State(), { upgrade }))` | `c.iterate(State::default(), \|c, state\| async move { Ok(ControlFlow::Continue(state)) }).await?`, `Break(state)` ends, `.upgrade()` before `.await` |
 | continue as new | `await c.continue_as_new(input, workflow=)` | `await c.continueAsNew(input, { workflow })` | `return Err(c.continue_as_new(input).await)`, `continue_as_new_to(&w, input)` |
 | cancel | `await c.cancel("reason")` | `await c.cancel("reason")` | `return Err(c.cancel("reason").await)` |
@@ -1110,6 +1148,8 @@ A suspension is not an error, and only Python's code sees it. When a replay ends
 | status, read | `await run.status()`, `await run.read("progress")` | `await run.status()`, `await run.read<T>("progress")` | `run.status().await?`, `run.read::<T>("progress").await?` |
 | live runs | `async for info in sub.runs(w)` | `for await (const info of sub.runs(w))` | `let mut runs = sub.runs(&w); while let Some(info) = runs.try_next().await? { .. }` |
 | history, retry, reset | `await run.history()`, `await run.retry(budget=, keep=)` | `await run.history()`, `await run.retry({ budget, keep })` | `run.history().await?`, `run.retry().budget(..).keep(n).await?` |
+| changes | `await run.changes(cursor)` | `await run.changes(cursor)` | `run.changes(Some(&cursor)).await?` |
+| copy | `await run.snapshot()`, `await sub.import_(text)` | `await run.snapshot()`, `await sub.import(text)` | `run.snapshot().await?`, `sub.import(&text).await?` |
 | fail on purpose | `raise s.Fail("Refused", "not today")` | `throw new s.Fail("Refused", "not today")` | `Err(s::Error::fail("Refused", "not today"))` |
 | patch | `c.patched("fix-1")` | `c.patched("fix-1")` | `c.patched("fix-1")?` |
 | start with a message | `await sub.start(w, input, message=s.Message(name, value, id=))` | `await sub.start(w, input, { message: { name, value, id } })` | `sub.start(w, input).message(s::Message::new(name, value).id(..)).await?` |
@@ -1118,6 +1158,7 @@ A suspension is not an error, and only Python's code sees it. When a replay ends
 | schedule | `async for at in c.schedule(upgrade=)`, `await sub.schedule(w, id, s.Cron(expr, tz), revision=, backfill=)` | `for await (const at of c.schedule({ upgrade }))`, `await sub.schedule(w, id, new s.Cron(expr, tz), { revision, backfill })` | `c.schedule(\|c, at\| async move { Ok(ControlFlow::Continue(())) }).await?`, `sub.schedule(w, id, Some(s::Cron::new(expr, tz)?), revision).backfill(n).await?` |
 | result | `await run.result(timeout=, max_interval=)` | `await run.result({ timeout, maxInterval })` | `run.result().timeout(d).max_interval(d).await?` |
 | drain | `await worker.drain(within=)` | `await worker.drain({ within })` | `worker.drain(d).await?`, `sub.worker(w).preset(p).drain(d).await?` |
+| settle | `await worker.settle()` | `await worker.settle()` | `worker.settle().await?`, `sub.worker(w).preset(p).settle().await?` |
 | worker | `async with sub.worker([a, b], preset=)`, `.serve()`, `await w.shutdown()`, `w.alive`, `w.error` | `await using w = sub.worker([a, b], { preset })`, `.serve()`, `await w.shutdown()`, `w.alive`, `w.error` | `sub.worker((a, b)).preset(p).start()?`, `.serve().await?`, `.shutdown().await?`, `.is_alive()`, `.error()` |
 
 In Rust, a workflow ends early only by returning `Err` of `rollback`, `continue_as_new` or `cancel`, which never return `Ok`; every other context call propagates with `?`. `publish`, which the core answers at once, is not `async`.
@@ -1347,6 +1388,65 @@ sub.schedule(nightly, "nightly", Some(s::Cron::new("0 3 * * *", "Europe/Zurich")
 - **What it published.** `run.read("schedule")` returns `revision`, `cron`, `tz`, `backfill`, `last` (the last fired instant), `recent` (the last 10 fired, oldest first), `skipped` (`count`, `oldest` and `newest` skipped instant) and `next`, the instants as `2026-11-16T02:00:00.000Z`; it is published when a config applies, `next` included, and at each fire. A `schedule` message from anything else than `sub.schedule` must hold exactly these config fields, or the run is blocked with `InvalidArgument`.
 - **Cost.** A fire is one wakeup at its timer: the plan's step, the fire's published value and the body's own work ([Architecture](architecture.md#workflow-verbs)).
 
+## I-32 Luau scripts
+
+In the Rust host, with the feature `luau-runner`, a workflow can be a script in [Luau](https://luau.org), run from its source: no compile step and no file. The feature builds Luau into the program, so building needs a C++ compiler. Python and TypeScript run source text already, and have no such runner.
+
+```rust
+use substantial::luau::{Kit, Limits, StepOptions};
+
+let limits = Limits { memory: 16 << 20, code_time: s::seconds(1) };
+let kit = Kit::new(limits)
+    .step_with("sh", StepOptions { timeout: Some(s::minutes(10)), ..Default::default() }, sh)
+    .signature("sh", "(command: string) -> string");
+let script = kit.script("review.luau", source)?;       // ConfigError, naming the line, for a script that cannot run
+let review = script.workflow("review").with_version(1);
+let worker = sub.worker((review.clone(), agent)).preset(s::Preset::Script).start()?;   // `agent`, the children it starts
+```
+
+```lua
+return function(c, input)
+  for state in c:iterate({ turn = 0, notes = {} }) do
+    state.turn += 1
+    local tests = c:start("agent", { task = "test" })
+    local style = c:start("agent", { task = "style" })
+    c:wait_until(function() return tests:done() and style:done() end, { timeout = hours(1) })
+    table.insert(state.notes, { head = c:sh("git rev-parse HEAD"), tests = tests:result() })
+    if state.turn == input.turns then return state.notes end
+  end
+end
+```
+
+**The kit** is what the embedder gives its scripts:
+
+- `step(name, f)` adds the step `c:<name>(..)`, an async function of up to six JSON arguments, recorded; `step_with` sets its `retry`, `timeout` and `heartbeat_timeout`. `function(name, f)` adds a global function, which runs again at every replay: it gives the same value for the same arguments and has no effect.
+- `module(name, source)` is what `require("<name>")` gives; a name may start with `@`.
+- `definitions()` gives the types of the verbs, the steps and the functions a script finds, as text for a type checker of Luau such as `luau-lsp`; `signature(name, "(a: T) -> R")` and `types(text)` complete it for the embedder's own. The checker is not part of the runner.
+- `script(name, source)` loads a script once. `script.workflow(name)` serves it, and `script.run(c, input)` runs it within a workflow of the embedder's own, which may find the source in its input: one workflow then serves every script.
+
+**In a script**, a verb is a method of `c`, under its name in Rust, options in a last table. Durations and times are numbers of seconds, `minutes(n)`, `hours(n)` and `days(n)` give them.
+
+| Verb | Gives |
+|---|---|
+| `c:receive(name, { timeout })`, `c:result(chain, { timeout })` | the value |
+| `c:send(chain, name, value, { id })`, `c:publish(key, value)` | nothing |
+| `c:start(workflow, input, { id, version, budget, abandon })`, `c:child(chain)` | a child, whose methods are `chain`, `done`, `result`, `send` and `cancel` |
+| `c:wait_until(f, { timeout })` | whether `f` held before the timeout; `f` asks `done` and reads the script's variables, and calls no other verb |
+| `for state in c:iterate(first, { upgrade }) do` | the state at each turn, changed in place; `return` or `break` ends the loop |
+| `c:sleep(seconds)`, `c:sleep_until(time)`, `c:now()`, `c:random()`, `c:uuid()` | as in the hosts |
+| `c:continue_as_new(input)`, `c:continue_as_new_to(workflow, input, { version })`, `c:cancel(reason)` | they do not return |
+| `c:patched(id)`, `c:cost()`, `c:chain()` | as in the hosts |
+
+- Handlers, sagas, polls, schedules and parallel steps are not offered. Children run at the same time.
+- **What a script reaches**: the verbs, the kit, and `string`, `table`, `math`, `bit32`, `buffer`, `utf8`, `vector` and the base functions of Luau, those excepted that a replay cannot repeat, `math.random` among them. There is no clock, thread, file, network, `getfenv` or `loadstring`; `os.time` and `math.random` raise an error that names the verb to use instead. `print` writes to the run's log. `sin`, `exp` and the other functions of `math` that come from the system, and `x ^ y`, may differ in their last digit from a machine to another: give a result of theirs to a step before the script depends on it.
+- **Values** are JSON. An empty table is a list, unless it came from a JSON object, was made by `object()`, or is an input or a loop's state. A JSON null reads as `nil`, and as `null` inside a list. A table with both fields and items, a list with a hole, a NaN or a function is refused with its place.
+- **Walking a table**, with `for .. in`, `pairs` or `next`, gives its numbers in order, then its texts in order. A table whose keys are tables or functions has no order that two replays share, and walking it is an error.
+- **Errors.** `fail(kind, message)` fails the run. `pcall` gives a failure of a verb as a value with `kind`, `message` and `cause`, and `error(e)` raises it again unchanged; a cancel, a continuation and the end of the worker pass through it. Any other error of the script blocks the run (I-20) until a corrected script replays it. Every message starts with the script's name and line: `review.luau:7: `.
+- **Bounds.** Past `memory`, for one replay, or past `code_time`, the processor time between two verbs that the run records, the run blocks with an error the script cannot catch, and the worker goes on. Verbs that record nothing, such as a `wait_until` that already holds, count together. A value that would take more than `memory` as JSON in the program is refused.
+- **Trying a change.** `run.try_with(script.workflow("review")).await?` replays the last run of a chain with the new code, without running a step or writing: `Trial::Same`, `Trial::Differs` with the call that differs and its line, or `Trial::Fails` with an error that would block the run. What the code does past the history, its end included, is its own and is not compared. It compares the arguments of steps, the inputs of children, and the values sent and published. It takes any workflow of the Rust host, whose own steps record no arguments to compare.
+
+The decisions are in [the Luau notes](decisions/luau-workflows.md).
+
 ## I-22 For implementers
 
 ### I-23 The core
@@ -1355,9 +1455,9 @@ The core, shipped compiled as `substantial.wasm`: no I/O, no clock and no random
 
 | Machine | Opened with | Requests | Responses |
 |---|---|---|---|
-| run, one per replay | `RunInput`: the chain's current run, its start, its history (a retry's or a reset's resumed events, then the run's segments), the messages the head holds and those served, settings, seed, the namespace's prefix, the chain's cost, and `claim` when the agent holds no lease of the run | `call`, `step_ended`, `satisfied`, `stored`, `claimed`, `resume`, `next` | `called`, `next`, `done` |
+| run, one per replay | `RunInput`: the chain's current run, its start, its history (a retry's or a reset's resumed events, then the run's segments), the messages the head holds and those served, the children its earlier runs started whose end none consumed, `strict` for a trial, settings, seed, the namespace's prefix, the chain's cost, and `claim` when the agent holds no lease of the run | `call`, `step_ended`, `satisfied`, `stored`, `claimed`, `resume`, `next` | `called`, `next`, `done` |
 | agent, one per worker | `AgentConfig` | `next`, `feed`, `commit`, `claim`, `replay_ended`, `wake`, `wake_workflow`, `shutdown`, `drain`, `reserve`, `started`, `unreserve` | `command` (`scanned` among them), `reserved`, `done` |
-| plan, one per client action | `PlanInput`: `send`, `create`, `open`, `start`, `result`, `status`, `cancel`, `read`, `runs`, `history`, `retry` | `next`, `feed` | `step` (a `StoreOp`, or the outcome: `sent`, `opened`, `started`, `result`, `status`, `read`, `runs`, `history`, `retried`), `done` |
+| plan, one per client action | `PlanInput`: `send`, `create`, `open`, `start`, `result`, `status`, `cancel`, `read`, `runs`, `history`, `retry`, `changes`, `snapshot`, `import` | `next`, `feed` | `step` (a `StoreOp`, or the outcome: `sent`, `opened`, `started`, `result`, `status`, `read`, `runs`, `history`, `retried`, `changes`, `snapshot`, `imported`), `done` |
 
 The `runs` plan answers in pages: a `runs` step holds a `page` of `RunInfo`, and the `next` after it goes on, until `end` (or `failed`). Every other plan's outcome is its last step. Every plan reads a chain's head with one get, a later run's id with one more through its pointer. `create` and `open` answer `opened`: `open`, `layout_error` (no namespace, or a layout this core does not know), on which the host raises `LayoutError`, `config_error` (a namespace of Substantial 0.3, or a store that failed a probe, I-26), on which it raises `ConfigError` with the message, or `failed`. `result` answers the end, or `not_ended` with the chain's current run and `result_key`, the head's key under the namespace, on which a host holds its waiting listing between polls on a store whose listings wait: no host builds a key itself. A `history` event's `data` is the event's fields as JSON, rendered by the core so every host gives the same. A run machine's `RunInput.start.line`, set on a retry, is the run the host builds step keys from instead of the run's own id. A run the code ends by letting a step's `StepFailed` through ends with the failure the core resolved the step with, its details `{"step", "attempts", "error"}` unchanged: `retry` finds the step to run again by them.
 
@@ -1365,7 +1465,7 @@ Every response may instead be `error`, a `CoreError` (`NON_DETERMINISM`, `INVALI
 
 Randomness comes from the host. A worker gives its agent 32 bytes of its OS CSPRNG (`AgentConfig.seed`), from which each replay gets a seed of its own, for its run and segment (`RunInput.seed`, 32 bytes), and the worker's phase, its first idle wait, from the seed alone. `random` and `uuid` draw from a ChaCha20 generator seeded with it, live only: a replay returns the recorded values. A uuid is a version 4 UUID, 122 of its bits random. The ULIDs of `start` and `send` come from the host.
 
-The run machine. The host's scheduler makes the code's calls in order (`Call`: steps, sleeps, waits, receives, binds, starts, sends, cancels of a child (`Call.cancel`, handled as a send whose name is `substantial.cancel`, toward a child of the run only), awaits of a chain (`Call.chain_result`: the host performs the create of the watcher key among the `store` operations, and the end comes as a `substantial.watched` message the core consumes itself), publishes, sagas, rollbacks, `iterate`, the clock, random and uuid builtins, the end), runs the code until it is quiescent, then asks for `next`:
+The run machine. The host's scheduler makes the code's calls in order (`Call`: steps, sleeps, waits, receives, binds, starts, sends, cancels of a child (`Call.cancel`, handled as a send whose name is `substantial.cancel`, toward a child of the run only), children of an earlier run (`Call.child`, answered with the run at once, or left pending until its end is read from its head and recorded), awaits of a chain (`Call.chain_result`: the host performs the create of the watcher key among the `store` operations, and the end comes as a `substantial.watched` message the core consumes itself), publishes, sagas, rollbacks, `iterate`, the clock, random and uuid builtins, the end), runs the code until it is quiescent, then asks for `next`:
 
 | `Next` | The host |
 |---|---|
@@ -1392,6 +1492,7 @@ The agent machine answers `next` with an `AgentCommand`:
 | `stop_replay` | stops a replay whose lease was taken over, or whose lease's `cas` found the head changed since its read, before its attempt starts |
 | `wait_until` | waits until that time, a store answer or a local wake |
 | `scanned` | nothing: an observer's `Scan` event, then `next` again |
+| `held` | a due run the agent leaves alone, as another worker holds its lease until the time it names: the host keeps the last of each chain for `settle()`, then `next` again |
 | `stop` | the worker has shut down |
 
 Every `called` and `next` says with `live` whether the replay has walked the whole recorded history; before the first, the code is live exactly when the history is empty. The host writes the code's logs only while it is live. A step call's `called` holds its occurrence, which the host puts in the step key. After `deliver` and `child_ended` alike, the host evaluates the `wait_until` predicates before the next `next`.
@@ -1413,6 +1514,7 @@ A `start` in a process whose worker serves the run asks its agent first: `reserv
 A client's `send` and `cancel` plans take `ord`, a ULID the host draws from its monotonic generator per call, which orders the message's due entry `queues/<workflow>/due/19700101t000000000z~<chain>~m<ord>-<id>`, holding its body; a send without `id` uses it as its id. `<ord>-<id>` is the message's key in its chain, as history events, `carried` and `runs` show it. A plan's `no_chain` outcome holds the chain, and `run_exists` the id.
 
 A replay dropped, after `committed` with `won` false or `stop_replay`, is reported with `replay_ended` (`dropped`), as one that ended is (`idle`). `step_ended` and `satisfied` for a call that is not a step or a wait answer `INVALID`; for one already resolved, they are ignored. A child result for a run that is not a child, a saga end for a saga not open, a step of a saga not open, and an `iterate` or a continuation whose state is not an object answer `INVALID` too.
+Two fields say what the code did beyond the calls themselves. `StepOptions.args`, a step's arguments as JSON, absent when the host does not see them, is recorded with each outcome of the step. `Bind.counts` says that a binding only counts the messages of its name, as a `receive` with a timeout does, and does not read them: at a continuation, a message bound this way alone goes to the next run. With `RunInput.strict`, a call that gives other values than the one recorded, a step's arguments, a child's input, a message or a published value, diverges as another call does: a host tries new code on a history with it, and never serves a run so.
 
 The host loop, in Rust:
 

@@ -83,6 +83,12 @@ message RunInput {
   // The agent holds no lease of the run: the machine answers Next.claim before the first step
   // attempt it starts, and a replay that starts none runs without one.
   bool claim = 15;
+  // The children the chain's earlier runs started whose end none of them consumed: the run may ask
+  // for them (Call.child), and their ends arrive as those of its own.
+  repeated string children = 16;
+  // New code tried on a history: a call that gives other values than the one recorded, a step's
+  // arguments, a child's input, a message or a published value, diverges as another call does.
+  bool strict = 17;
 }
 
 message RetryPolicy {
@@ -102,6 +108,8 @@ message StepOptions {
   optional uint64 saga = 4;
   // Set for an undo only: the occurrence of the step it undoes.
   optional uint64 occurrence = 5;
+  // The step's arguments, JSON, recorded with its outcomes; absent when the host does not know them.
+  layout.v1.Value args = 6;
 }
 
 message End {
@@ -142,6 +150,9 @@ message Call {
   }
   message Bind {
     repeated string names = 1;
+    // A receive with a timeout looks at the messages of its name without taking them: one that no
+    // receive takes goes to the next run at a continuation, where a handler's messages do not.
+    bool counts = 2;
   }
   message Start {
     string workflow = 1;
@@ -208,6 +219,11 @@ message Call {
     ChainResult chain_result = 22;
     // c.patched(id): answered with a JSON boolean, recorded as a patched event when live.
     string patched = 23;
+    // A child a run of the chain started, by its chain (c.child): answered with run at once when its
+    // end was not consumed before this run, or this run consumed it; else pending, its end read from
+    // its head once and recorded, then resolved with its chain after a child_ended. RunNotFound for a
+    // chain that is no child of this one, or one past its retention.
+    string child = 24;
   }
 }
 
@@ -319,8 +335,8 @@ message Next {
     Commit commit = 4;
     WaitSteps wait_steps = 5;
     Idle idle = 6;
-    // A child's chain ended, its substantial.ended consumed: the run its start answered. The
-    // child's result calls resolve after it.
+    // A child's chain ended, its substantial.ended consumed, or its end read for a Call.child: the
+    // run its start answered. The child's result calls resolve after it.
     string child_ended = 7;
     // An operation of a workflow's send, reads of the chain it sends to, or of a c.result's
     // registration, reads and the create of its watcher key, before the replay goes on: the host

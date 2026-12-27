@@ -711,3 +711,41 @@ async fn a_workflow_send_the_core_refused_creates_nothing() {
         );
     }
 }
+
+/// A predicate that reads a child holds the context, which leads to the wait and its predicate.
+#[tokio::test]
+async fn a_suspended_run_leaves_nothing_of_its_replay_in_memory() {
+    let held = Arc::new(());
+    let mark = held.clone();
+    let child =
+        Workflow::without_input(
+            "held",
+            |c: Context| async move { c.receive::<u32>("go").await },
+        );
+    let started = child.clone();
+    let parent = Workflow::without_input("holds", move |c: Context| {
+        let (mark, child) = (mark.clone(), started.clone());
+        async move {
+            let child = c.start(&child, ()).await?;
+            let (handler, handled) = (c.clone(), mark.clone());
+            c.handle("note", move |_: u32| {
+                let _ = (&handler, &handled);
+            })?;
+            c.wait_until(move || {
+                let _ = &mark;
+                child.done()
+            })
+            .await?;
+            Ok(())
+        }
+    });
+    let store = Arc::new(internal::MemoryStore::open("held").unwrap());
+    let sub = internal::create(store).await.unwrap();
+    let worker = script(&sub, (parent.clone(), child)).start().unwrap();
+    let run = sub.start(&parent, ()).await.unwrap();
+    let suspended = async || run.status().await.unwrap() == RunStatus::Suspended;
+    eventually("the wait", suspended).await;
+    worker.shutdown().await.unwrap();
+    drop((parent, worker));
+    assert_eq!(Arc::strong_count(&held), 1);
+}

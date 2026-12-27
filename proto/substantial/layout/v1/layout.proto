@@ -2,7 +2,7 @@
 // marker, substantial.json, and its empty markers is one of these messages in protobuf binary
 // encoding: runs/<id> a Run, a message's due entry a Message. The core alone encodes them, for every
 // host, so the bytes are the same everywhere: no map fields, whose order would vary.
-// § sqbjc1adw@k9a7f
+// § sqbjc1adw@bx7c3
 syntax = "proto3";
 
 package substantial.layout.v1;
@@ -136,6 +136,8 @@ message Step {
   Value value = 4;
   // What the attempt charged, sorted by currency.
   repeated Amount charges = 5;
+  // The step's arguments, JSON, where the host gave them.
+  Value args = 6;
 }
 
 message StepRetry {
@@ -148,6 +150,7 @@ message StepRetry {
   // The step's deadline, Retry(deadline=): its first attempt's start plus the deadline, past which
   // no attempt starts; absent for a step without one.
   Time deadline = 7;
+  Value args = 8;
 }
 
 message StepFailed {
@@ -156,6 +159,7 @@ message StepFailed {
   uint32 attempt = 3;
   Failure error = 4;
   repeated Amount charges = 5;
+  Value args = 6;
 }
 
 message Timer {
@@ -471,4 +475,16 @@ message Head {
   // The start of the chain's first run, once the head holds a later run: a start of the chain's
   // id compares with it, whatever became of that run's archive.
   Start first = 19;
+  // The runs of the chain before this one, the latest last, at most 64: what tells an import that a
+  // copy of the chain held elsewhere is one this head goes on from.
+  repeated Lineage lineage = 20;
+  // The rest marker exists since an earlier run of the chain, of the same workflow: what this run's
+  // first segment records as its own (Segment.rest).
+  bool rest = 21;
+}
+
+// A run and its digests, 8 bytes each: before its first segment, then after each.
+message Lineage {
+  string run = 1;
+  bytes digests = 2;
 }

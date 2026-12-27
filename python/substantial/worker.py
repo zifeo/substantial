@@ -12,6 +12,7 @@ from typing import Any
 
 from substantial._proto import agent, boundary, layout, run
 from substantial.clock import REAL, Clock, Inbox
+from substantial.copies import Held, Settled
 from substantial.core import Core
 from substantial.cost import Prices
 from substantial.durations import millis
@@ -216,6 +217,8 @@ class Worker:
         self._served = False
         self._stopping = False
         self._drain_until: int | None = None
+        # The runs due that a drain left to the workers that hold them, until it replays one.
+        self._held: dict[str, Held] = {}
         # The inbox of the loop that reserved each run, which alone knows the reservation.
         self._reserved: dict[str, Inbox[tuple[Any, ...]]] = {}
 
@@ -358,7 +361,7 @@ class Worker:
         of a crashed worker whose claim expires by then, then stops as `shutdown` does once
         nothing is due by then and nothing is in flight; raises the worker's error if it died.
         Starts the worker if it was not."""
-        # § cjtegwkna@jf3fn
+        # § cjtegwkna@p4tpf
         if not isinstance(within, timedelta) or within < timedelta(0):
             raise InvalidArgument(f"within is a timedelta, not negative, not {within!r}")
         task = self._task if self._task is not None else self._start()
@@ -373,9 +376,17 @@ class Worker:
             raise
         # § end cjtegwkna.a
 
+    async def settle(self) -> Settled:
+        """Drains what is due now, and says which of it another worker holds: once it returns,
+        every other run it serves, those its own work started included, has ended, is blocked,
+        or waits on a message or on a later time. The worker has stopped then, as after `drain`."""
+        # § z9vdfgcg9@x03m0
+        await self.drain(within=timedelta(0))
+        return Settled(list(self._held.values()))
+
     async def serve(self) -> None:
         """Runs until a SIGTERM or a Ctrl-C (SIGINT), or until cancelled, then shuts down."""
-        # § dh7y75pvn.a@h376x
+        # § dh7y75pvn.a@2ryhs
         task = self._start()
         loop = asyncio.get_running_loop()
         # § one k6m3smdpk@gp4bt
@@ -452,6 +463,7 @@ class Worker:
                     task.add_done_callback(ops.discard)
                 elif which == "replay":
                     r = command.replay
+                    self._held.pop(r.run, None)
                     replays.spawn(r.run, r.input, r.due_at if r.HasField("due_at") else None)
                     self._served = True
                 elif which == "committed":
@@ -464,6 +476,9 @@ class Worker:
                     replays.release(command.release)
                 elif which == "claimed":
                     replays.claimed(command.claimed)
+                elif which == "held":
+                    h = command.held
+                    self._held[h.run] = Held(h.run, h.worker, time_of(h.until))
                 elif which == "scanned":
                     scanned = command.scanned
                     self._metering.tell(Scan(workflow=scanned.workflow, due=scanned.due))
@@ -482,7 +497,7 @@ class Worker:
                         await clock.wait({events.signal()}, at)
                     if events.empty():
                         if past_grace and clock.elapsed() >= grace_ends:  # type: ignore[operator]
-                            # § dh7y75pvn.b@h25cf
+                            # § dh7y75pvn.b@dxk7k
                             replays.stop_all()
                             grace_ends = clock.elapsed() + grace
                         continue
@@ -512,7 +527,7 @@ class Worker:
                     elif kind == "drain":
                         machine.drain(layout.Time(ms=event[1]))
                     elif kind == "shutdown" and grace_ends is None:
-                        # § dh7y75pvn@phegm
+                        # § dh7y75pvn@fwpzz
                         grace = millis(self._settings.shutdown_grace)
                         grace_ends = clock.elapsed() + grace
                         machine.shutdown()

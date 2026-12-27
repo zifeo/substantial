@@ -2,7 +2,7 @@
 -- ?1 is the namespace, always empty as the database is one, and ?2 the key. Instants are
 -- milliseconds since the epoch.
 
--- § fzg7hw4g5.a@g727b
+-- § fzg7hw4g5.a@13qy7
 -- name: schema
 CREATE TABLE version (version INTEGER NOT NULL);
 INSERT INTO version VALUES (1);
@@ -14,6 +14,8 @@ CREATE TABLE objects (
   PRIMARY KEY (ns, key)
 ) WITHOUT ROWID;
 CREATE INDEX objects_expires_at ON objects (ns, expires_at) WHERE expires_at IS NOT NULL;
+-- With row ids: a table without holds at most about a quarter of a page in a row, so each part of
+-- 1 KiB would take a page of its own, of 4 KiB.
 CREATE TABLE parts (
   ns TEXT NOT NULL,
   key TEXT NOT NULL,
@@ -21,7 +23,7 @@ CREATE TABLE parts (
   data BLOB NOT NULL,
   PRIMARY KEY (ns, key, n),
   FOREIGN KEY (ns, key) REFERENCES objects ON DELETE CASCADE
-) WITHOUT ROWID;
+);
 
 -- § end fzg7hw4g5.a
 

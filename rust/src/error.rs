@@ -65,7 +65,7 @@ impl From<Failure> for layout::Failure {
     }
 }
 
-// § rabbgjpb2@yjk5x
+// § rabbgjpb2@ry8t2
 /// The errors of I-20 the host raises so far, and the host's own failures around the core.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -125,6 +125,14 @@ pub enum Error {
     RunNotFound { chain: String },
     #[error("id {id} is taken by another workflow, version or input")]
     RunExists { id: String },
+    /// `Run::snapshot` of a chain that a worker runs, or `Substantial::import` onto one that a worker
+    /// holds, `chain` or a child it waits on.
+    #[error("chain {chain} is not at rest: {message}")]
+    NotAtRest { chain: String, message: String },
+    /// `Substantial::import` of a snapshot that does not go on from the copy of the chain that is
+    /// there: nothing was written.
+    #[error("import refused: {0}")]
+    ImportRefused(Box<crate::client::Apart>),
     /// The run ended failed or cancelled. `cause` is the `StepFailed` cause of the step that
     /// failed it, else `None`; both boxed, so that every `Result` stays small.
     #[error("run {run} {status}: {error}{}", version_hint(.error))]
@@ -233,6 +241,11 @@ impl Error {
                 chain: chain.clone(),
             },
             Error::RunExists { id } => Error::RunExists { id: id.clone() },
+            Error::NotAtRest { chain, message } => Error::NotAtRest {
+                chain: chain.clone(),
+                message: message.clone(),
+            },
+            Error::ImportRefused(apart) => Error::ImportRefused(apart.clone()),
             Error::RunFailed {
                 run,
                 status,

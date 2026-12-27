@@ -33,7 +33,7 @@ impl Context {
     }
 
     /// The state a loop starts from: `init`, or the one a previous run of the chain carried.
-    pub(super) fn iteration<S: Serialize + DeserializeOwned>(&self, init: S) -> Result<S> {
+    pub(crate) fn iteration<S: Serialize + DeserializeOwned>(&self, init: S) -> Result<S> {
         let initial = json(argument_json(&init, "the state of iterate")?)?;
         match self.shared.call(Call::Iterate(initial))? {
             // § one hy3f1z5jj@zt7m7
@@ -44,7 +44,7 @@ impl Context {
 
     /// A loop's boundary: past the threshold, or with `upgrade` once the worker serves a higher
     /// version, the error that continues the run as new with the chain's input and `state`.
-    pub(super) fn boundary<S: Serialize>(&self, state: &S, upgrade: bool) -> Result<()> {
+    pub(crate) fn boundary<S: Serialize>(&self, state: &S, upgrade: bool) -> Result<()> {
         // § hy3f1z5jj@4anjy
         if self.past_threshold(upgrade)? {
             // § hy3f1z5jj.b@dmrhc
@@ -82,6 +82,20 @@ impl Context {
     /// The run keeps its version.
     pub async fn continue_as_new(&self, input: impl Serialize) -> Error {
         continuation(None, None, input)
+    }
+
+    /// As `continue_as_new_to`, into the workflow a script names.
+    #[cfg(feature = "luau-runner")]
+    pub(crate) fn continue_as_new_named(
+        &self,
+        workflow: String,
+        version: Option<u32>,
+        input: impl Serialize,
+    ) -> Error {
+        match crate::names::check_key("workflow name", &workflow) {
+            Ok(_) => continuation(Some(workflow), version, input),
+            Err(e) => e,
+        }
     }
 
     /// As `continue_as_new`, the next run being of `workflow`, with its version or without one.

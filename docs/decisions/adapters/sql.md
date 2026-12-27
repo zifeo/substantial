@@ -26,6 +26,8 @@ A head holds its run whole, so each commit hands the store the whole head again.
 
 The adapter can use that without reading what the bytes mean: it cuts a value in parts of one size, and the database writes the parts that differ from those it holds. With parts of 1 KiB the same run wrote 365 KB, and 653 KB with 2 KiB, 1.6 MB with 8 KiB. What follows the segments in a head, its inbox and its published values, moves with each new segment and is written again, so a run that publishes much gains less. A somewhat slower SQL store is the price of the shared structure, a log that grows with the square of a run is not. A store also sends only the parts that differ where it knows them ([ksfa1x0et](kept-values.md#ksfa1x0et)).
 
+SQLite holds in a row of a table without row ids about a quarter of a page at most, so a part of 1 KiB took a page of 4 KiB to itself. In a table with row ids three parts share a page: a loop of 150 turns, compressed at each, went from 537 to 164 MB, for 118 MB of values.
+
 **§ <a id="d4bn4dmmm">d4bn4dmmm</a> A SQL store cuts each value in parts of 1 KiB, and a write to a key stores the parts that differ from those the key holds.**
 
 - (a) A get answers the parts and the ETag of one write, read from one snapshot of the database.

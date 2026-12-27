@@ -2,7 +2,7 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use serde::de::DeserializeOwned;
+use serde::de::{DeserializeOwned, IgnoredAny};
 
 use super::context::Context;
 use super::decode;
@@ -74,6 +74,16 @@ impl Context {
     /// Binds every handler of `handlers` at once: the messages of their names consumed so far, in
     /// the order they arrived across names, then each new one.
     pub fn handle_all(&self, handlers: Handlers) -> Result<()> {
+        self.bind(handlers, false)
+    }
+
+    /// Has `f` called at each message of `name`, which stays unread: a compression carries it to
+    /// the next run unless a `receive` took it.
+    pub(super) fn count(&self, name: &str, mut f: impl FnMut() + Send + 'static) -> Result<()> {
+        self.bind(Handlers::new().on(name, move |_: IgnoredAny| f()), true)
+    }
+
+    fn bind(&self, handlers: Handlers, counts: bool) -> Result<()> {
         let Handlers(mut handlers) = handlers;
         let names: Vec<String> = handlers.iter().map(|(n, _)| n.clone()).collect();
         for name in &names {
@@ -88,12 +98,12 @@ impl Context {
                 "{name:?} is handled twice in one handle_all"
             )));
         }
-        let call = Call::Bind(b::call::Bind { names });
+        let call = Call::Bind(b::call::Bind { names, counts });
         let past = match self.shared.call(call)? {
             Called::Messages(m) => m.messages,
             other => return Err(Error::Protocol(format!("bind answered {other:?}"))),
         };
-        // § aeby9bgqd@x9czm
+        // § aeby9bgqd@ahz2c
         for m in &past {
             let (_, h) = handlers
                 .iter_mut()

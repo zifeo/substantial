@@ -21,12 +21,13 @@ use substantial::wasm::{Limits, Module, StepState, TICK};
 use substantial::{Error, Observed, RunStatus};
 
 /// The Wasm workflows of `substantial`'s examples: the others are native programs.
-const EXAMPLES: [&str; 7] = [
+const EXAMPLES: [&str; 8] = [
     "bounds",
     "edges",
     "failures",
     "receive_with_timeout",
     "same_source",
+    "shared_verbs",
     "sleep_then_step",
     "verbs",
 ];
@@ -123,12 +124,16 @@ async fn a_wasm_workflow_sleeps_then_steps_replayed_from_its_history() {
     }
 }
 
-/// The events of `run`'s history, each its kind and its fields but for the times it holds.
+/// The events of `run`'s history, each its kind and its fields but for the times it holds, and for
+/// the arguments of a step, which only a Wasm workflow gives the host.
 async fn events<O>(run: &substantial::Run<O>) -> Vec<(String, serde_json::Value)> {
     (run.history().await.unwrap().into_iter())
-        .map(|e| match e.kind.as_str() {
+        .map(|mut e| match e.kind.as_str() {
             "timer" | "fired" => (e.kind, serde_json::Value::Null),
-            _ => (e.kind, e.data),
+            _ => {
+                e.data.as_object_mut().unwrap().remove("args");
+                (e.kind, e.data)
+            }
         })
         .collect()
 }
@@ -138,7 +143,7 @@ async fn one_source_runs_natively_and_as_a_wasm_workflow_alike() {
     let module = Module::new(&component("same_source"), BOUNDS, |_| Ok(())).unwrap();
     for ns in namespaces() {
         let sub = internal::create(ns.store).await.unwrap();
-        // § c7aw13gws@b9zzj
+        // § c7aw13gws@6f3s2
         let wasm = module.workflow("greeting-wasm");
         let worker = script(&sub, (same_source::greeting, wasm.clone()))
             .start()
@@ -163,6 +168,70 @@ async fn one_source_runs_natively_and_as_a_wasm_workflow_alike() {
     }
 }
 
+/// The calls of `shared_verbs`, in Luau.
+#[cfg(feature = "luau-runner")]
+const SHARED_VERBS: &str = r#"
+    return function(c, input)
+      local before = c:now()
+      c:sleep(1)
+      c:sleep_until(before + 2)
+      c:publish("at", 1)
+      local patched = c:patched("new")
+      local ok, e = pcall(function() return c:receive("none", { timeout = 1 }) end)
+      c:send(c:chain(), "word", "sent", { id = "w" })
+      local drawn = c:random() < 1 and #c:uuid() == 36
+      local greeting = c:greet(input.name)
+      local word = c:receive("word")
+      return {
+        greeting = greeting, word = word, late = not ok and e.kind == "WaitTimeout",
+        patched = patched, drawn = drawn,
+      }
+    end
+"#;
+
+/// One history serves both runners: each goes on from what the other recorded, call for call, with
+/// the same values and the same arguments of steps.
+#[cfg(feature = "luau-runner")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_script_and_a_wasm_workflow_replay_each_others_history() {
+    use substantial::luau;
+    let module = Module::new(&component("shared_verbs"), BOUNDS, |_| Ok(())).unwrap();
+    let limits = luau::Limits {
+        memory: BOUNDS.memory,
+        code_time: BOUNDS.code_time,
+    };
+    let kit = luau::Kit::new(limits).step("greet", |name: String| async move {
+        Ok::<_, std::io::Error>(format!("hello {name}"))
+    });
+    let script_of = kit.script("shared.luau", SHARED_VERBS).unwrap();
+    let store = Arc::new(internal::MemoryStore::open("shared-verbs").unwrap());
+    let sub = internal::create(store).await.unwrap();
+    let flows = [module.workflow("shared"), script_of.workflow("shared")];
+    let mut told = Vec::new();
+    for (i, flow) in flows.iter().enumerate() {
+        let worker = script(&sub, flow.clone()).start().unwrap();
+        let input = serde_json::json!({ "name": "ada" });
+        let run = sub.start(flow, input).id(&format!("r{i}")).await.unwrap();
+        let ended = run.result().raise_on_block().timeout(LONG).await.unwrap();
+        worker.shutdown().await.unwrap();
+        assert_eq!(
+            ended,
+            serde_json::json!({
+                "greeting": "hello ada", "word": "sent", "late": true, "patched": true, "drawn": true,
+            })
+        );
+        let other = flows[1 - i].clone();
+        assert_eq!(run.try_with(other).await.unwrap(), substantial::Trial::Same);
+        let kinds = run.history().await.unwrap().into_iter();
+        told.push(
+            kinds
+                .map(|e| (e.kind, e.data["args"].clone()))
+                .collect::<Vec<_>>(),
+        );
+    }
+    assert_eq!(told[0], told[1]);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_wasm_workflow_receives_a_message_or_its_timeout_passes() {
     let module = Module::new(&component("receive_with_timeout"), BOUNDS, |_| Ok(())).unwrap();
@@ -185,7 +254,7 @@ async fn a_wasm_workflow_receives_a_message_or_its_timeout_passes() {
 
 #[test]
 fn a_wasm_workflow_importing_what_no_one_gives_is_refused() {
-    // § de970qkh4@5syf7
+    // § de970qkh4@293j3
     let refused = Module::new(&component("sleep_then_step"), BOUNDS, |_| Ok(()));
     let Err(Error::ConfigError(message)) = refused else {
         panic!("a module whose counter no one gives is loaded");
@@ -323,7 +392,7 @@ async fn a_wasm_workflow_reads_a_double_with_the_same_bits() {
     run.send("doubles", &given).await.unwrap();
     let read = run.result().timeout(LONG).await.unwrap();
     let read: Vec<&str> = read.as_str().unwrap().split(' ').collect();
-    // § e1dc4dar4.b@7gdfe
+    // § e1dc4dar4.b@swdd1
     let changed = (bits.iter().chain(&bits).zip(&read))
         .filter(|(a, b)| a != *b)
         .count();
@@ -421,7 +490,7 @@ async fn a_workflow_of_the_embedder_runs_the_wasm_workflows_its_runs_name() {
         let shelf = Shelf::default();
         let workflow = by_name(shelf.clone());
         let worker = script(&sub, workflow.clone()).start().unwrap();
-        // § c53nbqaa7@khanb
+        // § c53nbqaa7@zebem
         // Loaded once the worker serves: what a Wasm workflow published later is.
         let bumps = Arc::new(AtomicU32::new(0));
         let greeter = sleep_then_step(bumps.clone());
@@ -479,7 +548,7 @@ async fn a_wasm_run_ends_on_another_worker_that_loads_its_module_anew() {
         })
         .await;
         worker.shutdown().await.unwrap();
-        // § c53nbqaa7.a@w4th4
+        // § c53nbqaa7.a@m5zcn
         // Another process: its own module, loaded anew from the same bytes.
         let greeter = sleep_then_step(bumps_second.clone());
         (second.lock().unwrap()).insert("sleep_then_step".into(), greeter);

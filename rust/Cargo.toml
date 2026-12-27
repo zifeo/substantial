@@ -27,6 +27,9 @@ postgres = ["dep:tokio-postgres", "dep:tokio-postgres-rustls", "dep:rustls", "de
 # `substantial::wasm`, the Wasm runner: Wasm workflows, compiled to WebAssembly components,
 # loaded at run time. It brings wasmtime's compiler, Cranelift, into the program.
 wasm-runner = ["wasmtime/cranelift", "wasmtime/component-model", "wasmtime/async"]
+# `substantial::luau`, the Luau runner: workflows written in Luau, run from their source. It builds
+# Luau, so it needs a C++ compiler.
+luau-runner = ["dep:mlua", "dep:cpu-time"]
 
 [dependencies]
 serde = { version = "1.0.229", features = ["derive"] }
@@ -47,9 +50,11 @@ base64 = { version = "0.23", optional = true }
 bytes = "1.11.1"
 chrono = { version = "0.4.34", default-features = false, features = ["std"] }
 chrono-tz = "0.10.4"
+cpu-time = { version = "1", optional = true }
 crc16 = { version = "0.4", optional = true }
 futures = "0.3.31"
 hex = "0.4.3"
+mlua = { version = "0.12.3", optional = true, features = ["async", "luau", "send"] }
 prost = "0.14"
 rand = "0.10"
 redis = { version = "1.8.5", optional = true, default-features = false, features = ["script", "tokio-comp", "tokio-rustls-comp"] }
@@ -109,6 +114,10 @@ name = "verbs"
 crate-type = ["cdylib"]
 
 [[example]]
+name = "shared_verbs"
+crate-type = ["cdylib"]
+
+[[example]]
 name = "same_source"
 crate-type = ["cdylib"]
 
@@ -121,6 +130,10 @@ crate-type = ["cdylib"]
 name = "wasm_verb"
 harness = false
 required-features = ["wasm-runner"]
+
+[[example]]
+name = "cross"
+required-features = ["luau-runner"]
 
 [[test]]
 name = "ambient"
@@ -161,6 +174,22 @@ required-features = ["postgres"]
 [[test]]
 name = "wasm"
 required-features = ["wasm-runner"]
+
+[[test]]
+name = "luau"
+required-features = ["luau-runner", "testing"]
+
+[[test]]
+name = "luau_proofs"
+required-features = ["luau-runner", "testing"]
+
+[[test]]
+name = "luau_parity"
+required-features = ["luau-runner", "testing"]
+
+[[test]]
+name = "luau_memory"
+required-features = ["luau-runner", "testing"]
 
 [[test]]
 name = "children"
@@ -244,6 +273,14 @@ required-features = ["testing"]
 
 [[test]]
 name = "drain"
+required-features = ["testing"]
+
+[[test]]
+name = "copies"
+required-features = ["testing"]
+
+[[test]]
+name = "child_handles"
 required-features = ["testing"]
 
 [[test]]

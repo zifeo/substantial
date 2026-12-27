@@ -123,6 +123,8 @@ impl Harness {
             }),
             cost: Some(layout::Cost::default()),
             highest_version: None,
+            children: Vec::new(),
+            strict: false,
         }
     }
 

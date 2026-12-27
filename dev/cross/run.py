@@ -7,9 +7,10 @@ client reads that type and the meter, limit and amount used from its result and 
 the client configures the schedule of a run of `ticks` the worker serves, waits for the config it
 publishes, and checks that the same call does nothing and an older revision is refused. Then a run
 of the third host's `watch-<language>`, served by that host's watcher, awaits the end of a run the
-client started and the worker serves. Then each host starts the same id, without a budget, with
-the same input written its own way, keys in
-another order or `200.0` for `200`, and must get the same run, the input being canonical JSON.
+client started and the worker serves. The workflows written in Luau, which a Rust worker serves
+from their source, are run by a client of each host, their watcher in Luau too. Then each host
+starts the same id, without a budget, with the same input written its own way, keys in another
+order or `200.0` for `200`, and must get the same run, the input being canonical JSON.
 Uses a `file:` and a `sqlite:` store, the S3 one `SUBSTANTIAL_S3_URL` names, the Redis one
 `SUBSTANTIAL_REDIS_URL` names and the Postgres one `SUBSTANTIAL_POSTGRES_URL` names, those of
 dev/compose.yaml at the URLs of dev/stores.env unless the environment sets them.
@@ -48,7 +49,7 @@ def output(*cmd: str) -> str:
 
 
 def commands() -> dict[str, list[str]]:
-    features = "redis,sqlite,postgres"
+    features = "redis,sqlite,postgres,luau-runner"
     subprocess.run(
         ["cargo", "build", "-q", "-p", "substantial", "--example", "cross", "--features", features],
         cwd=ROOT,
@@ -109,8 +110,12 @@ def fresh_url(variable: str) -> str:
 
 
 def pair(cmds: dict[str, list[str]], client: str, worker: str, url: str, logs: Path) -> str | None:
-    """Runs one pair, with the third host's watcher; the reason it failed, or None."""
-    [third] = [host for host in cmds if host not in (client, worker)]
+    """Runs one pair, with the third host's watcher, or Luau's for a worker in Luau; the reason it
+    failed, or None."""
+    if worker == "luau":
+        third, cmds = "luau", {**cmds, "luau": [*cmds["rust"], "luau"]}
+    else:
+        [third] = [host for host in cmds if host not in (client, worker)]
     log = logs / f"{worker}-worker-{secrets.token_hex(4)}.log"
     watch_log = logs / f"{third}-watcher-{secrets.token_hex(4)}.log"
     with log.open("w") as out, watch_log.open("w") as watch_out:
@@ -148,7 +153,7 @@ def pair(cmds: dict[str, list[str]], client: str, worker: str, url: str, logs: P
         return failure + worker_log
     if ran.returncode != 0:
         return f"the client exited with {ran.returncode}\n{ran.stdout}{ran.stderr}{worker_log}"
-    # § sqbjc1adw@ywsx5
+    # § sqbjc1adw@rdc9k
     expected = {
         "result": {
             "greeting": "hello ada",
@@ -186,22 +191,22 @@ def pair(cmds: dict[str, list[str]], client: str, worker: str, url: str, logs: P
         )
 
     history, over = got.get("history") or [], got.get("over") or {}
-    # § one ap5tfnrja.d@gd1n5
+    # § one ap5tfnrja.d@a39nv
     if got.get("result") != expected["result"]:
         return differs("result", expected["result"], got.get("result"))
-    # § one eqpe8dchq@gjm33
+    # § one eqpe8dchq@d29f2
     if history[:3] != ["step", "timer", "fired"]:
         return differs("the sleep", ["step", "timer", "fired"], history[:3])
-    # § one bq8tt3bh7@kw7gt
+    # § one bq8tt3bh7@k4ab6
     if history != expected["history"]:
         return differs("history", expected["history"], history)
-    # § one j2xzy4akb@0hpkx
+    # § one j2xzy4akb@8js64
     if over.get("type") != "BudgetExceeded":
         return differs("the budget's failure", "BudgetExceeded", over.get("type"))
-    # § one fkgsx3gvk.b@nq0yq
+    # § one fkgsx3gvk.b@1b36n
     if over != expected["over"]:
         return differs("the budget's details", expected["over"], over)
-    # § one gzga227zz@b5gdf
+    # § one gzga227zz@200j3
     if got.get("watched") != expected["watched"]:
         return differs("watched", expected["watched"], got.get("watched"))
     if got != expected:
@@ -239,7 +244,7 @@ def main() -> None:
     cmds = commands()
     with tempfile.TemporaryDirectory(prefix="substantial-cross-") as tmp:
         logs = Path(tmp)
-        pairs = list(permutations(cmds, 2))
+        pairs = [*permutations(cmds, 2), *((client, "luau") for client in cmds)]
         stores = {
             "file": lambda name: f"file:{logs / name}",
             "sqlite": lambda name: f"sqlite:{logs / name}.db",

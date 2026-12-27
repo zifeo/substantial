@@ -12,6 +12,7 @@ use futures::FutureExt;
 use super::Wakes;
 use super::replay::{Host, ToReplay};
 use super::replays::Replays;
+use crate::client::Held;
 use crate::clock::{Clock, Inbox, Ready, Task, Tasks};
 use crate::core::{AgentMachine, Core};
 use crate::cost::Prices;
@@ -64,6 +65,8 @@ pub(crate) struct Agent {
     machine: Arc<AgentMachine>,
     /// Until the loop returns, after which no reservation is answered.
     looping: AtomicBool,
+    /// The runs due that a drain left alone, each held by another worker, until it replays one.
+    held: Mutex<BTreeMap<String, Held>>,
     /// Once its loop answered a scan or began a replay, after which a death of the loop restarts
     /// it.
     served: AtomicBool,
@@ -88,6 +91,10 @@ impl Agent {
 
     pub(crate) fn drain(&self, until: i64) {
         self.events.push(Event::Drain(until));
+    }
+
+    fn held(&self) -> MutexGuard<'_, BTreeMap<String, Held>> {
+        self.held.lock().expect("never panics while locked")
     }
 
     /// The lease a start of this process creates the run's head with, none when the agent does
@@ -237,6 +244,11 @@ impl Running {
         let until = self.clock.now().ms + i64::try_from(millis(within)).expect("ms fit in i64");
         self.relay.drain(until);
         until
+    }
+
+    /// The runs due that its current loop left to the workers that hold them.
+    pub(crate) fn held(&self) -> Vec<Held> {
+        self.relay.agent().held().values().cloned().collect()
     }
 
     pub(crate) fn ended(&self) -> Result<()> {
@@ -424,6 +436,7 @@ impl Build {
         let agent = Arc::new(Agent {
             events: Arc::default(),
             wake_pending: AtomicBool::new(false),
+            held: Mutex::default(),
             machine: machine.clone(),
             looping: AtomicBool::new(false),
             served: AtomicBool::new(false),
@@ -454,7 +467,7 @@ impl Build {
     /// A new loop in place of the dead one, under a new id, as a step_blocking thread of the dead
     /// loop may still run; none once a shutdown was asked.
     fn restart(&self, relay: &Relay, died: &OnDeath, e: &Error) -> Result<Option<AgentLoop>> {
-        // § pgv9r1j12.c@9am18
+        // § pgv9r1j12.c@pqjwn
         let id = hex::encode(rand::random::<[u8; 8]>());
         let looped = self
             .agent_loop(&id, os_seed())
@@ -539,19 +552,24 @@ fn agent_config(
         blocked_max_ms: millis(s.blocked_max),
         blocked_multiplier: s.blocked_multiplier,
         lingering: Some(s.lingering),
-        settings: Some(b::RunSettings {
-            commit_every_ms: millis(s.commit_every),
-            continue_as_new_after_segments: s.continue_as_new_after.segments,
-            continue_as_new_after_bytes: s.continue_as_new_after.bytes,
-            dedup_window_ms: millis(s.dedup_window),
-            retention: Some(retention_proto(s.retention)),
-            prices: prices.map(Prices::to_proto),
-            max_history_bytes: s.limits.history_bytes,
-            max_history_events: s.limits.history_events,
-            max_replay_inbox: s.limits.replay_inbox,
-            max_seen: s.limits.seen,
-            history_warn_percent: s.limits.warn_percent,
-        }),
+        settings: Some(run_settings(s, prices)),
+    }
+}
+
+/// The settings of the run machines of a worker.
+pub(super) fn run_settings(s: &Settings, prices: Option<&Prices>) -> b::RunSettings {
+    b::RunSettings {
+        commit_every_ms: millis(s.commit_every),
+        continue_as_new_after_segments: s.continue_as_new_after.segments,
+        continue_as_new_after_bytes: s.continue_as_new_after.bytes,
+        dedup_window_ms: millis(s.dedup_window),
+        retention: Some(retention_proto(s.retention)),
+        prices: prices.map(Prices::to_proto),
+        max_history_bytes: s.limits.history_bytes,
+        max_history_events: s.limits.history_events,
+        max_replay_inbox: s.limits.replay_inbox,
+        max_seen: s.limits.seen,
+        history_warn_percent: s.limits.warn_percent,
     }
 }
 
@@ -596,7 +614,7 @@ impl AgentLoop {
         loop {
             match self.machine.next(self.clock.now())? {
                 Command::Store(b::agent_command::Store { id, op }) => {
-                    // § pgv9r1j12.b@gb272
+                    // § pgv9r1j12.b@zbkkx
                     let (store, events) = (self.store.clone(), events.clone());
                     let ends = self.ends.clone();
                     let op =
@@ -627,6 +645,7 @@ impl AgentLoop {
                 Command::Replay(b::agent_command::Replay { run, input, due_at }) => {
                     let input = input
                         .ok_or_else(|| Error::Protocol(format!("replay of {run} without input")))?;
+                    self.agent.held().remove(&run);
                     self.replays.spawn(run, input, due_at);
                     self.agent.served.store(true, Ordering::SeqCst);
                 }
@@ -649,6 +668,10 @@ impl AgentLoop {
                         .tell(&r.run, ToReplay::Resume(Box::new(resume), r.due_at));
                 }
                 Command::Release(run) => self.replays.release(&run),
+                Command::Held(h) => {
+                    let held = Held::try_from(h)?;
+                    self.agent.held().insert(held.chain.clone(), held);
+                }
                 Command::Scanned(s) => {
                     let scan = Observed::Scan(observe::Scan {
                         workflow: s.workflow,
@@ -662,7 +685,7 @@ impl AgentLoop {
                 Command::Claimed(run) => self.replays.tell(&run, ToReplay::Claimed),
                 Command::Skewed(skewed) => {
                     let (segment_at, now) = (time(skewed.segment_at), time(skewed.now));
-                    // § yp7fv5sa7.c@tkbt1
+                    // § yp7fv5sa7.c@ama1s
                     tracing::error!(
                         run = skewed.run,
                         current = skewed.current,
@@ -694,7 +717,7 @@ impl AgentLoop {
                     }
                     let Some(event) = events.pop() else {
                         if past_grace.is_some_and(|ends| self.clock.elapsed() >= ends) {
-                            // § dh7y75pvn.b@r3fbh
+                            // § dh7y75pvn.b@5m904
                             self.replays.stop_all();
                             grace_ends = Some(self.clock.elapsed() + grace);
                         }
@@ -716,7 +739,7 @@ impl AgentLoop {
                         }
                         Event::WakeWorkflow(workflow) => self.machine.wake_workflow(workflow)?,
                         Event::Shutdown(g) if grace_ends.is_none() => {
-                            // § dh7y75pvn@nbs34
+                            // § dh7y75pvn@4qhbq
                             grace = i64::try_from(millis(g)).expect("a grace fits in i64 ms");
                             grace_ends = Some(self.clock.elapsed() + grace);
                             self.machine.shutdown()?;

@@ -104,7 +104,7 @@ impl TryFrom<b::HistoryEvent> for HistoryEvent {
 /// A handle on a chain whose result is an `O`: `send`, `result`, `status`, `cancel`, `history`
 /// and `retry` act on its last run.
 pub struct Run<O> {
-    sub: Substantial,
+    pub(super) sub: Substantial,
     chain: String,
     output: PhantomData<fn() -> O>,
 }
@@ -366,7 +366,7 @@ enum Ended<O> {
     Live(run_result::NotEnded),
 }
 
-fn not_found(chain: &str) -> Error {
+pub(super) fn not_found(chain: &str) -> Error {
     Error::RunNotFound {
         chain: chain.to_owned(),
     }

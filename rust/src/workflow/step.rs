@@ -164,7 +164,7 @@ pub(super) fn failure(kind: &str, message: String, retryable: bool) -> Failure {
 }
 
 /// The outcome of an attempt as the run machine takes it: a `Permanent` error is not retryable.
-async fn outcome<T, E>(
+pub(crate) async fn outcome<T, E>(
     attempt: impl Future<Output = std::result::Result<T, E>>,
 ) -> Result<Vec<u8>, Failure>
 where
@@ -210,6 +210,7 @@ impl Context {
             body,
             undo: None,
             reserved: false,
+            args: None,
             value: PhantomData,
         }
     }
@@ -249,9 +250,10 @@ impl Context {
     }
 
     /// The step `name`, whose attempts run `body`, which gives its outcome as the run machine
-    /// takes it: a Wasm workflow's step.
-    #[cfg(feature = "wasm-runner")]
-    pub(crate) fn step_of<T>(&self, name: &str, body: StepBody) -> Step<T> {
+    /// takes it: the step of a runner, a Wasm workflow's or a script's. `args`, its arguments as
+    /// JSON, are recorded with its outcomes.
+    #[cfg(any(feature = "wasm-runner", feature = "luau-runner"))]
+    pub(crate) fn step_of<T>(&self, name: &str, args: Vec<u8>, body: StepBody) -> Step<T> {
         Step {
             ctx: self.clone(),
             name: name.to_owned(),
@@ -261,6 +263,7 @@ impl Context {
             body,
             undo: None,
             reserved: false,
+            args: Some(args),
             value: PhantomData,
         }
     }
@@ -278,6 +281,7 @@ pub struct Step<T> {
     undo: Option<Undo>,
     /// Whether it may take the name `Context::schedule` records its fires under.
     reserved: bool,
+    args: Option<Vec<u8>>,
     value: PhantomData<fn() -> T>,
 }
 
@@ -389,7 +393,12 @@ impl<T: DeserializeOwned + Send + 'static> IntoFuture for Step<T> {
                 ))
             });
         }
+        let args = match self.args.map(super::json).transpose() {
+            Ok(args) => args,
+            Err(e) => return Box::pin(async { Err(e) }),
+        };
         let options = b::StepOptions {
+            args,
             retry,
             timeout_ms: Some(timeout),
             undo: self.undo.is_some(),
@@ -403,10 +412,10 @@ impl<T: DeserializeOwned + Send + 'static> IntoFuture for Step<T> {
         let spec = StepSpec {
             body: self.body,
             heartbeat,
-            // § one vvp37rp40.b@eax8r
+            // § one vvp37rp40.b@70wck
             undo: self.undo.map(|u| (u, retry, timeout, heartbeat)),
         };
-        // § vjy5p3exq@x2m9h
+        // § vjy5p3exq@23395
         let future = CallFuture::new(self.ctx.shared.clone(), call, Some(spec));
         Box::pin(async move { decode(value(future.await?)?) })
         // § end vjy5p3exq

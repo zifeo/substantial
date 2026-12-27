@@ -8,12 +8,15 @@ from the loop's thread. The code of each replay runs on a loop of its own that t
 
 from substantial import testing
 from substantial.child import Child
-from substantial.client import HistoryEvent, Message, Run, RunInfo, RunStatus, Substantial
+from substantial.client import Message, Run, RunInfo, RunStatus, Substantial
 from substantial.context import Context
+from substantial.copies import Changes, Gap, Held, HistoryEvent, Imported, Rewound, Settled
 from substantial.cost import Amount, Cost, Meters, Prices
 from substantial.durations import days, hours, minutes, seconds
 from substantial.errors import (
     Abandoned,
+    Apart,
+    ApartEvent,
     BudgetExceeded,
     Cancelled,
     ConfigError,
@@ -22,9 +25,11 @@ from substantial.errors import (
     Failed,
     Failure,
     HistoryTooLarge,
+    ImportRefused,
     InvalidArgument,
     LayoutError,
     NonDeterminism,
+    NotAtRest,
     NotCompressible,
     NotInWorkflow,
     RolledBack,
@@ -60,10 +65,13 @@ from substantial.workflow import Permanent, Retry, Workflow, workflow
 __all__ = [
     "Abandoned",
     "Amount",
+    "Apart",
+    "ApartEvent",
     "Attempt",
     "Blocked",
     "BudgetExceeded",
     "Cancelled",
+    "Changes",
     "Child",
     "ConfigError",
     "Context",
@@ -75,14 +83,19 @@ __all__ = [
     "Fail",
     "Failed",
     "Failure",
+    "Gap",
+    "Held",
     "HistoryEvent",
     "HistoryTooLarge",
+    "ImportRefused",
+    "Imported",
     "InvalidArgument",
     "LayoutError",
     "Message",
     "Meters",
     "NearLimit",
     "NonDeterminism",
+    "NotAtRest",
     "NotCompressible",
     "NotInWorkflow",
     "Observed",
@@ -91,6 +104,7 @@ __all__ = [
     "Prices",
     "Replay",
     "Retry",
+    "Rewound",
     "RolledBack",
     "Run",
     "RunBlocked",
@@ -101,6 +115,7 @@ __all__ = [
     "RunNotFound",
     "RunStatus",
     "Scan",
+    "Settled",
     "Skewed",
     "Step",
     "StepFailed",

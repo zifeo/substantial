@@ -7,7 +7,7 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use futures::future::BoxFuture;
 use serde::Serialize;
-use serde::de::{DeserializeOwned, IgnoredAny};
+use serde::de::DeserializeOwned;
 
 use super::log::Log;
 use super::scheduler::{Answer, CallFuture, Receives, Shared};
@@ -48,6 +48,24 @@ impl Context {
 
     pub(super) async fn resolved(&self, call: Call) -> Result<Option<Value>> {
         value(self.call(call).await?)
+    }
+
+    /// Notes that `error` left a script at `place`, for the failure it ends or blocks the run with.
+    #[cfg(feature = "luau-runner")]
+    pub(crate) fn raised_at(&self, error: &Error, place: String) {
+        self.shared.raised_at(error, place);
+    }
+
+    /// Notes that the script calls a verb at `place`.
+    #[cfg(feature = "luau-runner")]
+    pub(crate) fn called_at(&self, place: String) {
+        self.shared.called_at(place);
+    }
+
+    /// How many messages and ends of children the replay consumed so far.
+    #[cfg(feature = "luau-runner")]
+    pub(crate) fn heard(&self) -> u64 {
+        self.shared.heard()
     }
 
     /// The chain of the run: the id a client gives `Substantial::run`, the same through its
@@ -195,12 +213,12 @@ impl<T: DeserializeOwned + 'static> IntoFuture for Receive<T> {
             };
             if !counts.lock().expect(POISONED).bound {
                 let delivered = counts.clone();
-                ctx.handle(&name, move |_: IgnoredAny| {
+                ctx.count(&name, move || {
                     delivered.lock().expect(POISONED).delivered += 1;
                 })?;
                 counts.lock().expect(POISONED).bound = true;
             }
-            // § p6tzbmjaq@0eabb
+            // § p6tzbmjaq@znfhc
             let claimed = Arc::new(AtomicBool::new(false));
             // Claiming in the predicate keeps two receives woken by one message from both taking
             // it.
@@ -219,7 +237,7 @@ impl<T: DeserializeOwned + 'static> IntoFuture for Receive<T> {
             if !claim() {
                 ctx.wait_until(claim).timeout(timeout).await?;
             }
-            // § p6tzbmjaq@pkc59
+            // § p6tzbmjaq@e8hqf
             if !claimed.load(Ordering::Relaxed) {
                 return Err(Error::WaitTimeout { blocked: None });
             }

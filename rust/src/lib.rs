@@ -18,6 +18,8 @@ mod core;
 mod cost;
 #[cfg(not(target_family = "wasm"))]
 mod error;
+#[cfg(all(not(target_family = "wasm"), feature = "luau-runner"))]
+pub mod luau;
 #[cfg(not(target_family = "wasm"))]
 mod names;
 #[cfg(not(target_family = "wasm"))]
@@ -44,8 +46,9 @@ mod workflow;
 
 #[cfg(not(target_family = "wasm"))]
 pub use client::{
-    Create, HistoryEvent, Message, Open, ResultWait, RetryRun, Run, RunInfo, RunStatus,
-    ScheduleRun, SendMessage, StartRun, Substantial, WaitingOn, WorkerBuilder,
+    Apart, ApartEvent, Change, Changes, Create, Gap, Held, HistoryEvent, Imported, Message, Open,
+    ResultWait, RetryRun, Run, RunInfo, RunStatus, ScheduleRun, SendMessage, Settled, StartRun,
+    Substantial, Trial, WaitingOn, WorkerBuilder,
 };
 #[cfg(not(target_family = "wasm"))]
 pub use cost::{Amount, Budget, Cost, Meters, Prices};

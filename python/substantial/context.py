@@ -258,13 +258,13 @@ class Context:
             counts.timed -= 1
 
     async def _receive_claimed(self, name: str, timeout: timedelta, counts: Receives) -> Any:
-        # § p6tzbmjaq@294ba
+        # § p6tzbmjaq@75sfb
         if not counts.bound:
 
             def count(_: run.Message) -> None:
                 counts.delivered += 1
 
-            self._shared.bind([name], count)
+            self._shared.bind([name], count, counts=True)
             counts.bound = True
         claimed = False
 
@@ -363,6 +363,14 @@ class Context:
         cancelled, cancels the child still running, unless `abandon`."""
         return child.start(self._shared, workflow, input, id, budget, abandon)
 
+    def child(self, chain: str) -> asyncio.Future[Child[Any]]:
+        """The child whose chain is `chain`, which this run or an earlier one of its chain
+        started: a run continued as new finds in its state the chains of the children it still
+        waits on, and awaits and cancels them as its own. A child whose end an earlier run
+        consumed takes one read, recorded. `RunNotFound` for a chain that is no child of this
+        one, or is past its retention."""
+        return child.child(self._shared, chain)
+
     def result(self, chain: str, *, timeout: timedelta | None = None) -> asyncio.Future[Any]:
         """The value the chain `chain` ended with, a child of this run or not; `RunFailed` if it
         failed or was cancelled, `RunNotFound` if there is none, `WaitTimeout` once `timeout`
@@ -380,7 +388,7 @@ class Context:
     ) -> None:
         """Ends the run and starts the next of its chain with `input`, of `workflow` if given;
         it does not return."""
-        # § aaev3rs1q.b@rx96w
+        # § aaev3rs1q.b@we46c
         data = child.input_object(input)
         # § end aaev3rs1q.b
         # § gjnefe4w6@rpqjh

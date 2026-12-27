@@ -94,3 +94,7 @@ A worker a CronJob starts every few minutes needs to serve what is due and exit,
 - (a) It raises the worker's error if the worker died.
 
 What a drain serves and when it stops is [the agent's](core/lifecycle.md).
+
+A program that runs a worker for one command, such as a tool started by hand, wants everything done that can be done now, and then to know why something is not. What can be done now is what a drain within zero serves, the runs its own work starts included. What is left waits on a time, a message or another worker, and only the last is invisible to the program: a run another worker holds looks like any other.
+
+**§ <a id="z9vdfgcg9">z9vdfgcg9</a> `settle()` drains to the host's now, then names each run due that another worker holds, with that worker and when its lease ends.**
