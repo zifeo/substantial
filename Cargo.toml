@@ -11,6 +11,10 @@ readme = "README.md"
 keywords = ["durable-execution", "workflow", "orchestration", "saga", "wasm"]
 categories = ["asynchronous", "concurrency"]
 
+# A backtrace keeps its lines; the variables only a debugger shows take most of the room and the link.
+[profile.dev]
+debug = "line-tables-only"
+
 # The core is compiled by Cranelift at load; unoptimized, that takes seconds in every test.
 [profile.dev.package.cranelift-codegen]
 opt-level = 3

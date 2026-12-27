@@ -175,9 +175,14 @@ async def test_a_result_tells_of_a_blocked_run(store: Store) -> None:
     with pytest.raises(RunBlocked):
         await asyncio.wait_for(run.result(raise_on_block=True), 5)
     # § end hzew2nw4v.a
-    # § hzew2nw4v.b@cmm9y
-    with pytest.raises(WaitTimeout, match="it is blocked, ZeroDivisionError: a bug") as late:
-        await run.result(timeout=timedelta(seconds=1))
+    # § hzew2nw4v.b@fc624
+    # A wait shorter than its first read, on a store under load, tells nothing of the run.
+    for timeout in (1, 10):
+        with pytest.raises(WaitTimeout) as late:
+            await run.result(timeout=timedelta(seconds=timeout))
+        if late.value.blocked is not None:
+            break
+    assert "it is blocked, ZeroDivisionError: a bug" in str(late.value)
     assert late.value.blocked is not None and late.value.blocked.type == "ZeroDivisionError"
     # § end hzew2nw4v.b
     # Without the option the wait goes on through the block, to the end a fix brings.

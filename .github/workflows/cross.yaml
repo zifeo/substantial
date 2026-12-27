@@ -12,13 +12,25 @@ env:
 jobs:
   cross:
     runs-on: ubuntu-latest
+    env:
+      RUSTC_WRAPPER: sccache
+      CARGO_INCREMENTAL: 0
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
         with:
           version: ${{ env.MISE_VERSION }}
-          install_args: rust python uv node
-      - uses: Swatinem/rust-cache@v2
+          install_args: rust python uv node aqua:mozilla/sccache
+      # What the Rust job of the tests saved: this one compiles a part of it.
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cache/sccache
+            ~/Library/Caches/Mozilla.sccache
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: sccache-${{ runner.os }}-cross
+          restore-keys: sccache-${{ runner.os }}-rust-
       - run: docker compose -f dev/compose.yaml up -d --wait
       - run: uv sync --locked
       - run: npm ci
