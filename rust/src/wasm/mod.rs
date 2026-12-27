@@ -20,10 +20,10 @@ pub use self::step::StepState;
 use crate::error::{Error, Failure, Result};
 use crate::workflow::{Context, Workflow};
 
-const CONTEXT: &str = "substantial:wasm/context@0.1.0";
-const ATTEMPT: &str = "substantial:wasm/attempt@0.1.0";
-const PANICS: &str = "substantial:wasm/panics@0.1.0";
-const WORKFLOW: &str = "substantial:wasm/workflow@0.1.0";
+const CONTEXT: &str = "substantial:wasm/context@0.1.1";
+const ATTEMPT: &str = "substantial:wasm/attempt@0.1.1";
+const PANICS: &str = "substantial:wasm/panics@0.1.1";
+const WORKFLOW: &str = "substantial:wasm/workflow@0.1.1";
 
 /// The period of the epoch clock that interrupts Wasm workflows, the grain of their time bound. A
 /// store of the engine that runs a module's code needs an epoch deadline in these ticks.
@@ -152,7 +152,7 @@ impl Module {
             ))
         })?;
         // § end de970qkh4
-        // § jf9zy7nf7@z8cxx
+        // § jf9zy7nf7@b1kxj
         let export = |instance: Option<&ComponentExportIndex>, name: &str| {
             component
                 .get_export_index(instance, name)
@@ -164,8 +164,17 @@ impl Module {
             export(Some(&workflow), "step")?,
         );
         // § end jf9zy7nf7
-        let mut code = code::linker(&engine).map_err(linking)?;
-        // § mry4d64zv.a@tstw2
+        // The traps below are given by exact name, and one would hide the interface of another patch.
+        let patch_of = |own: &'static str| {
+            let (interface, _) = own.split_once('@').expect("an interface has its version");
+            let imports = component.component_type();
+            let mut imports = imports.imports(&engine).map(|(name, _)| name.to_owned());
+            imports
+                .find(|name| name.split_once('@').is_some_and(|(of, _)| of == interface))
+                .unwrap_or_else(|| own.to_owned())
+        };
+        let mut code = code::linker(&engine, patch_of).map_err(linking)?;
+        // § mry4d64zv.a@48k1m
         // What is left are the embedder's interfaces, the step linker having refused any other.
         code.define_unknown_imports_as_traps(&component)
             .map_err(linking)?;

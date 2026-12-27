@@ -29,10 +29,13 @@ unsafe impl GlobalAlloc for Counting {
 static ALLOCATOR: Counting = Counting;
 
 /// What a script holds as it waits, each of which leads back to its instance.
-const WAITS: [&str; 4] = [
+const WAITS: [&str; 7] = [
     "c:receive('go')",
     "c:receive('go', { timeout = days(1) })",
     "c:sleep(days(1))",
+    "c:handle('go', function() held = '' end) c:sleep(days(1))",
+    "c:saga(function() c:all({ function() c:sleep(days(1)) end }) end)",
+    "c:schedule(function() held = '' end)",
     "local child = c:start('waits', {}) c:wait_until(function() return child:done() end)",
 ];
 

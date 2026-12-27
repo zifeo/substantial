@@ -32,12 +32,14 @@ pub use context::{Context, Receive, WaitUntil};
 pub use iterate::Iterate;
 pub use log::Log;
 pub use messages::Handlers;
+#[cfg(feature = "wasm-runner")]
+pub(crate) use messages::message_decode;
 pub use poll::Poll;
 pub use schedule::{Cron, Schedule};
-#[cfg(feature = "luau-runner")]
-pub(crate) use step::outcome;
 pub(crate) use step::{LiveAttempt, with_attempt};
 pub use step::{Step, charge, heartbeat, step_key};
+#[cfg(feature = "luau-runner")]
+pub(crate) use step::{failure, outcome, refusing};
 pub use var::Var;
 
 use crate::cost::Budget;
@@ -109,7 +111,7 @@ impl<O: Serialize + Send + 'static> Workflow<O> {
         F: Fn(Context, I) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<O>> + Send + 'static,
     {
-        // § px8dv58y7.a@sxmjm
+        // § px8dv58y7.a@s7skb
         if let Err(e) = crate::names::check_key("workflow name", name) {
             panic!("{e}");
         }
@@ -118,7 +120,7 @@ impl<O: Serialize + Send + 'static> Workflow<O> {
             let f = f.clone();
             Box::pin(async move {
                 let input: I = serde_json::from_slice(&input)?;
-                // § one dxgjekysz.a@wfkfn
+                // § one esrj9sk56.a@xsrq0
                 Ok(to_json(&f(c, input).await?)?)
             })
         };

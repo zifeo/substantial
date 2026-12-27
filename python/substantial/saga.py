@@ -39,7 +39,7 @@ async def rollback(shared: Shared, reason: str) -> None:
     # § zjw5cess8@dxzhe
     undos = shared.expect(run.Call(rollback=boundary.Empty()), "undos")
     await run_undos(shared, undos)
-    # § one dxgjekysz.c@h1yzt
+    # § one esrj9sk56.c@xmzv6
     raise RolledBack(reason)
 
 

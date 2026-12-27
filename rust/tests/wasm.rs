@@ -3,6 +3,12 @@
 //! here.
 
 mod common;
+#[path = "../examples/same_loop.rs"]
+mod same_loop;
+#[path = "../examples/same_saga.rs"]
+mod same_saga;
+#[path = "../examples/same_schedule.rs"]
+mod same_schedule;
 #[path = "../examples/same_source.rs"]
 mod same_source;
 
@@ -21,11 +27,14 @@ use substantial::wasm::{Limits, Module, StepState, TICK};
 use substantial::{Error, Observed, RunStatus};
 
 /// The Wasm workflows of `substantial`'s examples: the others are native programs.
-const EXAMPLES: [&str; 8] = [
+const EXAMPLES: [&str; 11] = [
     "bounds",
     "edges",
     "failures",
     "receive_with_timeout",
+    "same_loop",
+    "same_saga",
+    "same_schedule",
     "same_source",
     "shared_verbs",
     "sleep_then_step",
@@ -168,6 +177,415 @@ async fn one_source_runs_natively_and_as_a_wasm_workflow_alike() {
     }
 }
 
+/// The calls of `same_loop`, in Luau.
+#[cfg(feature = "luau-runner")]
+const SAME_LOOP: &str = r#"
+    return function(c, input)
+      local last
+      for state in c:iterate({ turn = 0, long = "", notes = {} }) do
+        state.turn += 1
+        local function ask(what)
+          return c:start("scout", { ask = what }, { id = `{c:chain()}.{input.again}.{state.turn}.{what}` })
+        end
+        if state.turn == 1 then state.long = ask("long"):chain() end
+        local seen = c:look(state.turn)
+        local fast, slow = ask("fast"), ask("slow")
+        c:wait_until(function() return fast:done() or slow:done() end)
+        slow:cancel("the other answered")
+        local ok, lost = pcall(function() return slow:result() end)
+        local late = c:wait_until(function() return false end, { timeout = 1 })
+        local found = c:result(fast:chain())
+        local none = select(2, pcall(function() return c:child("nobody") end)).kind == "RunNotFound"
+        table.insert(state.notes, `{seen}, {found}, {if ok then "true" else lost.status}, {late}, {none}`)
+        c:publish("notes", state.notes)
+        last = state
+        if state.turn == input.turns then break end
+      end
+      if input.again then c:continue_as_new({ turns = 1, again = false }) end
+      local long = c:child(last.long):result()
+      return { notes = last.notes, long = long, paid = c:cost().requests > 0 }
+    end
+"#;
+
+/// One workflow, written for the host, compiled to Wasm from the same source, and as a script.
+#[cfg(all(feature = "luau-runner", feature = "testing"))]
+struct Alike {
+    flows: Vec<substantial::Workflow<serde_json::Value>>,
+    /// What each recorded.
+    told: Vec<Vec<(String, String, serde_json::Value)>>,
+}
+
+#[cfg(all(feature = "luau-runner", feature = "testing"))]
+impl Alike {
+    fn new(
+        native: substantial::Workflow<serde_json::Value>,
+        example: &str,
+        kit: impl FnOnce(substantial::luau::Kit) -> substantial::luau::Kit,
+        source: &str,
+    ) -> Self {
+        let module = Module::new(&component(example), BOUNDS, |_| Ok(())).unwrap();
+        let limits = substantial::luau::Limits {
+            memory: BOUNDS.memory,
+            code_time: BOUNDS.code_time,
+        };
+        let kit = kit(substantial::luau::Kit::new(limits));
+        let name = native.name().to_owned();
+        let script = kit.script("same.luau", source).unwrap();
+        let flows = vec![native, script.workflow(&name), module.workflow(&name)];
+        Self {
+            flows,
+            told: Vec::new(),
+        }
+    }
+
+    /// An environment with a worker of `flow`, which compresses its loop at each turn.
+    async fn env(
+        &self,
+        flow: &substantial::Workflow<serde_json::Value>,
+    ) -> substantial::testing::Env {
+        let t0 = "2030-01-07T09:00:00Z".parse().unwrap();
+        let env = substantial::testing::Env::open(t0).await.unwrap();
+        env.worker(vec![flow.clone(), same_loop::scout().untyped()])
+            .preset(substantial::Preset::Script)
+            .set("continue_as_new_after", "0")
+            .start()
+            .unwrap();
+        env
+    }
+
+    /// Lets the run rest, and has each of the three replay what it recorded so far.
+    async fn rest<O>(&self, env: &substantial::testing::Env, run: &substantial::Run<O>) -> RunStatus
+    where
+        O: serde::de::DeserializeOwned + Send + std::fmt::Debug + 'static,
+    {
+        env.settle().await.unwrap();
+        for other in &self.flows {
+            let trial = run.try_with(other.clone()).await.unwrap();
+            assert_eq!(trial, substantial::Trial::Same);
+        }
+        let status = run.status().await.unwrap();
+        if status == RunStatus::Running {
+            panic!("{:?}", run.result().raise_on_block().await);
+        }
+        status
+    }
+
+    /// Notes what the run recorded, but for the arguments of steps, which the host's own code does
+    /// not give, and for where a script failed.
+    async fn note<O>(&mut self, run: &substantial::Run<O>) {
+        let events = run.changes(None).await.unwrap().items.into_iter();
+        let shown = events.map(|c| match c {
+            substantial::Change::Event(mut e) => {
+                e.data.as_object_mut().unwrap().remove("args");
+                if let Some(message) = e.data["error"]["message"].as_str() {
+                    let text = message.trim_start_matches(|c: char| !c.is_whitespace());
+                    let own = message.starts_with("same.luau:");
+                    let text = if own { text.trim_start() } else { message };
+                    e.data["error"]["message"] = text.into();
+                }
+                (e.run, e.kind, e.data)
+            }
+            other => panic!("{other:?}"),
+        });
+        self.told.push(shown.collect());
+    }
+
+    /// Runs one more, each stretch between two rests on a worker of another form, to its end.
+    async fn relay(
+        &self,
+        input: serde_json::Value,
+        messages: &[(&str, serde_json::Value)],
+        wait: Duration,
+    ) -> Result<serde_json::Value, Error> {
+        let t0 = "2030-01-07T09:00:00Z".parse().unwrap();
+        let env = substantial::testing::Env::open(t0).await.unwrap();
+        let run = env.start(&self.flows[0], input).id("r").await.unwrap();
+        for turn in 0.. {
+            let flow = self.flows[turn % 3].clone();
+            let worker = env
+                .worker(vec![flow, same_loop::scout().untyped()])
+                .preset(substantial::Preset::Script)
+                .set("continue_as_new_after", "0")
+                .start()
+                .unwrap();
+            let status = self.rest(&env, &run).await;
+            worker.shutdown().await.unwrap();
+            if status != RunStatus::Suspended {
+                assert!(turn >= 3, "it ended before each form ran a part");
+                break;
+            }
+            match messages.get(turn) {
+                Some((name, value)) => run.send(name, value).await.unwrap(),
+                None => env.advance(wait).await.unwrap(),
+            }
+        }
+        let ended = run.result().await;
+        env.close().await;
+        ended
+    }
+
+    fn check(&self) {
+        assert_eq!(self.told.len(), 3);
+        for other in &self.told[1..] {
+            for (event, native) in other.iter().zip(&self.told[0]) {
+                assert_eq!(event, native);
+            }
+            assert_eq!(other.len(), self.told[0].len());
+        }
+    }
+}
+
+/// They record the same events, and each goes on from what the others recorded, its loop
+/// compressed at each of its turns and its run continued as new.
+#[cfg(all(feature = "luau-runner", feature = "testing"))]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_loop_runs_alike_in_the_host_in_wasm_and_in_a_script() {
+    use substantial::AsWorkflow;
+    let kit = |kit: substantial::luau::Kit| {
+        kit.step("look", |turn: u32| async move {
+            Ok::<_, std::io::Error>(format!("seen {turn}"))
+        })
+    };
+    let native = same_loop::searching.workflow().untyped();
+    let mut alike = Alike::new(native, "same_loop", kit, SAME_LOOP);
+    let output = serde_json::json!({
+        "notes": ["seen 1, fast found, cancelled, false, true"],
+        "long": "long found", "paid": true,
+    });
+    for flow in alike.flows.clone() {
+        let env = alike.env(&flow).await;
+        let input = serde_json::json!({ "turns": 3, "again": true });
+        let run = env.start(&flow, input).id("r").await.unwrap();
+        let mut steps = 0;
+        while alike.rest(&env, &run).await == RunStatus::Suspended {
+            steps += 1;
+            env.advance(Duration::from_secs(1)).await.unwrap();
+        }
+        assert_eq!(steps, 4, "one timeout a turn");
+        assert_eq!(run.result().await.unwrap(), output);
+        alike.note(&run).await;
+        env.close().await;
+    }
+    alike.check();
+    let input = serde_json::json!({ "turns": 3, "again": true });
+    let relayed = alike.relay(input, &[], Duration::from_secs(1)).await;
+    assert_eq!(relayed.unwrap(), output);
+}
+
+/// The calls of `same_saga`, in Luau.
+#[cfg(feature = "luau-runner")]
+const SAME_SAGA: &str = r#"
+    return function(c, input)
+      local items, closed = {}, false
+      c:handle_all({
+        add = function(item) table.insert(items, item) end,
+        close = function(how) closed = how end,
+      })
+      c:wait_until(function() return closed end)
+      c:log("info", "closed")
+
+      local tries = -1
+      local found = c:poll(function() tries += 1 return c:ready(tries) end, { every = 10, timeout = 60 })
+      local never = c:poll(function() return c:ready(0) end, { every = 10, timeout = 15 })
+
+      local ok, e = pcall(function()
+        return c:saga(function()
+          c:reserve("chairs", 4)
+          c:saga(function() return c:reserve("tables", 1) end)
+          c:all({
+            function() c:reserve("lamps", 2) end,
+            function() c:sleep(1) c:reserve("rugs", 1) end,
+          })
+          return c:pay(9)
+        end)
+      end)
+      if input.last then
+        c:reserve(input.last, 1)
+        c:rollback("no room")
+      end
+      return { items = items, found = found, never = never or null, failed = e.cause.message, charged = c:cost().amounts.USD }
+    end
+"#;
+
+/// Handlers, polls, sagas and a rollback: the same undos, in the same order.
+#[cfg(all(feature = "luau-runner", feature = "testing"))]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_saga_runs_alike_in_the_host_in_wasm_and_in_a_script() {
+    use substantial::AsWorkflow;
+    type Done<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+    let kit = |kit: substantial::luau::Kit| {
+        let twice = substantial::luau::StepOptions {
+            retry: Some(substantial::Retry {
+                max_attempts: 2,
+                initial: Duration::from_secs(1),
+                max: Duration::from_secs(1),
+                multiplier: 1.0,
+                deadline: Some(Duration::from_secs(300)),
+            }),
+            timeout: Some(Duration::from_secs(60)),
+            heartbeat_timeout: Some(Duration::from_secs(30)),
+        };
+        kit.step("reserve", |item: String, n: u32| async move {
+            substantial::charge("USD", 5)?;
+            Done::Ok(format!("{n} {item}"))
+        })
+        .undo("reserve", |kept: String, item: String, n: u32| async move {
+            match item != "piano" && kept == format!("{n} {item}") {
+                true => Done::Ok(()),
+                false => Err(format!("{kept} stays").into()),
+            }
+        })
+        .step_with("pay", twice, |amount: u32| async move {
+            substantial::heartbeat()?;
+            Done::<u32>::Err(format!("{amount} declined").into())
+        })
+        .step("ready", |tries: u32| async move {
+            Done::Ok((tries == 2).then_some("ready"))
+        })
+    };
+    // § one ctp0q370t@re2d5, a5c1mfs8d@nr947, zjw5cess8@d3689, c5kkpjdz5@28qsj, aeby9bgqd@r59sg, mnzvwcyf2@zeq26, ztt9a58wy.e@5d1kk
+    for (last, end) in [
+        (None, None),
+        (Some("beds"), Some("RolledBack")),
+        (Some("piano"), Some("UndoFailed")),
+    ] {
+        let native = same_saga::ordering.workflow().untyped();
+        let mut alike = Alike::new(native, "same_saga", kit, SAME_SAGA);
+        for flow in alike.flows.clone() {
+            let env = alike.env(&flow).await;
+            let input = serde_json::json!({ "last": last });
+            let run = env.start(&flow, input).id("r").await.unwrap();
+            for item in ["chair", "lamp"] {
+                run.send("add", item).await.unwrap();
+                assert_eq!(alike.rest(&env, &run).await, RunStatus::Suspended);
+            }
+            run.send("close", false).await.unwrap();
+            run.send("close", true).await.unwrap();
+            while alike.rest(&env, &run).await == RunStatus::Suspended {
+                env.advance(Duration::from_secs(1)).await.unwrap();
+            }
+            let ended = run.result().await;
+            match end {
+                None => assert_eq!(
+                    ended.unwrap(),
+                    serde_json::json!({
+                        "items": ["chair", "lamp"], "found": "ready", "never": null,
+                        "failed": "9 declined", "charged": "20",
+                    })
+                ),
+                Some(end) => match ended {
+                    Err(Error::RunFailed { error, .. }) => assert_eq!(error.kind, end),
+                    other => panic!("{other:?}"),
+                },
+            }
+            let undone = |e: &(String, String, serde_json::Value)| {
+                e.2["name"].as_str().is_some_and(|n| n == "reserve.undo")
+            };
+            alike.note(&run).await;
+            let undos = alike.told.last().unwrap().iter().filter(|e| undone(e));
+            assert_eq!(undos.count(), 4 + usize::from(last.is_some()));
+            env.close().await;
+        }
+        alike.check();
+        let messages = [
+            ("add", "chair".into()),
+            ("add", "lamp".into()),
+            ("close", true.into()),
+        ];
+        let input = serde_json::json!({ "last": last });
+        let relayed = alike.relay(input, &messages, Duration::from_secs(1)).await;
+        match (end, relayed) {
+            (None, relayed) => assert_eq!(relayed.unwrap()["charged"], "20"),
+            (Some(end), Err(Error::RunFailed { error, .. })) => assert_eq!(error.kind, end),
+            (_, other) => panic!("{other:?}"),
+        }
+    }
+}
+
+/// A message whose value a handler does not decode blocks the run at once, whatever its code waits
+/// for.
+#[cfg(feature = "testing")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_message_no_handler_takes_blocks_a_wasm_workflow_as_the_host_s() {
+    use substantial::AsWorkflow;
+    let module = Module::new(&component("same_saga"), BOUNDS, |_| Ok(())).unwrap();
+    let mut told = Vec::new();
+    let native = same_saga::ordering.workflow().untyped();
+    let wasm = module.workflow("ordering");
+    // The message comes before the code binds its handler, or after.
+    for (flow, before) in [
+        (&native, true),
+        (&wasm, true),
+        (&native, false),
+        (&wasm, false),
+    ] {
+        let t0 = "2030-01-07T09:00:00Z".parse().unwrap();
+        let env = substantial::testing::Env::open(t0).await.unwrap();
+        let worker = env.worker(vec![flow.clone()]);
+        worker.preset(substantial::Preset::Script).start().unwrap();
+        let input = serde_json::json!({ "last": null });
+        let run = env.start(flow, input).id("r").await.unwrap();
+        if !before {
+            env.settle().await.unwrap();
+        }
+        run.send("add", 7).id("seven").await.unwrap();
+        env.settle().await.unwrap();
+        // § one aeby9bgqd.d@hytq7
+        match run.result().raise_on_block().await {
+            Err(Error::RunBlocked { error, .. }) => told.push(*error),
+            other => panic!("{other:?}"),
+        }
+        env.close().await;
+    }
+    for error in told {
+        assert_eq!(error.kind, "MessageDecode");
+        assert!(
+            error.message.starts_with("message \"add\" seven: "),
+            "{error}"
+        );
+    }
+}
+
+/// The calls of `same_schedule`, in Luau.
+#[cfg(feature = "luau-runner")]
+const SAME_SCHEDULE: &str = r#"
+    return function(c)
+      c:schedule(function(at)
+        at = c:note(math.floor(at * 1000 + 0.5))
+        c:publish("last", at)
+        return at % 86400000 < 43200000
+      end)
+      return "noon"
+    end
+"#;
+
+#[cfg(all(feature = "luau-runner", feature = "testing"))]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_schedule_runs_alike_in_the_host_in_wasm_and_in_a_script() {
+    use substantial::{AsWorkflow, Cron};
+    let kit = |kit: substantial::luau::Kit| {
+        kit.step("note", |at: i64| async move { Ok::<_, std::io::Error>(at) })
+    };
+    let native = same_schedule::ticking.workflow().untyped();
+    let mut alike = Alike::new(native, "same_schedule", kit, SAME_SCHEDULE);
+    // § one vnykycs34@n0n9n
+    for flow in alike.flows.clone() {
+        let env = alike.env(&flow).await;
+        let hourly = Cron::new("0 * * * *", "UTC").unwrap();
+        let run = (env.schedule(&flow, "tick", Some(hourly), 1).await).unwrap();
+        let mut hours = 0;
+        while alike.rest(&env, &run).await == RunStatus::Suspended {
+            hours += 1;
+            env.advance(Duration::from_secs(3600)).await.unwrap();
+        }
+        assert_eq!(hours, 3);
+        assert_eq!(run.result().await.unwrap(), "noon");
+        alike.note(&run).await;
+        env.close().await;
+    }
+    alike.check();
+}
+
 /// The calls of `shared_verbs`, in Luau.
 #[cfg(feature = "luau-runner")]
 const SHARED_VERBS: &str = r#"
@@ -254,7 +672,7 @@ async fn a_wasm_workflow_receives_a_message_or_its_timeout_passes() {
 
 #[test]
 fn a_wasm_workflow_importing_what_no_one_gives_is_refused() {
-    // § de970qkh4@293j3
+    // § de970qkh4@2wacw
     let refused = Module::new(&component("sleep_then_step"), BOUNDS, |_| Ok(()));
     let Err(Error::ConfigError(message)) = refused else {
         panic!("a module whose counter no one gives is loaded");
@@ -302,7 +720,7 @@ async fn a_wasm_workflow_past_its_bounds_traps_and_its_worker_goes_on() {
         let step_memory = start("step-memory").await.unwrap();
         let code_memory = start("code-memory").await.unwrap();
         let within = start("within").await.unwrap();
-        // § byxbyrk1c.b@2v0de
+        // § byxbyrk1c.b@h1zee
         let error = blocked(&sub, &workflow, code_time.chain()).await;
         assert_eq!(error.kind, "WasmTrap", "{}: {error:?}", ns.name);
         // § end byxbyrk1c.b
@@ -392,7 +810,7 @@ async fn a_wasm_workflow_reads_a_double_with_the_same_bits() {
     run.send("doubles", &given).await.unwrap();
     let read = run.result().timeout(LONG).await.unwrap();
     let read: Vec<&str> = read.as_str().unwrap().split(' ').collect();
-    // § e1dc4dar4.b@swdd1
+    // § e1dc4dar4.b@kbhb6
     let changed = (bits.iter().chain(&bits).zip(&read))
         .filter(|(a, b)| a != *b)
         .count();
@@ -490,7 +908,7 @@ async fn a_workflow_of_the_embedder_runs_the_wasm_workflows_its_runs_name() {
         let shelf = Shelf::default();
         let workflow = by_name(shelf.clone());
         let worker = script(&sub, workflow.clone()).start().unwrap();
-        // § c53nbqaa7@zebem
+        // § c53nbqaa7@k1k10
         // Loaded once the worker serves: what a Wasm workflow published later is.
         let bumps = Arc::new(AtomicU32::new(0));
         let greeter = sleep_then_step(bumps.clone());
@@ -548,7 +966,7 @@ async fn a_wasm_run_ends_on_another_worker_that_loads_its_module_anew() {
         })
         .await;
         worker.shutdown().await.unwrap();
-        // § c53nbqaa7.a@m5zcn
+        // § c53nbqaa7.a@fesex
         // Another process: its own module, loaded anew from the same bytes.
         let greeter = sleep_then_step(bumps_second.clone());
         (second.lock().unwrap()).insert("sleep_then_step".into(), greeter);
@@ -650,7 +1068,7 @@ async fn the_time_of_the_code_counts_anew_from_each_verb_it_calls() {
     let sub = internal::create(ns.store).await.unwrap();
     let workflow = module.workflow("bounds");
     let worker = script(&sub, workflow.clone()).start().unwrap();
-    // § byxbyrk1c.b@3e5ye
+    // § byxbyrk1c.b@g3g9g
     let segments = serde_json::json!({"past": "segments", "spins": 50_000, "segments": 600});
     let segments = sub.start(&workflow, segments).id("segments").await.unwrap();
     let whole = serde_json::json!({"past": "segments", "spins": 30_000_000, "segments": 1});
@@ -949,18 +1367,56 @@ fn a_module_of_another_minor_version_of_the_world_is_refused() {
                 (instance (export "chain" (func (result string))))))"#
         ))
     };
-    // § j67tqxstm.a@0m7hq
+    // § j67tqxstm.a@01hc8
     let Err(Error::ConfigError(message)) = Module::new(&importing("0.2.0"), BOUNDS, |_| Ok(()))
     else {
         panic!("a module of the world 0.2.0 loaded");
     };
     assert!(message.contains("imports what neither"), "{message}");
-    // A patch version links: what refuses this one is its missing export.
-    let Err(Error::ConfigError(message)) = Module::new(&importing("0.1.1"), BOUNDS, |_| Ok(()))
-    else {
-        panic!("a module with no export loaded");
-    };
-    assert!(message.contains("exports no"), "{message}");
+    // A patch version links: what refuses these is their missing export.
+    for version in ["0.1.0", "0.1.1", "0.1.99"] {
+        let Err(Error::ConfigError(message)) = Module::new(&importing(version), BOUNDS, |_| Ok(()))
+        else {
+            panic!("a module with no export loaded");
+        };
+        assert!(message.contains("exports no"), "{version}: {message}");
+    }
+    // § end j67tqxstm.a
+}
+
+/// `component`, naming the version `version` of the world wherever it named its own.
+fn of_version(mut component: Vec<u8>, version: &str) -> Vec<u8> {
+    let own = b"@0.1.1";
+    assert_eq!(version.len(), own.len());
+    let named: Vec<usize> = (0..component.len() - own.len())
+        .filter(|&i| component[i..].starts_with(own))
+        .collect();
+    assert!(!named.is_empty(), "the component names no version");
+    for i in named {
+        component[i..i + own.len()].copy_from_slice(version.as_bytes());
+    }
+    component
+}
+
+/// A module compiled before the world had its last verbs, or after it gains others.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_module_of_another_patch_of_the_world_runs() {
+    // § j67tqxstm.a@4egyk
+    for version in ["@0.1.0", "@0.1.9"] {
+        let bytes = of_version(component("same_source"), version);
+        let module = Module::new(&bytes, BOUNDS, |_| Ok(())).unwrap();
+        for ns in namespaces() {
+            let sub = internal::create(ns.store).await.unwrap();
+            let workflow = module.workflow("same_source");
+            let worker = script(&sub, workflow.clone()).start().unwrap();
+            let input = serde_json::json!({"name": "old"});
+            let run = sub.start(&workflow, input).await.unwrap();
+            let greeting = run.result().timeout(LONG).await.unwrap();
+            let greeted = format!("hello old, step {}/greet/0", run.chain());
+            assert_eq!(greeting, greeted, "{}: {version}", ns.name);
+            worker.shutdown().await.unwrap();
+        }
+    }
     // § end j67tqxstm.a
 }
 

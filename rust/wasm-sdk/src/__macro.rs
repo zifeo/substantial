@@ -9,7 +9,7 @@ use serde::de::DeserializeOwned;
 
 pub use crate::__bindings::exports::substantial::wasm::workflow::{End, StepError, StepFailure};
 use crate::__bindings::substantial::wasm::panics;
-use crate::context::Context;
+use crate::context::{Context, undo_name};
 use crate::error::{Error, Permanent, Result};
 use crate::executor::block_on;
 use crate::json::to_text;
@@ -79,10 +79,12 @@ pub fn encode_arguments<T: Serialize>(args: &T) -> Result<String> {
 
 pub type Attempt = Pin<Box<dyn Future<Output = std::result::Result<String, StepError>>>>;
 
-/// A step of the Wasm workflow, as `#[step]` declares it: its name and what an attempt runs.
+/// A step of the Wasm workflow, as `#[step]` declares it: its name, what an attempt runs, and
+/// what an attempt of its undo does, given the step's value before its arguments.
 pub struct StepEntry {
     pub name: &'static str,
     pub attempt: fn(String) -> Attempt,
+    pub undo: Option<fn(String) -> Attempt>,
 }
 
 /// The arguments of an attempt; ones that do not decode fail it at once.
@@ -116,6 +118,14 @@ where
     }
 }
 
+/// The outcome of an attempt of an undo, which returns nothing, as in the Rust host.
+pub fn undo_outcome<E>(result: std::result::Result<(), E>) -> std::result::Result<String, StepError>
+where
+    E: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
+    step_outcome(result)
+}
+
 /// Runs one attempt of the step `name` of `steps`.
 pub fn run_step(
     steps: &[StepEntry],
@@ -123,13 +133,17 @@ pub fn run_step(
     args: String,
 ) -> std::result::Result<String, StepError> {
     report_panics();
-    // § .:ztt9a58wy.d@snjm0
-    let Some(entry) = steps.iter().find(|s| s.name == name) else {
+    // § .:ztt9a58wy.d@8tvcp
+    let attempt = steps.iter().find_map(|s| match s.name == name {
+        true => Some(s.attempt),
+        false => s.undo.filter(|_| undo_name(s.name) == name),
+    });
+    let Some(attempt) = attempt else {
         return Err(StepError::Failed(StepFailure {
             message: format!("this Wasm workflow exports no step {name:?}: list it in export!"),
             permanent: true,
         }));
     };
     // § end .:ztt9a58wy.d
-    block_on((entry.attempt)(args))
+    block_on(attempt(args))
 }

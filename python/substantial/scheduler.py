@@ -241,6 +241,12 @@ class Shared:
     def step_body(self, call: int) -> PendingStep | None:
         return self.steps.get(call)
 
+    def stop(self, failure: Failure) -> None:
+        """Tells the core that the code stopped on a bug: nothing of it runs any more."""
+        self.waits = []
+        error = layout.Failure(type=failure.type, message=failure.message, retryable=False)
+        self.call(run.Call(block=error))
+
     def fail_code(self, failure: Failure) -> None:
         self.code_failure = self.code_failure or failure
 

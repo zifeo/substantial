@@ -18,6 +18,9 @@ pub(super) type Call = Arc<dyn Fn(Vec<Value>) -> Result<Value, String> + Send + 
 mod sealed {
     /// The functions of a step, apart from its trait, which users name.
     pub trait Step<M> {
+        /// How many arguments it takes.
+        const TAKES: usize;
+
         fn body(self) -> super::Body;
     }
 
@@ -65,6 +68,8 @@ macro_rules! functions {
             E: Into<Box<dyn std::error::Error + Send + Sync>> + 'static,
             $($a: DeserializeOwned + Clone + Send + Sync + 'static,)*
         {
+            const TAKES: usize = $takes;
+
             #[allow(non_snake_case, unused_mut)]
             fn body(self) -> Body {
                 let f = Arc::new(self);

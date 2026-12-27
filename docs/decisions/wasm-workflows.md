@@ -32,6 +32,10 @@ The code of every host runs branches in parallel, two steps at once or a message
 
 - (c) A `wait` that names no call, or a call already taken, traps, as nothing would end it.
 
+The code's conditions and handlers are functions inside the module, which the runner cannot call while the module is suspended in a wait. So the module calls them itself: a wait returns once the run consumed a message or the end of a child, the module hands each message to its handler, then looks at its conditions, and tells the runner which hold.
+
+**§ <a id="mnzvwcyf2">mnzvwcyf2</a> A Wasm workflow runs its own handlers and looks at its own conditions after each message and each end of a child that its run consumes, in the order they are consumed, so it acts on them as the code of every host does.**
+
 ## Steps
 
 A step attempt runs as a task of its own while the replay waits for it, and the replay polls the code only between two answers of the core. A step body inside the instance that runs the code would then wait for a poll that never comes, and one body stuck in an effect would hold every other branch. So a step runs in an instance of its own, given its name and its arguments: an attempt that is abandoned drops its instance at once, attempts run in parallel, and the workflow code never sees an effect. The cost is that a Wasm workflow's step is a declared function of arguments that encode to JSON: a closure over the code's variables cannot cross into another instance, so a Wasm workflow has no inline step, and each attempt pays an instantiation.
@@ -45,6 +49,8 @@ A step attempt runs as a task of its own while the replay waits for it, and the 
 - (c) An attempt's `step-error` fails it with the failure type `Error`, retryable unless permanent, and a value that is not JSON fails it with `Json`, not retryable.
 
 - (d) An attempt of a step that `export!` does not list fails with `Error`, not retryable.
+
+- (e) The undo of a step runs as its attempts do, in an instance of its own, given the step's value then its arguments ([a5c1mfs8d](sagas.md#a5c1mfs8d)).
 
 **§ <a id="mry4d64zv">mry4d64zv</a> A Wasm workflow's code calls only Substantial's verbs, and its steps call the interfaces the embedder adds, so a replay repeats no effect and every effect is a step the history records.**
 
@@ -88,7 +94,7 @@ A Wasm workflow that loops forever would hold its replay's task, and one that al
 
 - (a) An instance whose memory would grow past its bound traps.
 
-- (b) The workflow code traps once it runs past its time without calling a verb, its time counted anew as each verb or wait it calls returns to it, so the runner's own time in a call, and a replay's calls of its history, count nothing of it.
+- (b) The workflow code traps once it runs past its time without calling a verb, its time counted anew as each verb that its history records, or wait, returns to it, so the runner's own time in such a call, and a replay's calls of its history, count nothing of it.
 
 - (c) A step attempt yields to its worker at each tick of the epoch clock, so that its timeout abandons it as it abandons any step.
 
@@ -112,10 +118,11 @@ The two may record a run's history in different orders: a verb's later calls to 
 
 - (c) The Wasm runner is the feature `wasm-runner` of the native crate, under `substantial::wasm`.
 
-- (d) A Wasm workflow takes its name, version and settings from `Module::workflow`, so its `#[workflow]` takes no option, and its `#[step]` takes no `undo`, as a Wasm workflow has no saga.
+- (d) A Wasm workflow takes its name, version and settings from `Module::workflow`, so its `#[workflow]` takes no option.
+
+An inline step is a closure over the code's variables, which cannot cross to the instance that runs it. So the calls that take one, `c.step`, `c.step_blocking` and `c.poll`, exist only natively, and a poll that builds both ways, `c.poll_step`, tries a declared step.
 
 ## Open questions
 
-- What a Wasm workflow does not have yet: children and chains, handlers and `wait_until`, sagas, polls, schedules and loops, charges and cost.
 - A bound on the runner's own memory for a replay: the calls the code made and the errors given to it.
 - Wasm workflows in another language than Rust: Go, through TinyGo and wit-bindgen-go, builds components without an interpreter, and is the candidate if one is needed.

@@ -93,6 +93,9 @@ pub(crate) async fn trial(
         if let Some(Poll::Ready(result)) = polled {
             code = None;
             if !shared.diverged() {
+                if let Some(error) = shared.take_code_failure() {
+                    return Ok(Some(Trial::Fails(error)));
+                }
                 match super::replay::end_run(&shared, result) {
                     Ok(Ok(())) => {}
                     Ok(Err(error)) => return Ok(Some(Trial::Fails(error))),

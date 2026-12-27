@@ -23,7 +23,7 @@ This note holds no law. It follows one run from its start to its expiry, the ord
 
 ## End
 
-11. What leaves the workflow function ends the run ([dxgjekysz](workflows.md#dxgjekysz)): its end is kept for its retention ([a1ys7at7p](core/lifecycle/expiry.md#a1ys7at7p)) and reaches the runs awaiting it ([b671y1g4v](core/lifecycle/chains.md#b671y1g4v)).
+11. What leaves the workflow function ends the run ([esrj9sk56](workflows.md#esrj9sk56)): its end is kept for its retention ([a1ys7at7p](core/lifecycle/expiry.md#a1ys7at7p)) and reaches the runs awaiting it ([b671y1g4v](core/lifecycle/chains.md#b671y1g4v)).
 12. A cancel ends it cancelled ([vmk2ydwta](core/lifecycle.md#vmk2ydwta)), and every end cancels its children still running but those started with `abandon` ([fca4h4ker](core/lifecycle.md#fca4h4ker)).
 13. A continuation starts the chain's next run, carrying what the run before had not consumed ([er426j04s](core/lifecycle/chains.md#er426j04s), [hy3f1z5jj](chains.md#hy3f1z5jj), [gjnefe4w6](chains.md#gjnefe4w6)), and a `retry` a new run of a failed chain ([vb6krfmej](core/lifecycle.md#vb6krfmej)).
 14. Clients read the end by `status` and `result` ([f91jrjyjy](core/lifecycle.md#f91jrjyjy), [hnjtggsx7](core/lifecycle.md#hnjtggsx7), [y025f8qen](clients.md#y025f8qen)), and every run by its id ([fw4aw2ath](core/lifecycle/chains.md#fw4aw2ath)).

@@ -2,7 +2,9 @@
 //! time is a number of seconds.
 
 use std::collections::{BTreeMap, HashSet};
+use std::future::Future;
 use std::sync::{Arc, Mutex};
+use std::task::Poll;
 use std::time::Duration;
 
 use chrono::DateTime;
@@ -11,26 +13,37 @@ use mlua::{FromLua, FromLuaMulti, Function, IntoLuaMulti, Lua, MultiValue, Table
 use serde_json::{Value, json};
 
 use super::Loaded;
-use super::value::{kind, to_json, to_lua, to_object};
+use super::value::{NULL, kind, to_json, to_lua, to_object};
 use super::vm::{Host, Objects};
 use crate::cost::Budget;
-use crate::error::{Error, Result};
+use crate::error::{Error, Failure, Result};
+use crate::worker::replay::ends;
+use crate::workflow::schedule::Fires;
+use crate::workflow::{Handlers, failure, refusing};
 
 /// The names of a context, which no step may take.
-pub(super) const NAMES: [&str; 19] = [
+pub(super) const NAMES: [&str; 27] = [
+    "all",
     "cancel",
     "chain",
     "child",
     "continue_as_new",
     "continue_as_new_to",
     "cost",
+    "handle",
+    "handle_all",
     "iterate",
+    "log",
     "now",
     "patched",
+    "poll",
     "publish",
     "random",
     "receive",
     "result",
+    "rollback",
+    "saga",
+    "schedule",
     "send",
     "sleep",
     "sleep_until",
@@ -77,7 +90,7 @@ pub(super) fn arguments(objects: &Objects, args: &MultiValue) -> mlua::Result<Ve
 }
 
 fn seconds(n: f64) -> mlua::Result<Duration> {
-    // § ezpsa0z4y.a@9qbwp
+    // § xvqmavert.a@jnf2n
     Duration::try_from_secs_f64(n)
         .map_err(|_| invalid(format!("{n} is not a duration in seconds, zero or more")))
 }
@@ -137,7 +150,7 @@ impl Verbs<'_> {
         let function = self
             .lua
             .create_async_function(move |lua: Lua, args: MultiValue| {
-                let host = host.clone();
+                let host = host.within(&lua);
                 let chain = args.front().and_then(|a| a.as_string()?.to_str().ok());
                 let first = (READS.contains(&&*verb) && verb != "wait_until")
                     && chain.is_some_and(|c| {
@@ -152,9 +165,6 @@ impl Verbs<'_> {
                 let verb = verb.clone();
                 async move {
                     let answer = started?.await;
-                    if let Some(failure) = host.failed() {
-                        return Err(raise(Error::Code(failure)));
-                    }
                     if recorded(&host, &verb, first, &answer) {
                         host.time.recorded();
                     }
@@ -185,14 +195,15 @@ fn done(what: Result<()>) -> Result<Value> {
 }
 
 /// Adds the verbs of the context to `context`, with the steps of `script`, and those of a child,
-/// which take its chain first, to `child`.
-// § one ezpsa0z4y@w9qb4
+/// which take its chain first, to `child`; to `prelude`, what it alone calls.
+// § one xvqmavert@k0s9m
 pub(super) fn add(
     lua: &Lua,
     host: &Host,
     script: &Loaded,
     context: &Table,
     child: &Table,
+    prelude: &Table,
 ) -> mlua::Result<()> {
     let c = Verbs {
         lua,
@@ -211,6 +222,85 @@ pub(super) fn add(
         host.ctx.patched(&id).map_err(raise)
     })?;
     c.at_once("iterate", iterate)?;
+    context.raw_set("all", all(lua, host)?)?;
+    context.raw_set("saga", saga(lua, host)?)?;
+    c.waits("rollback", |host, reason: String| {
+        let ctx = host.ctx.clone();
+        Ok(Box::pin(async move { Err(ctx.rollback(&reason).await) }))
+    })?;
+    c.at_once("handle", |_, host, (name, f): (String, Function)| {
+        handle(host, vec![(name, f)])
+    })?;
+    c.at_once("handle_all", |_, host, handlers: Table| {
+        let handlers = handlers.pairs::<String, Function>();
+        let mut handlers = handlers.collect::<mlua::Result<Vec<_>>>()?;
+        // A table is walked in no order of its own.
+        handlers.sort_by(|(a, _), (b, _)| a.cmp(b));
+        handle(host, handlers)
+    })?;
+    // The prelude's `poll` and `schedule` run the loop, and these answer what it needs.
+    c.at_once("poll", |_, _, options: Option<Table>| {
+        let options = Options::new(options, &["every", "timeout"])?;
+        // § one c5kkpjdz5@9n51j
+        let duration = |name: &str| {
+            let given = options.get::<f64>(name, "number")?;
+            given.ok_or_else(|| invalid(format!("c:poll needs the option {name}, in seconds")))
+        };
+        let (every, timeout) = (duration("every")?, duration("timeout")?);
+        seconds(timeout)?;
+        match seconds(every)?.is_zero() {
+            true => Err(invalid("every is a positive duration, not 0".into())),
+            false => Ok((every, timeout)),
+        }
+    })?;
+    let scheduled = Arc::new(futures::lock::Mutex::new(None::<Fires>));
+    let made = scheduled.clone();
+    c.at_once("schedule", move |_, host, options: Option<Table>| {
+        let options = Options::new(options, &["upgrade"])?;
+        let upgrade = options.get::<bool>("upgrade", "boolean")? == Some(true);
+        // Locked while a turn is awaited.
+        match made.try_lock() {
+            Some(mut made) if made.is_none() => {
+                *made = Some(host.ctx.fires(upgrade).map_err(raise)?);
+                Ok(())
+            }
+            _ => Err(invalid(
+                "c:schedule is called once: it is the workflow's one loop".into(),
+            )),
+        }
+    })?;
+    // The time of the next turn: an instance makes no function that waits once it is closed.
+    let of_prelude = Verbs {
+        lua,
+        host,
+        table: prelude,
+    };
+    of_prelude.waits("next_fire", move |_, ()| {
+        let scheduled = scheduled.clone();
+        Ok(Box::pin(async move {
+            let mut fires = scheduled.lock().await;
+            let fires = fires.as_mut().expect("made by schedule");
+            Ok(json!(
+                fires.next().await?.timestamp_millis() as f64 / 1000.0
+            ))
+        }))
+    })?;
+    c.at_once("log", |_, host, (level, message): (String, String)| {
+        let log = &host.ctx.log;
+        match level.as_str() {
+            "trace" => log.trace(message),
+            "debug" => log.debug(message),
+            "info" => log.info(message),
+            "warn" => log.warn(message),
+            "error" => log.error(message),
+            _ => {
+                return Err(invalid(format!(
+                    "the level {level:?} of c:log is none of trace, debug, info, warn and error"
+                )));
+            }
+        }
+        Ok(())
+    })?;
     c.waits("now", |host, ()| {
         let ctx = host.ctx.clone();
         Ok(Box::pin(async move {
@@ -273,11 +363,19 @@ pub(super) fn add(
         "wait_until",
         |host, (holds, o): (Function, Option<Table>)| {
             let asked = host.clone();
-            let mut wait = host.ctx.wait_until(move || asked.ask(&holds));
+            let failed: Arc<Mutex<Option<Failure>>> = Arc::default();
+            let told = failed.clone();
+            let mut wait = host.ctx.wait_until(move || asked.ask(&holds, &told));
             if let Some(timeout) = Options::new(o, &["timeout"])?.timeout()? {
                 wait = wait.timeout(timeout);
             }
-            Ok(Box::pin(async move { Ok(json!(wait.await?)) }))
+            Ok(Box::pin(async move {
+                let held = wait.await?;
+                match failed.lock().expect("never poisoned").take() {
+                    Some(failure) => Err(Error::Code(failure)),
+                    None => Ok(json!(held)),
+                }
+            }))
         },
     )?;
     c.waits("cancel", |host, reason: String| {
@@ -304,9 +402,18 @@ pub(super) fn add(
         c.waits(name, move |host, args: MultiValue| {
             let args = arguments(&host.objects, &args)?;
             let given = serde_json::to_vec(&args).map_err(|e| invalid(e.to_string()))?;
-            // § one ezpsa0z4y.b@wsnq8
-            let body = (step.body)(args).map_err(|e| invalid(format!("c:{called}: {e}")))?;
+            // § one xvqmavert.b@yvc7m
+            let body =
+                (step.body)(args.clone()).map_err(|e| invalid(format!("c:{called}: {e}")))?;
             let mut attempts = host.ctx.step_of::<Value>(&called, given, body);
+            if let Some((takes, undo)) = step.undo.clone() {
+                attempts = attempts.undo_of(move |value| {
+                    // § one a5c1mfs8d@pw2ce
+                    let given = [value].into_iter().chain(args.iter().cloned());
+                    let body = undo(given.take(takes).collect());
+                    body.unwrap_or_else(|e| refusing(failure("Json", e, false)))
+                });
+            }
             if let Some(retry) = step.options.retry {
                 attempts = attempts.retry(retry);
             }
@@ -345,6 +452,120 @@ pub(super) fn add(
             send(host, &chain, &name, &value, o)
         },
     )
+}
+
+/// Binds functions of the script to the messages of their names.
+fn handle(host: &Host, handlers: Vec<(String, Function)>) -> mlua::Result<()> {
+    let mut bound = Handlers::new();
+    for (name, f) in handlers {
+        let host = host.clone();
+        bound = bound.of_code(&name, move |_, value| host.hand(&f, &value));
+    }
+    host.ctx.handle_all(bound).map_err(raise)
+}
+
+/// `c:saga`: runs its function on a thread whose steps are the saga's, and undoes them once a
+/// failure leaves it. A bug of the script undoes nothing: it blocks the run, which goes on from
+/// there once the script is corrected.
+fn saga(lua: &Lua, host: &Host) -> mlua::Result<Function> {
+    let host = host.clone();
+    lua.create_async_function(move |lua: Lua, f: Function| {
+        let host = host.clone();
+        let started = host.check(&lua, "saga").and_then(|()| {
+            let outer = host.context(&lua);
+            let scoped = outer.begin_saga().map_err(raise)?;
+            let thread = lua.create_thread(f)?;
+            let inside = host.scope(&thread, scoped.clone());
+            let run = thread.clone().into_async::<Lua_>(())?;
+            Ok((outer, scoped, thread, inside, run))
+        });
+        async move {
+            let (outer, scoped, thread, _inside, run) = started?;
+            let ended = run.await;
+            // § one ctp0q370t.a@03w7v, ctp0q370t.b@csx88
+            let failed = match &ended {
+                Ok(_) => false,
+                Err(e) => {
+                    let error = e.downcast_ref::<Error>();
+                    let undoes = |e: &Error| ends(e) || matches!(e, Error::Cancelled(_));
+                    match error {
+                        Some(Error::ContinuedAsNew(_)) => false,
+                        Some(error) if undoes(error) => {
+                            host.left(&thread, e);
+                            true
+                        }
+                        // § one xvqmavert.d@e3q40
+                        _ => return Err(raise(host.stopped(&thread, e))),
+                    }
+                }
+            };
+            outer.end_saga(&scoped, failed).await.map_err(raise)?;
+            ended
+        }
+    })
+}
+
+/// `c:all`: runs each function of a list on a thread of its own, and answers what they return in
+/// their order. They run in turns, each until it waits, so a replay runs them alike. The first to
+/// raise ends the call with its error, and the others go no further.
+fn all(lua: &Lua, host: &Host) -> mlua::Result<Function> {
+    let host = host.clone();
+    lua.create_async_function(move |lua: Lua, functions: Table| {
+        let host = host.clone();
+        let started = host.check(&lua, "all").and_then(|()| {
+            let ctx = host.context(&lua);
+            let mut branches = Vec::new();
+            for i in 1..=functions.raw_len() {
+                let Lua_::Function(f) = functions.raw_get(i)? else {
+                    return Err(invalid(format!(
+                        "c:all takes functions, and item {i} is none"
+                    )));
+                };
+                let thread = lua.create_thread(f)?;
+                let inside = host.scope(&thread, ctx.clone());
+                let run = thread.clone().into_async::<Lua_>(())?;
+                // Dropped in this order: another thread may take the address of one that is gone.
+                branches.push(Some((inside, thread, run)));
+            }
+            Ok(branches)
+        });
+        let lua = lua.weak();
+        async move {
+            let mut branches = started?;
+            let mut values = vec![Lua_::Nil; branches.len()];
+            // § one xvqmavert.c@dx9c1
+            std::future::poll_fn(|cx| {
+                for (branch, value) in branches.iter_mut().zip(&mut values) {
+                    let Some((_, thread, run)) = branch else {
+                        continue;
+                    };
+                    match std::pin::Pin::new(run).poll(cx) {
+                        Poll::Pending => continue,
+                        Poll::Ready(Ok(ended)) => *value = ended,
+                        Poll::Ready(Err(e)) => {
+                            host.left(thread, &e);
+                            return Poll::Ready(Err(e));
+                        }
+                    }
+                    *branch = None;
+                }
+                match branches.iter().all(Option::is_none) {
+                    true => Poll::Ready(Ok(())),
+                    false => Poll::Pending,
+                }
+            })
+            .await?;
+            let list = lua.upgrade().create_table_with_capacity(values.len(), 0)?;
+            for (i, value) in values.into_iter().enumerate() {
+                let value = match value {
+                    Lua_::Nil => Lua_::LightUserData(NULL),
+                    value => value,
+                };
+                list.raw_set(i + 1, value)?;
+            }
+            Ok(list)
+        }
+    })
 }
 
 fn input_of(host: &Host, input: &Lua_) -> mlua::Result<Value> {

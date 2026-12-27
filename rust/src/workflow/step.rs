@@ -154,13 +154,22 @@ pub(crate) fn with_attempt<F: Future>(
     ATTEMPT.scope(running, attempt)
 }
 
-pub(super) fn failure(kind: &str, message: String, retryable: bool) -> Failure {
+pub(crate) fn failure(kind: &str, message: String, retryable: bool) -> Failure {
     Failure {
         kind: kind.into(),
         message,
         retryable,
         details: None,
     }
+}
+
+/// A step each of whose attempts fails so.
+#[cfg(any(feature = "wasm-runner", feature = "luau-runner"))]
+pub(crate) fn refusing(f: Failure) -> StepBody {
+    Arc::new(move || {
+        let f = f.clone();
+        Box::pin(async move { Err(f) })
+    })
 }
 
 /// The outcome of an attempt as the run machine takes it: a `Permanent` error is not retryable.
@@ -303,6 +312,19 @@ impl<T> Step<T> {
     /// `InvalidArgument` at the step's call when zero.
     pub fn heartbeat_timeout(mut self, timeout: Duration) -> Self {
         self.heartbeat_timeout = Some(timeout);
+        self
+    }
+
+    /// `undo` with what a runner's undo runs, given the step's value.
+    #[cfg(any(feature = "wasm-runner", feature = "luau-runner"))]
+    pub(crate) fn undo_of(
+        mut self,
+        f: impl Fn(serde_json::Value) -> StepBody + Send + Sync + 'static,
+    ) -> Self {
+        self.undo = Some(Arc::new(move |v| match decode(v) {
+            Ok(value) => f(value),
+            Err(e) => refusing(failure("Json", e.to_string(), false)),
+        }));
         self
     }
 

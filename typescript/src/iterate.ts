@@ -84,7 +84,7 @@ export class Iteration<S extends object> implements AsyncIterableIterator<S> {
       replaceFields(this.#state, carried);
       return { value: this.#state, done: false };
     }
-    // § hy3f1z5jj@pe4w6
+    // § hy3f1z5jj@efzbg
     if (shouldContinueAsNew(shared, this.#upgrade)) {
       // § hy3f1z5jj.c@ck1vb
       const state = encodeState(

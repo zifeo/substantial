@@ -49,7 +49,7 @@ jobs:
       - run: cargo clippy -p substantial --no-default-features --features luau-runner --all-targets -- -D warnings
       - run: cargo clippy -p substantial-wasm-sdk --target wasm32-unknown-unknown --all-targets -- -D warnings
       # The crate for wasm32 and its Wasm workflows: its other examples are native programs.
-      - run: cargo clippy -p substantial --target wasm32-unknown-unknown --lib --example bounds --example edges --example failures --example receive_with_timeout --example same_source --example shared_verbs --example sleep_then_step --example verbs -- -D warnings
+      - run: cargo clippy -p substantial --target wasm32-unknown-unknown --lib --example bounds --example edges --example failures --example receive_with_timeout --example same_loop --example same_saga --example same_schedule --example same_source --example shared_verbs --example sleep_then_step --example verbs -- -D warnings
       - run: cargo package --workspace
       # Whatever the job's outcome: one cut at its limit would otherwise start from nothing each time.
       - &sccache-stats

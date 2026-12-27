@@ -12,7 +12,7 @@ use syn::{Expr, FnArg, Ident, ItemFn, LitStr, Pat, Path, ReturnType, Token, Type
 use crate::names;
 
 pub fn workflow(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
-    // § c7aw13gws.d@5wyrc
+    // § c7aw13gws.d@81ggz
     if !args.is_empty() {
         return Err(syn::Error::new(
             args.span(),
@@ -58,6 +58,12 @@ pub fn workflow(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream
         },
     };
     let ident = sig.ident.clone();
+    let ReturnType::Type(_, returns) = sig.output.clone() else {
+        unreachable!("checked above")
+    };
+    let name = LitStr::new(&ident.unraw().to_string(), ident.span());
+    let output =
+        quote_spanned!(returns.span()=> <#returns as ::substantial::__macro::Returns>::Value);
     let (docs, attrs): (Vec<_>, Vec<_>) = f.attrs.drain(..).partition(|a| a.path().is_ident("doc"));
     let vis = f.vis.clone();
     let body = Ident::new("__substantial_workflow", Span::mixed_site());
@@ -73,6 +79,14 @@ pub fn workflow(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream
         #[allow(non_camel_case_types)]
         #[derive(Clone, Copy, Debug)]
         #vis struct #ident;
+
+        impl ::substantial::AsWorkflow for #ident {
+            type Output = #output;
+
+            fn workflow(&self) -> ::substantial::Workflow<#output> {
+                ::substantial::Workflow::named(#name)
+            }
+        }
 
         impl ::substantial::__macro::Workflow for #ident {
             fn run(
@@ -91,6 +105,8 @@ struct StepOptions {
     name: Option<LitStr>,
     retry: Option<Expr>,
     timeout: Option<Expr>,
+    heartbeat_timeout: Option<Expr>,
+    undo: Option<Expr>,
 }
 
 pub fn step(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
@@ -103,10 +119,13 @@ pub fn step(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
         } else if meta.path.is_ident("name") {
             o.name = Some(meta.value()?.parse()?);
         } else if meta.path.is_ident("undo") {
-            // § one c7aw13gws.d@sha6f
-            return Err(meta.error("a Wasm workflow's step has no undo yet"));
+            o.undo = Some(meta.value()?.parse()?);
+        } else if meta.path.is_ident("heartbeat_timeout") {
+            o.heartbeat_timeout = Some(meta.value()?.parse()?);
         } else {
-            return Err(meta.error("expected `name`, `retry` or `timeout`"));
+            return Err(
+                meta.error("expected `name`, `retry`, `timeout`, `heartbeat_timeout` or `undo`")
+            );
         }
         Ok(())
     });
@@ -172,12 +191,15 @@ pub fn step(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
     let args: Vec<Ident> = (0..types.len())
         .map(|i| format_ident!("__arg{i}"))
         .collect();
-    let lent = args.iter().zip(&borrowed).map(|(a, b)| match b {
-        true => quote!(&#a),
-        false => quote!(#a),
-    });
+    let lent: Vec<TokenStream> = (args.iter().zip(&borrowed))
+        .map(|(a, b)| match b {
+            true => quote!(&#a),
+            false => quote!(#a),
+        })
+        .collect();
     let retry = o.retry.map(|r| quote!(.retry(#r)));
     let timeout = o.timeout.map(|t| quote!(.timeout(#t)));
+    let heartbeat_timeout = o.heartbeat_timeout.map(|t| quote!(.heartbeat_timeout(#t)));
     let (docs, attrs): (Vec<_>, Vec<_>) = f.attrs.drain(..).partition(|a| a.path().is_ident("doc"));
     let vis = f.vis.clone();
     let body = Ident::new("__substantial_step", Span::mixed_site());
@@ -186,12 +208,24 @@ pub fn step(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
     f.vis = syn::Visibility::Inherited;
     f.sig.ident = body.clone();
     let output = quote_spanned!(ret.span()=> <#ret as ::substantial::__macro::Returns>::Value);
+    let undone = o.undo.iter().map(|_| quote!(.__undone()));
+    // § one a5c1mfs8d@79kb4
+    let undo = match &o.undo {
+        Some(undo) => quote!(::core::option::Option::Some(|__args| {
+            ::std::boxed::Box::pin(async move {
+                let (__value, #(#args,)*): (#output, #(#owned,)*) =
+                    ::substantial::__macro::decode_arguments(&__args)?;
+                ::substantial::__macro::undo_outcome(#undo(__value, #(#lent),*).await)
+            })
+        })),
+        None => quote!(::core::option::Option::None),
+    };
     Ok(quote! {
         #(#docs)*
         #vis fn #ident(#(#args: #types),*) -> impl ::core::future::Future<
             Output = ::substantial::Result<#output>,
         > + use<> {
-            // § ztt9a58wy.a@jnmzn
+            // § ztt9a58wy.a@9gq6n
             let __args = ::substantial::__macro::encode_arguments(&(#(&#args,)*));
             // § end ztt9a58wy.a
             async move {
@@ -199,6 +233,8 @@ pub fn step(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
                     .__step::<#output>(#name, __args)
                     #retry
                     #timeout
+                    #heartbeat_timeout
+                    #(#undone)*
                     .await
             }
         }
@@ -209,12 +245,13 @@ pub fn step(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
             #f
             ::substantial::__macro::StepEntry {
                 name: #name,
-                // § ztt9a58wy@nbbth
+                // § ztt9a58wy@yk5ar
                 attempt: |__args| ::std::boxed::Box::pin(async move {
                     let (#(#args,)*): (#(#owned,)*) = ::substantial::__macro::decode_arguments(&__args)?;
                     ::substantial::__macro::step_outcome(#body(#(#lent),*).await)
                 }),
                 // § end ztt9a58wy
+                undo: #undo,
             }
         }
     })

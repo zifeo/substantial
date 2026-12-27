@@ -364,11 +364,17 @@ export class Shared {
     this.codeFailure ??= failure;
   }
 
+  /** Tells the core that the code stopped on a bug: nothing of it runs any more. */
+  stop(failure: Failure): void {
+    this.waits = [];
+    this.call(makeCall({ case: "block", value: failure }));
+  }
+
   /** Binds `handler` to `names`: the messages consumed so far first, then each new one. With
    * `counts`, they stay unread: a compression carries those no `receive` took. */
   bind(names: string[], handler: Handler, counts = false): void {
     const past = this.expect(makeCall({ case: "bind", value: { names, counts } }), "messages");
-    // § aeby9bgqd@47q9q
+    // § aeby9bgqd@hkf23
     try {
       for (const m of past.messages) handler(m);
     } catch (e) {

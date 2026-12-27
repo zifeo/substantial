@@ -333,7 +333,7 @@ impl Shared {
         state.ended.insert(run);
     }
 
-    #[cfg(feature = "luau-runner")]
+    #[cfg(any(feature = "luau-runner", feature = "wasm-runner"))]
     pub(crate) fn heard(&self) -> u64 {
         self.lock().heard
     }
@@ -363,6 +363,14 @@ impl Shared {
     /// The `NonDeterminism` message of the call that diverged.
     pub(crate) fn divergence(&self) -> Option<String> {
         self.lock().diverged.clone()
+    }
+
+    /// Tells the core that the code stopped on the bug `f`: nothing of it runs any more.
+    pub(crate) fn stop(&self, f: Failure) -> Result<()> {
+        let waits = std::mem::take(&mut self.lock().waits);
+        // Dropped unlocked, as in `release`.
+        drop(waits);
+        self.call(b::call::Call::Block(f.into())).map(drop)
     }
 
     pub(crate) fn fail_code(&self, f: Failure) {

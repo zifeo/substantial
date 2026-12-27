@@ -215,10 +215,10 @@ async def test_a_value_json_cannot_hold_is_refused_never_written_as_another() ->
             await run.send("note", bad)
     async with script(sub, [holding]):
         for i in range(len(NOT_JSON)):
-            # § dxgjekysz.a@skby7
+            # § esrj9sk56.a@g6y6g
             error = await blocked_with(sub, await sub.start(holding, {"i": i}))
             assert error.type == "Json", error
-            # § end dxgjekysz.a
+            # § end esrj9sk56.a
 
 
 def _doubles() -> list[float]:

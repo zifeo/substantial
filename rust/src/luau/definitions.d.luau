@@ -7,7 +7,19 @@ export type Child<T = any> = {
 }
 
 export type Context = {
+  all: (self: Context, branches: { () -> any }) -> { any },
   chain: (self: Context) -> string,
+  handle: (self: Context, name: string, handler: (value: any) -> ()) -> (),
+  handle_all: (self: Context, handlers: { [string]: (value: any) -> () }) -> (),
+  saga: <T>(self: Context, steps: () -> T) -> T,
+  rollback: (self: Context, reason: string) -> never,
+  poll: <T>(self: Context, try: () -> T?, options: { every: number, timeout: number }) -> T?,
+  schedule: (self: Context, turn: (at: number) -> boolean?, options: { upgrade: boolean? }?) -> (),
+  log: (
+    self: Context,
+    level: "trace" | "debug" | "info" | "warn" | "error",
+    message: string
+  ) -> (),
   receive: (self: Context, name: string, options: { timeout: number? }?) -> any,
   send: (self: Context, chain: string, name: string, value: any, options: { id: string? }?) -> (),
   publish: (self: Context, key: string, value: any) -> (),

@@ -95,6 +95,8 @@ pub struct StepOptions {
 #[derive(Clone)]
 struct KitStep {
     body: Body,
+    /// Its undo, and how many arguments it takes.
+    undo: Option<(usize, Body)>,
     options: StepOptions,
 }
 
@@ -152,10 +154,26 @@ impl Kit {
         });
         let step = KitStep {
             body: f.body(),
+            undo: None,
             options,
         };
         let new = self.steps.insert(name.to_owned(), step).is_none();
         self.check(new, || format!("the step {name:?} is given twice"));
+        self
+    }
+
+    /// How a saga or a rollback of a script undoes the step `name`, added before: `f` gets the
+    /// step's value, then as many of its arguments as it takes, and runs as the step `<name>.undo`
+    /// with the options of the step.
+    pub fn undo<M, F: StepFunction<M>>(mut self, name: &str, f: F) -> Self {
+        let step = self.steps.get_mut(name);
+        let known = step.map(|step| step.undo.replace((F::TAKES, f.body())));
+        self.check(known.is_some(), || {
+            format!("an undo for {name:?}, which is no step")
+        });
+        self.check(known.flatten().is_none(), || {
+            format!("the undo of {name:?} is given twice")
+        });
         self
     }
 
@@ -219,7 +237,7 @@ impl Kit {
     /// `name` is what its errors call it, such as `flow.luau`. `ConfigError`, naming the line,
     /// for a source that does not compile, fails as it loads or returns no function.
     pub fn script(&self, name: &str, source: &str) -> Result<Script> {
-        // § cx659q59m@ggd7g
+        // § cx659q59m@g1tgw
         let mut kit = self.clone();
         let positive = self.limits.memory > 0 && !self.limits.code_time.is_zero();
         kit.check(positive, || {

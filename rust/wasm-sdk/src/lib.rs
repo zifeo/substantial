@@ -31,11 +31,20 @@
 
 extern crate self as substantial;
 
+mod child;
 mod context;
+mod cost;
 mod durations;
 mod error;
 mod executor;
+mod iterate;
 mod json;
+mod messages;
+mod poll;
+mod saga;
+mod schedule;
+mod var;
+mod workflow;
 
 #[doc(hidden)]
 pub mod __macro;
@@ -55,9 +64,19 @@ pub mod __bindings {
 #[doc(hidden)]
 pub use wit_bindgen as __wit_bindgen;
 
-// § one .:c7aw13gws@zf4fh
-pub use context::{Context, Log, Receive, SendFromWorkflow, Step, step_key};
-pub use error::{Error, Failure, Permanent, Raised, Result};
+// § one .:c7aw13gws@gdfcp
+pub use child::{ChainResult, Child, StartChild};
+pub use context::{
+    Context, Log, Receive, SendFromWorkflow, Step, WaitUntil, charge, heartbeat, step_key,
+};
+pub use cost::{Budget, Cost, Meters};
+pub use error::{Error, Failure, Permanent, Raised, Result, RunStatus};
+pub use iterate::Iterate;
+pub use messages::Handlers;
+pub use poll::Poll;
+pub use schedule::Schedule;
+pub use var::Var;
+pub use workflow::{AsWorkflow, Workflow};
 // § one .:c7aw13gws@1dadm
 pub use durations::{days, hours, minutes, seconds};
 pub use substantial_macros::{wasm_export as export, wasm_step as step, wasm_workflow as workflow};
@@ -69,7 +88,6 @@ pub struct Retry {
     pub initial: std::time::Duration,
     pub max: std::time::Duration,
     pub multiplier: f64,
-    /// The native host's total deadline of the step's attempts, which a Wasm workflow's step
-    /// does not have yet: `Some` raises `InvalidArgument` at the step's call.
+    /// How long the attempts last as a whole: none starts once it passed since the first did.
     pub deadline: Option<std::time::Duration>,
 }

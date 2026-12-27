@@ -69,8 +69,9 @@ impl Context {
         }
     }
 
-    /// As `start`, of the workflow a script names: nothing of it is known here but its name.
-    #[cfg(feature = "luau-runner")]
+    /// As `start`, of the workflow a script or a module names: nothing of it is known here but its
+    /// name.
+    #[cfg(any(feature = "luau-runner", feature = "wasm-runner"))]
     pub(crate) fn start_named(
         &self,
         workflow: String,

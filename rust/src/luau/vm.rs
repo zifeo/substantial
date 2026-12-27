@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::task::Poll;
 use std::time::Duration;
@@ -10,8 +10,8 @@ use std::time::Duration;
 use cpu_time::ThreadTime;
 use mlua::chunk::{ChunkMode, Compiler};
 use mlua::{
-    Function, Lua, MultiValue, Table, Thread, UserData, UserDataFields, UserDataMethods,
-    Value as Lua_, VmState,
+    Function, IntoLuaMulti, Lua, MultiValue, Table, Thread, UserData, UserDataFields,
+    UserDataMethods, Value as Lua_, VmState,
 };
 use serde_json::Value;
 
@@ -72,13 +72,27 @@ struct Spent(Duration);
 )]
 struct Asks(String);
 
+/// The verbs that a handler may call: they wait for nothing.
+const AT_ONCE: [&str; 4] = ["chain", "log", "patched", "publish"];
+
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "a handler calls c:{0}(), which waits: it may read and change what the script holds, publish \
+     and log"
+)]
+struct Handles(String);
+
 /// Whether `e` is an error that no script catches: of a bound, or of a wait inside a `wait_until`.
 fn uncaught(e: &mlua::Error) -> bool {
-    // § one ewmweve2j.a@0nfkp
+    // § one ewmweve2j.a@h7e0v
     match e {
         mlua::Error::CallbackError { cause, .. } => uncaught(cause),
         mlua::Error::MemoryError(_) => true,
-        other => other.downcast_ref::<Spent>().is_some() || other.downcast_ref::<Asks>().is_some(),
+        other => {
+            other.downcast_ref::<Spent>().is_some()
+                || other.downcast_ref::<Asks>().is_some()
+                || other.downcast_ref::<Handles>().is_some()
+        }
     }
 }
 
@@ -141,14 +155,35 @@ pub(super) struct Host {
     pub(super) ctx: Context,
     pub(super) objects: Objects,
     pub(super) time: Arc<CodeTime>,
-    /// Whether the code running is a function given to `wait_until`.
-    asking: Arc<AtomicBool>,
+    /// Whose function runs aside from the script's own code, if one does.
+    aside: Arc<Mutex<Option<Aside>>>,
     script: Arc<str>,
     traceback: Function,
-    /// The error of the function a `wait_until` asked, raised at that call.
-    failed: Arc<Mutex<Option<Failure>>>,
+    /// The last error of Substantial that left a branch of `c:all`, whose line is noted already.
+    left: Arc<Mutex<Option<String>>>,
     /// `Context::heard`, as last seen.
     heard: Arc<AtomicU64>,
+    /// The context of each thread that runs in a saga, by the thread's address.
+    sagas: Arc<Mutex<HashMap<usize, Context>>>,
+}
+
+/// What asks a function of the script to run between two of its verbs.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Aside {
+    WaitUntil,
+    Handle,
+}
+
+/// A thread of the script in a saga, until dropped: another may take its address then.
+pub(super) struct InSaga {
+    sagas: Arc<Mutex<HashMap<usize, Context>>>,
+    thread: usize,
+}
+
+impl Drop for InSaga {
+    fn drop(&mut self) {
+        (self.sagas.lock().expect("never poisoned")).remove(&self.thread);
+    }
 }
 
 impl Host {
@@ -158,17 +193,66 @@ impl Host {
         self.heard.swap(heard, Ordering::Relaxed) != heard
     }
 
-    /// The error of the function given to `wait_until`, if it failed.
-    pub(super) fn failed(&self) -> Option<Failure> {
-        self.failed.lock().expect("never poisoned").take()
+    /// The context of the code that runs, the one of its saga if it is in one.
+    pub(super) fn context(&self, lua: &Lua) -> Context {
+        let thread = lua.current_thread().to_pointer() as usize;
+        let sagas = self.sagas.lock().expect("never poisoned");
+        sagas.get(&thread).unwrap_or(&self.ctx).clone()
     }
 
-    /// Notes where the script calls `verb`, refused while a `wait_until` asks its function.
+    /// This host for the code that runs, whose steps join its saga.
+    pub(super) fn within(&self, lua: &Lua) -> Self {
+        Self {
+            ctx: self.context(lua),
+            ..self.clone()
+        }
+    }
+
+    /// Has the steps of `thread` called through `ctx`.
+    pub(super) fn scope(&self, thread: &Thread, ctx: Context) -> InSaga {
+        let thread = thread.to_pointer() as usize;
+        (self.sagas.lock().expect("never poisoned")).insert(thread, ctx);
+        InSaga {
+            sagas: self.sagas.clone(),
+            thread,
+        }
+    }
+
+    /// `e`, which stopped `branch`, as one of the host, a bug of the script naming its line.
+    pub(super) fn stopped(&self, branch: &Thread, e: &mlua::Error) -> Error {
+        let trace: String = self.traceback.call(branch.clone()).unwrap_or_default();
+        let place = place(&self.script, &trace).or_else(|| place(&self.script, &trace_of(e)));
+        if let Some(error) = e.downcast_ref::<Error>() {
+            let mut failure = failure_of(error);
+            if let Some(place) = place.filter(|_| !matches!(error, Error::Code(_))) {
+                failure.message = format!("{place}: {}", failure.message);
+            }
+            return Error::Code(failure);
+        }
+        broken(&self.script, e, place)
+    }
+
+    /// Notes the line where a branch of `c:all` stopped with `e`, which the call then raises.
+    pub(super) fn left(&self, branch: &Thread, e: &mlua::Error) {
+        let Some(error) = e.downcast_ref::<Error>() else {
+            return;
+        };
+        let trace: String = self.traceback.call(branch.clone()).unwrap_or_default();
+        if let Some(place) = place(&self.script, &trace) {
+            self.ctx.raised_at(error, place);
+            *self.left.lock().expect("never poisoned") = Some(error.to_string());
+        }
+    }
+
+    /// Notes where the script calls `verb`, refused in a function given to `wait_until`, and in a
+    /// handler if it waits.
     pub(super) fn check(&self, lua: &Lua, verb: &str) -> mlua::Result<()> {
-        // § one zzag4p3v4@esjfa
-        match self.asking.load(Ordering::Relaxed) {
-            true => Err(mlua::Error::external(Asks(verb.to_owned()))),
-            false => {
+        // § one zzag4p3v4@kya40
+        let aside = *self.aside.lock().expect("never poisoned");
+        match aside.filter(|a| *a == Aside::WaitUntil || !AT_ONCE.contains(&verb)) {
+            Some(Aside::WaitUntil) => Err(mlua::Error::external(Asks(verb.to_owned()))),
+            Some(Aside::Handle) => Err(mlua::Error::external(Handles(verb.to_owned()))),
+            None => {
                 let own = (1..).map_while(|level| {
                     lua.inspect_stack(level, |frame| {
                         let own = frame.source().short_src.as_deref() == Some(&*self.script);
@@ -184,20 +268,51 @@ impl Host {
     }
 
     /// What `holds` answers to a `wait_until`, true for one that fails: its call raises the error.
-    pub(super) fn ask(&self, holds: &Function) -> bool {
-        // § zzag4p3v4@20nvc
-        let lua = holds.weak_lua().upgrade();
+    /// `failed` takes it.
+    pub(super) fn ask(&self, holds: &Function, failed: &Mutex<Option<Failure>>) -> bool {
+        // § zzag4p3v4@1ytsj
+        match self.run_aside(Aside::WaitUntil, holds, ()) {
+            Ok(answer) => !matches!(answer, Lua_::Nil | Lua_::Boolean(false)),
+            Err(failure) => {
+                *failed.lock().expect("never poisoned") = Some(failure);
+                true
+            }
+        }
+        // § end zzag4p3v4
+    }
+
+    /// Hands `value` to the script's function `handler`; its error blocks the run.
+    pub(super) fn hand(
+        &self,
+        handler: &Function,
+        value: &serde_json::Value,
+    ) -> Result<(), Failure> {
+        let lua = handler.weak_lua().upgrade();
+        let value = to_lua(&lua, &self.objects, value)
+            .map_err(|e| failure_of(&broken(&self.script, &e, None)))?;
+        // § one zzag4p3v4.a@ckmp2
+        self.run_aside(Aside::Handle, handler, value).map(drop)
+    }
+
+    /// What `function` returns, run on a thread of its own between two verbs of the script.
+    fn run_aside(
+        &self,
+        aside: Aside,
+        function: &Function,
+        args: impl IntoLuaMulti,
+    ) -> Result<Lua_, Failure> {
+        let lua = function.weak_lua().upgrade();
         match self.heard() {
             true => self.time.recorded(),
             false => self.time.enter(),
         }
-        self.asking.store(true, Ordering::Relaxed);
-        let thread = lua.create_thread(holds.clone());
-        let answer = (thread.as_ref().map_err(Clone::clone)).and_then(|t| t.resume::<Lua_>(()));
-        self.asking.store(false, Ordering::Relaxed);
+        *self.aside.lock().expect("never poisoned") = Some(aside);
+        let thread = lua.create_thread(function.clone());
+        let answer = (thread.as_ref().map_err(Clone::clone)).and_then(|t| t.resume::<Lua_>(args));
+        *self.aside.lock().expect("never poisoned") = None;
         self.time.leave();
         match answer {
-            Ok(answer) => !matches!(answer, Lua_::Nil | Lua_::Boolean(false)),
+            Ok(answer) => Ok(answer),
             Err(e) => {
                 let trace = thread.and_then(|t| self.traceback.call::<String>(t));
                 let place = place(&self.script, &trace.unwrap_or_default())
@@ -212,19 +327,20 @@ impl Host {
                 {
                     failure.message = format!("{place}: {said}");
                 }
-                *self.failed.lock().expect("never poisoned") = Some(failure);
-                true
+                Err(failure)
             }
         }
-        // § end zzag4p3v4
     }
 
     /// The error of the host that `e`, which left the script at `place`, stands for.
     fn raised(&self, e: &mlua::Error, place: Option<String>) -> Error {
-        // § vx0hcm53y@smrba
+        // § vx0hcm53y@51jqv
         if let Some(error) = e.downcast_ref::<Error>() {
             // That of a function given to `wait_until` names its own line.
-            let place = place.filter(|_| !matches!(error, Error::Code(_)));
+            // So did one that left a branch.
+            let left = self.left.lock().expect("never poisoned").take();
+            let noted = matches!(error, Error::Code(_)) || left == Some(error.to_string());
+            let place = place.filter(|_| !noted);
             if let Some(place) = place {
                 self.ctx.raised_at(error, place);
             }
@@ -358,6 +474,11 @@ impl UserData for Caught {
         });
         fields.add_field_method_get("error", |lua, e| match &e.0 {
             Error::RunFailed { error, .. } => inner(lua, error).map(Some),
+            Error::UndoFailed { error, .. } => inner(lua, error).map(Some),
+            _ => Ok(None),
+        });
+        fields.add_field_method_get("step", |_, e| match &e.0 {
+            Error::UndoFailed { step, .. } => Ok(Some(step.clone())),
             _ => Ok(None),
         });
         fields.add_field_method_get("status", |_, e| match &e.0 {
@@ -379,7 +500,7 @@ impl UserData for Caught {
 /// Whether a script may catch `e`: a failure of what it asked, never control flow or a failure
 /// of its worker.
 fn catchable(e: &Error) -> bool {
-    // § one arrjxmqv3@b2kfx
+    // § one arrjxmqv3@5q1fk
     matches!(
         e,
         Error::StepFailed { .. }
@@ -390,6 +511,8 @@ fn catchable(e: &Error) -> bool {
             | Error::RunEnded { .. }
             | Error::WaitTimeout { .. }
             | Error::BudgetExceeded { .. }
+            | Error::RolledBack(_)
+            | Error::UndoFailed { .. }
             | Error::InvalidArgument(_)
             | Error::ValueTooLarge { .. }
     )
@@ -415,7 +538,7 @@ fn caught(script: &str, value: Lua_) -> mlua::Result<Result<Caught, Lua_>> {
             };
             Err(mlua::Error::runtime(text))
         }
-        // § one ewmweve2j.a@e4p6k
+        // § one ewmweve2j.a@hm9g4
         Lua_::String(s) if s.as_bytes() == b"not enough memory" => {
             Err(mlua::Error::MemoryError(String::new()))
         }
@@ -447,7 +570,7 @@ impl Vm {
         let time = Arc::new(CodeTime::default());
         time.enter();
         let (told, interrupts) = (time.clone(), AtomicU32::new(0));
-        // § ewmweve2j@cnw6r
+        // § ewmweve2j@3f08r
         lua.set_interrupt(move |_| {
             let seen = interrupts.fetch_add(1, Ordering::Relaxed);
             if seen.is_multiple_of(INTERRUPTS) && told.spent() > code_time {
@@ -468,11 +591,12 @@ impl Vm {
             ctx,
             objects: objects.clone(),
             time,
-            asking: Arc::default(),
+            aside: Arc::default(),
             script: name.clone(),
             traceback: traceback.clone(),
-            failed: Arc::default(),
+            left: Arc::default(),
             heard: Arc::default(),
+            sagas: Arc::default(),
         });
 
         globals.set("null", Lua_::LightUserData(NULL))?;
@@ -504,7 +628,7 @@ impl Vm {
         )?;
         let (verbs, child) = (lua.create_table()?, lua.create_table()?);
         if let Some(host) = &host {
-            verbs::add(&lua, host, script, &verbs, &child)?;
+            verbs::add(&lua, host, script, &verbs, &child, &given)?;
         }
         given.set("verbs", verbs)?;
         given.set("child", child)?;
@@ -588,7 +712,7 @@ fn require(lua: &Lua, script: &Loaded) -> mlua::Result<Function> {
     // `None` while the module runs.
     let loaded: Mutex<HashMap<String, Option<Lua_>>> = Mutex::default();
     lua.create_function(move |lua, name: String| {
-        // § nq6x404d6.a@jc1r9
+        // § nq6x404d6.a@hband
         let Some(code) = modules.get(&name) else {
             let known: Vec<&str> = modules.keys().map(String::as_str).collect();
             return Err(mlua::Error::runtime(format!(
@@ -659,7 +783,7 @@ impl Script {
     }
 
     pub(super) async fn replay(&self, ctx: Context, input: Value) -> Result<Value> {
-        // § one d0cbwysgx@2xg6r
+        // § one d0cbwysgx@rg6yy
         let made = Vm::new(&self.0, Some(ctx));
         let (vm, given) = made.map_err(|e| broken(&self.0.name, &e, None))?;
         let (host, context) = given.expect("a context gives a host");

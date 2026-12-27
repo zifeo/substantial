@@ -224,6 +224,9 @@ message Call {
     // its head once and recorded, then resolved with its chain after a child_ended. RunNotFound for a
     // chain that is no child of this one, or one past its retention.
     string child = 24;
+    // An error of the code that is no end, its last call: next commits the steps that ended and were
+    // not recorded yet, if any, then answers blocked with it.
+    layout.v1.Failure block = 25;
   }
 }
 

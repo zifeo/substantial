@@ -6,6 +6,8 @@ Brokerless durable execution for Rust, Python and TypeScript.
 
 Write a workflow as a plain async function. Substantial records the result of each step, so after a crash, a restart or a deploy the function picks up where it was, without running recorded steps again. A step cut before its record runs again, so a step runs at least once. Retries, sleeps of days and messages from the outside wait without holding a process. The only infrastructure is a store: memory, a directory, SQLite, Postgres, Redis or S3. No broker, no server.
 
+A Rust worker also runs workflows that arrive after its deploy: [compiled to WebAssembly](#wasm-workflows), or [written as Lua scripts](#lua-scripts) by a person or an agent. See [Runners](#runners).
+
 An order: charge the customer, wait for the delivery address, wait out a delay, ship.
 
 ```python
@@ -175,6 +177,67 @@ Run it with `node checkout.ts`, in a package whose `type` is `module` (`npm pkg 
 
 </details>
 
+<details>
+<summary>The same in Lua</summary>
+
+A script is a text that a Rust program runs, without a compile step. In `checkout.lua`:
+
+```lua
+return function(c, input)
+  local payment = c:charge(input.order, input.amount)
+  local address = c:receive("address")
+  c:sleep(5)
+  local tracking = c:ship(input.order, address)
+  return { payment = payment, tracking = tracking }
+end
+```
+
+The program gives the script its steps, with the `luau-runner` feature:
+
+```rust
+use serde_json::json;
+use substantial as s;
+use substantial::luau::{Kit, Limits, StepOptions};
+
+async fn charge(order: String, amount: u32) -> anyhow::Result<String> {
+    println!("charging {amount} for {order}");
+    Ok(format!("pay-{order}"))
+}
+
+async fn ship(order: String, address: String) -> anyhow::Result<String> {
+    println!("shipping {order} to {address}");
+    Ok(format!("track-{order}"))
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    let retry = s::Retry { max_attempts: 5, initial: s::seconds(1), max: s::minutes(1), multiplier: 2.0, deadline: None };
+    let limits = Limits { memory: 16 << 20, code_time: s::seconds(1) };
+    let checkout = Kit::new(limits)
+        .step_with("charge", StepOptions { retry: Some(retry), ..Default::default() }, charge)
+        .step("ship", ship)
+        .script("checkout.lua", &std::fs::read_to_string("checkout.lua")?)?
+        .workflow("checkout");
+    let sub = s::Substantial::create("memory://shop").await?;
+    let worker = sub.worker(checkout.clone()).preset(s::Preset::Script).start()?;
+    let run = sub.start(&checkout, json!({ "order": "a-42", "amount": 1999 })).id("order-a-42").await?;
+    run.send("address", "1 rue du Lac, Lausanne").await?;
+    println!("{}", run.result().await?);
+    worker.shutdown().await?;
+    Ok(())
+}
+```
+
+```text
+charging 1999 for a-42
+shipping a-42 to 1 rue du Lac, Lausanne
+{"payment":"pay-a-42","tracking":"track-a-42"}
+```
+
+The Rust version of the workflow also compiles to WebAssembly, once `ship` is a declared step as `charge` is. More on both in [Runners](#runners).
+
+</details>
+
 - [Why](#why)
 - [Install](#install)
 - [How to read the snippets](#how-to-read-the-snippets)
@@ -186,6 +249,7 @@ Run it with `node checkout.ts`, in a package whose `type` is `module` (`npm pkg 
 - [Clients](#clients)
 - [Stores](#stores)
 - [Support by language and store](#support-by-language-and-store)
+- [Runners](#runners): [Wasm workflows](#wasm-workflows), [Lua scripts](#lua-scripts)
 - [Workers](#workers)
 - [Polling and schedules](#polling-and-schedules)
 - [Loops and continue as new](#loops-and-continue-as-new)
@@ -194,8 +258,6 @@ Run it with `node checkout.ts`, in a package whose `type` is `module` (`npm pkg 
 - [Live runs, history and retry](#live-runs-history-and-retry)
 - [Versions](#versions)
 - [Cost, budgets and observing](#cost-budgets-and-observing)
-- [Wasm workflows](#wasm-workflows)
-- [Luau scripts](#luau-scripts)
 - [How it works](#how-it-works)
 - [Reference](#reference)
 - [Development](#development)
@@ -239,7 +301,7 @@ cargo add anyhow
 
 The snippets below also use `chrono` for dates, `futures` to read the stream of `runs`, and `serde_json`.
 
-Redis, SQLite and Postgres stores each need the feature of their name: `cargo add substantial --features redis`, `sqlite` or `postgres`. The [Wasm runner](#wasm-workflows) needs the `wasm-runner` feature, which brings a compiler into the program. The [Luau runner](#luau-scripts) needs the `luau-runner` feature, lighter, and a C++ compiler to build it. `s3://` and `b3://` stores need the `s3` feature, on by default, which builds the AWS SDK: with only memory and directory stores, `cargo add substantial --no-default-features` leaves it out.
+Redis, SQLite and Postgres stores each need the feature of their name: `cargo add substantial --features redis`, `sqlite` or `postgres`. The [Wasm runner](#wasm-workflows) needs the `wasm-runner` feature, which brings a compiler into the program. The [Lua runner](#lua-scripts) needs the `luau-runner` feature, lighter, and a C++ compiler to build it. `s3://` and `b3://` stores need the `s3` feature, on by default, which builds the AWS SDK: with only memory and directory stores, `cargo add substantial --no-default-features` leaves it out.
 
 TypeScript, on Node 24 or later, or Deno, from [npm](https://www.npmjs.com/package/substantial):
 
@@ -254,7 +316,7 @@ deno add npm:substantial
 
 ## How to read the snippets
 
-The API is the same in every host: `snake_case` in Python and Rust, `camelCase` in TypeScript. The snippets below are Python, with Rust and TypeScript folded under each, and sit inside a workflow unless they start from `sub` or `run`.
+The API is the same in every host: `snake_case` in Python and Rust, `camelCase` in TypeScript. The snippets below are Python, with Rust and TypeScript folded under each, and Lua for the code of a workflow. They sit inside a workflow unless they start from `sub` or `run`. The Rust ones also build as [Wasm workflows](#wasm-workflows), with declared steps in place of the inline ones. In Lua, a duration is a number of seconds and a verb is called with a colon.
 
 The library is imported as `s` (`import substantial as s`, `import * as s from "substantial"`, `use substantial as s;`): `s.` declares workflows and steps, and `c.`, the workflow's context, acts inside a run.
 
@@ -298,7 +360,7 @@ sizes = await asyncio.gather(*[c.step("size", os.path.getsize, f) for f in files
 ```
 
 <details>
-<summary>In Rust and TypeScript</summary>
+<summary>In Rust, TypeScript and Lua</summary>
 
 ```rust
 #[s::step(retry = s::Retry { max_attempts: 5, initial: s::seconds(1), max: s::minutes(1), multiplier: 2.0, deadline: None }, timeout = s::minutes(10))]
@@ -319,6 +381,14 @@ const upload = s.step(
 
 const size = await c.step("size", async () => (await stat(archive)).size);   // an inline step
 const [a, b] = await Promise.all([fetch(urlA), fetch(urlB)]);              // steps in parallel
+```
+
+```lua
+local url = c:upload(archive, target)      -- a step of the program, with its retry and timeout
+local pages = c:all({                      -- steps in parallel
+  function() return c:fetch(url_a) end,
+  function() return c:fetch(url_b) end,
+})
 ```
 
 </details>
@@ -342,7 +412,7 @@ approved = await c.wait_until(lambda: len(approvers) >= 2, timeout=s.days(1))   
 ```
 
 <details>
-<summary>In Rust and TypeScript</summary>
+<summary>In Rust, TypeScript and Lua</summary>
 
 ```rust
 c.sleep(s::hours(1)).await?;
@@ -354,6 +424,12 @@ let approved = c.wait_until(approvers.check(|a| a.len() >= 2)).timeout(s::days(1
 await c.sleep(s.hours(1));
 await c.sleepUntil(new Date("2026-12-24T18:00:00Z"));
 const approved = await c.waitUntil(() => approvers.length >= 2, { timeout: s.days(1) });   // false after a day
+```
+
+```lua
+c:sleep(hours(1))
+c:sleep_until(1798135200)                  -- in seconds since 1970, as c:now() gives them
+local approved = c:wait_until(function() return #approvers >= 2 end, { timeout = days(1) })   -- false after a day
 ```
 
 </details>
@@ -375,7 +451,7 @@ await register(webhook, reply_to=c.chain)    # this run's id, for an answer
 ```
 
 <details>
-<summary>In Rust and TypeScript</summary>
+<summary>In Rust, TypeScript and Lua</summary>
 
 ```rust
 let approvers = s::Var::new(Vec::<String>::new());                         // shared by handlers and predicates
@@ -395,6 +471,16 @@ const by = await c.receive<number>("by");
 const note = await c.receive<string>("note", { timeout: s.hours(1) });
 await c.send(otherChain, "note", "hello");
 await register(webhook, c.chain);
+```
+
+```lua
+local approvers = {}
+c:handle("approve", function(name) table.insert(approvers, name) end)
+c:handle_all({ add = add, remove = remove })
+local by = c:receive("by")
+local note = c:receive("note", { timeout = hours(1) })
+c:send(other_chain, "note", "hello")
+c:register(webhook, c:chain())             -- a step of the program
 ```
 
 </details>
@@ -418,7 +504,7 @@ paid = await c.result("payment-42")                      # the end of any chain,
 ```
 
 <details>
-<summary>In Rust and TypeScript</summary>
+<summary>In Rust, TypeScript and Lua</summary>
 
 ```rust
 let check = c.start(&verify, VerifyInput { archive }).await?;   // a run of its own
@@ -434,6 +520,14 @@ const ok = await check.result();
 await other.cancel("not needed");
 await c.start(reindex, { archive }, { abandon: true });
 const paid = await c.result<Paid>("payment-42");
+```
+
+```lua
+local check = c:start("verify", { archive = archive })   -- a run of its own
+local ok = check:result()
+other:cancel("not needed")
+c:start("reindex", { archive = archive }, { abandon = true })
+local paid = c:result("payment-42")
 ```
 
 </details>
@@ -564,7 +658,7 @@ Every language opens every store with the same guarantees, so workers and client
 | A step past its timeout or cancelled | stops at its `await`; a thread, at its next `s.heartbeat()` | stops at its `.await`; a thread, at its next `s::heartbeat()` | stops where it uses `s.stepSignal()` |
 | Tests on a virtual clock, and the replay tester | built in | the `testing` feature | built in |
 | [Wasm workflows](#wasm-workflows) | not supported | write and serve them | not supported |
-| [Luau scripts](#luau-scripts) | not supported | serve them, with the `luau-runner` feature | not supported |
+| [Lua scripts](#lua-scripts) | not supported | serve them, with the `luau-runner` feature | not supported |
 
 | Store | Shared by | Another process's start, message or cancel is seen | Written at each step | What to know |
 | --- | --- | --- | --- | --- |
@@ -583,6 +677,142 @@ Every language opens every store with the same guarantees, so workers and client
 - **SQLite in Rust** is compiled in, so a build needs a C compiler. Cargo allows one version of `libsqlite3-sys` in a build, so sqlx or diesel on another version do not resolve with it.
 - **Postgres over TLS** trusts the system's certificate authorities in Python and Rust, or those of `SSL_CERT_FILE`, and Node's in TypeScript, with those of `NODE_EXTRA_CA_CERTS`.
 - **Tested on.** The store tests of each language run on Postgres 18, Valkey 9.2 and RustFS 1.1.0.
+
+<p align="right"><a href="#top">back to top ↑</a></p>
+
+## Runners
+
+A workflow is most often code of your worker, in one of the three languages, and changes with its deploy. A runner takes one that arrives later, as data: a file, a row, a text an agent just wrote. It runs in a sandbox, within a memory and a time you set, on the same history as any workflow, so clients, messages, children and stores do not see the difference. Each runner is a feature of the Rust crate, off by default, and a worker may serve all of them at once.
+
+| | Your worker's own code | [Wasm runner](#wasm-workflows) | [Lua runner](#lua-scripts) |
+| --- | --- | --- | --- |
+| A workflow is | a function in Rust, Python or TypeScript | a WebAssembly component | the text of a script |
+| It changes with | a deploy of the worker | a build of the module alone | an edit of the text |
+| Served by | a worker of its language | a Rust worker, feature `wasm-runner` | a Rust worker, feature `luau-runner` |
+| Its steps are | functions beside it | functions of the module, which reach what the worker gives them | functions the worker gives |
+| It suits | the workflows of your product | large workflows shipped as projects of their own | one procedure written for one task, by a person or an agent |
+
+Both runners have the verbs of the Rust host: steps with their retry and undo, side by side or not, sleeps, messages and handlers, children, `wait_until`, loops, continuations, polls, schedules, sagas, versions and cost. The tests run the same workflow in Rust, in Wasm and in Lua, and have each go on from the history the others recorded.
+
+### Wasm workflows
+
+The Wasm runner loads a workflow compiled to WebAssembly from its bytes, when the worker starts or later, and runs it isolated from the worker.
+
+A Wasm workflow is written with the crate `substantial` itself, as a `cdylib`. The same source also builds as a native workflow, as long as its `#[workflow]` takes no option, since the worker gives a Wasm workflow its name and settings:
+
+```rust
+use serde::Deserialize;
+use substantial as s;
+
+#[derive(Deserialize)]
+struct Input {
+    name: String,
+}
+
+#[s::step]
+async fn greet(name: &str) -> Result<String, std::io::Error> {
+    Ok(format!("hello {name}"))
+}
+
+#[s::workflow]
+async fn greeting(c: s::Context, input: Input) -> s::Result<String> {
+    c.sleep(s::days(1)).await?;
+    greet(&input.name).await
+}
+
+s::export!(greeting, steps = [greet]);
+```
+
+It is compiled for `wasm32-unknown-unknown`, then made a component of the world in [`wit/workflow.wit`](https://github.com/zifeo/substantial/blob/main/wit/workflow.wit):
+
+```sh
+cargo build --release --target wasm32-unknown-unknown
+wasm-tools component new target/wasm32-unknown-unknown/release/greeting.wasm -o greeting.wasm
+```
+
+A worker with the `wasm-runner` feature loads it and serves it as any workflow, within the memory and the time between two verbs it is given:
+
+```rust
+use substantial::wasm::{Limits, Module};
+
+let limits = Limits { memory: 64 << 20, code_time: s::seconds(1) };
+let module = Module::new(&std::fs::read("greeting.wasm")?, limits, |_| Ok(()))?;
+let greeting = module.workflow("greeting");
+let worker = sub.worker(greeting.clone()).preset(s::Preset::Service).start()?;
+sub.start(&greeting, serde_json::json!({ "name": "Ada" })).await?;
+```
+
+A module loaded after its worker started runs within a workflow of the worker's own, which calls `Module::run` with the run's context, for instance on the module its input names by digest.
+
+A Wasm workflow has no network, clock or filesystem. Its workflow code calls only Substantial's verbs, each recorded, and its steps only the interfaces the worker adds with the closure of `Module::new`, a wasmtime linker, whose functions may be async.
+
+Each replay and each step attempt runs in an instance of its own. A module that traps, or passes its memory or its code's time, fails what it ran with `WasmTrap` while the worker goes on. A step past its timeout fails with `StepTimeout` as any step, and an error of the worker's own interface traps its step, so a failure that may pass comes back as a value of that interface.
+
+A step is one declared with `#[s::step]` and listed in `export!`: `c.step` and `c.poll`, which take a closure, exist only natively, and `c.poll_step` polls a declared step. Any language with a component toolchain can target the world in `wit/`; the SDK is in Rust. A value JSON cannot hold, such as a NaN, is refused before it leaves the module, as in every host. The decisions are in [the Wasm workflow notes](https://github.com/zifeo/substantial/blob/main/docs/decisions/wasm-workflows.md).
+
+### Lua scripts
+
+The Lua runner takes a workflow as the text of a script, without a compile step: a person or an agent writes one, runs it and corrects it while the run waits.
+
+```lua
+return function(c, input)
+  for state in c:iterate({ turn = 0, notes = {} }) do
+    state.turn = state.turn + 1
+    local fast = c:start("agent", { task = "fast" })
+    local slow = c:start("agent", { task = "slow" })
+    c:wait_until(function() return fast:done() or slow:done() end)
+    table.insert(state.notes, c:sh("git rev-parse HEAD"))
+    if state.turn == input.turns then return state.notes end
+  end
+end
+```
+
+The program says what its scripts find beside Substantial's verbs, here a step `sh`, and the memory and the processor time they run within. `agent`, which the script starts, is any workflow, of the program or of another. It needs the `luau-runner` feature, and a C++ compiler to build it:
+
+```rust
+use substantial::luau::{Kit, Limits};
+
+async fn sh(command: String) -> std::io::Result<String> {
+    let ran = tokio::process::Command::new("sh").arg("-c").arg(command).output().await?;
+    Ok(String::from_utf8_lossy(&ran.stdout).into_owned())
+}
+
+let limits = Limits { memory: 16 << 20, code_time: s::seconds(1) };
+let script = Kit::new(limits).step("sh", sh).script("review.lua", &source)?;
+let review = script.workflow("review");
+let worker = sub.worker((review.clone(), agent)).preset(s::Preset::Script).start()?;
+let run = sub.start(&review, serde_json::json!({ "turns": 3 })).await?;
+```
+
+`c:saga` undoes the steps that a failure leaves behind, with the undo the program gives beside each, and `c:all` runs steps side by side:
+
+```lua
+return function(c, input)
+  c:saga(function()
+    c:reserve_seat(input.show)
+    c:charge(input.card)
+  end)
+  c:all({
+    function() c:print_ticket(input.show) end,
+    function() c:send_receipt(input.email) end,
+  })
+end
+```
+
+```rust
+let kit = Kit::new(limits)
+    .step("reserve_seat", reserve_seat)
+    .undo("reserve_seat", release_seat)   // takes the seat reserved, then the arguments of the step
+    .step("charge", charge)
+    .step("print_ticket", print_ticket)
+    .step("send_receipt", send_receipt);
+```
+
+The scripts run on [Luau](https://luau.org), the Lua that Roblox built to run the code of strangers. The syntax of Lua 5.1 is all a script needs, as in the examples here. What Luau adds is there for who wants it: `+=`, `continue`, text with values inside, and types that an editor checks, in a file named `.luau`.
+
+A script reaches the verbs, what the program gives it, and the part of Lua that a replay repeats: no clock, no chance, no coroutine, no file, no network. A loop is written as one and compresses itself. A bug names the script's line and blocks the run, which goes on once the script is corrected. `run.try_with(script.workflow("review"))` says beforehand whether a run accepts the correction, without running anything.
+
+`definitions()` gives the types of all a script finds, for a type checker such as luau-lsp. More in [Luau scripts](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-32-luau-scripts) and [the Luau notes](https://github.com/zifeo/substantial/blob/main/docs/decisions/luau-workflows.md).
 
 <p align="right"><a href="#top">back to top ↑</a></p>
 
@@ -724,7 +954,7 @@ await sub.schedule(nightly, "nightly", s.Cron("0 3 * * *", "Europe/Zurich"), rev
 ```
 
 <details>
-<summary>In Rust and TypeScript</summary>
+<summary>In Rust, TypeScript and Lua</summary>
 
 ```rust
 let url: Option<String> = c
@@ -764,6 +994,15 @@ export const nightly = s.workflow("nightly", async (c) => {
 await sub.schedule(nightly, "nightly", new s.Cron("0 3 * * *", "Europe/Zurich"), { revision: 1, backfill: 7 });
 ```
 
+```lua
+local url = c:poll(function() return c:export_url(job) end, { every = minutes(1), timeout = hours(2) })
+
+c:schedule(function(at)                    -- in seconds since 1970
+  local day = math.floor(at / days(1))
+  c:start("report", { day = day }, { id = "report-" .. day })
+end)
+```
+
 </details>
 
 `poll` tries a step until it returns a value, sleeping between tries, each try recorded.
@@ -788,7 +1027,7 @@ async for w in c.iterate(Walk()):
 ```
 
 <details>
-<summary>In Rust and TypeScript</summary>
+<summary>In Rust, TypeScript and Lua</summary>
 
 ```rust
 let walk = c
@@ -820,6 +1059,15 @@ for await (const w of c.iterate(new Walk())) {
 }
 ```
 
+```lua
+for w in c:iterate({}) do
+  local page = c:list_page(source, w.after)
+  if #page == 0 then break end
+  c:copy_files(page, target)
+  w.after = page[#page]
+end
+```
+
 </details>
 
 Once the history passes a threshold, `iterate` continues the run as a new one carrying the loop's state, and only it, so a loop can run forever on a short history. `await c.continue_as_new(input)` does it by hand.
@@ -844,7 +1092,7 @@ await c.rollback("fraud")              # undo every step so far, most recent fir
 ```
 
 <details>
-<summary>In Rust and TypeScript</summary>
+<summary>In Rust, TypeScript and Lua</summary>
 
 ```rust
 #[s::step(undo = refund)]                 // refund(payment, card, amount)
@@ -872,6 +1120,16 @@ await c.saga(async () => {               // on an error, undo the steps inside, 
 await c.rollback("fraud");               // undo every step so far, most recent first; the run fails
 ```
 
+```lua
+local payment = c:saga(function()          -- on a failure, undo the steps inside, then raise it again
+  local payment = c:charge(card, amount)   -- the program gives its undo: .undo("charge", refund)
+  c:reserve(items)
+  return payment
+end)
+
+c:rollback("fraud")                        -- undo every step so far, most recent first; the run fails
+```
+
 </details>
 
 An undo receives the step's result then its arguments, and runs with the step's retry. More in [undo, rollback and sagas](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-10-undo-rollback-and-sagas).
@@ -890,7 +1148,7 @@ except s.Cancelled:
 ```
 
 <details>
-<summary>In Rust and TypeScript</summary>
+<summary>In Rust, TypeScript and Lua</summary>
 
 ```rust
 run.cancel("not needed").await?;      // from a client
@@ -910,6 +1168,13 @@ try {
   if (!(e instanceof s.Cancelled)) throw e;
   await c.rollback("cancelled");
 }
+```
+
+```lua
+c:saga(function()                          -- a cancel undoes its steps, and no pcall catches it
+  c:reserve(items)
+  c:wait_until(function() return #approvers >= 2 end)
+end)
 ```
 
 </details>
@@ -1032,7 +1297,7 @@ if c.patched("fraud-check"):                 # true for runs that reach it with 
 ```
 
 <details>
-<summary>In Rust and TypeScript</summary>
+<summary>In Rust, TypeScript and Lua</summary>
 
 ```rust
 #[s::workflow(name = "checkout", version = 2)]
@@ -1047,6 +1312,11 @@ if c.patched("fraud-check")? {
 const checkoutV2 = s.workflow("checkout", async (c, input: Order) => { ... }, { version: 2 });
 
 if (c.patched("fraud-check")) await checkFraud(order);
+```
+
+```lua
+-- The program gives the version: script.workflow("checkout").with_version(2)
+if c:patched("fraud-check") then c:check_fraud(order) end
 ```
 
 </details>
@@ -1091,7 +1361,7 @@ run = await sub.start(digest, {"urls": urls}, budget={"USD": 5_000_000_000})   #
 ```
 
 <details>
-<summary>In Rust and TypeScript</summary>
+<summary>In Rust, TypeScript and Lua</summary>
 
 ```rust
 #[s::step]
@@ -1139,6 +1409,12 @@ const sub = await s.Substantial.open("s3://s3.us-east-1.amazonaws.com/acme/prod?
 const run = await sub.start(digest, { urls }, { budget: { USD: 5_000_000_000n } });
 ```
 
+```lua
+local summary = c:summarize(table.concat(input.urls, " "))   -- the step charges, in the program
+local cost = c:cost()
+c:log("info", cost.requests .. " requests")
+```
+
 </details>
 
 The core counts each run's store requests, the adapter's retries included, and with `prices` their money. Steps add what they charge, and children their totals.
@@ -1146,104 +1422,6 @@ The core counts each run's store requests, the adapter's retries included, and w
 A run past a limit of its budget raises `s.BudgetExceeded` where it waits or calls next, may still roll back or publish, and ends failed.
 
 `observe` gets every store operation, step attempt, replay and scan, to feed any metrics system. More in [cost and charges](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-27-cost-and-charges), [budgets](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-28-budgets) and [observing](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-29-observing).
-
-<p align="right"><a href="#top">back to top ↑</a></p>
-
-## Wasm workflows
-
-A Rust worker also serves workflows compiled to WebAssembly, which it loads from their bytes when it starts or later. A workflow's code changes without a rebuild of the worker, and runs isolated from it.
-
-A Wasm workflow is written with the crate `substantial` itself, as a `cdylib`. The same source also builds as a native workflow, as long as its `#[workflow]` takes no option, since the worker gives a Wasm workflow its name and settings:
-
-```rust
-use serde::Deserialize;
-use substantial as s;
-
-#[derive(Deserialize)]
-struct Input {
-    name: String,
-}
-
-#[s::step]
-async fn greet(name: &str) -> Result<String, std::io::Error> {
-    Ok(format!("hello {name}"))
-}
-
-#[s::workflow]
-async fn greeting(c: s::Context, input: Input) -> s::Result<String> {
-    c.sleep(s::days(1)).await?;
-    greet(&input.name).await
-}
-
-s::export!(greeting, steps = [greet]);
-```
-
-It is compiled for `wasm32-unknown-unknown`, then made a component of the world in [`wit/workflow.wit`](https://github.com/zifeo/substantial/blob/main/wit/workflow.wit):
-
-```sh
-cargo build --release --target wasm32-unknown-unknown
-wasm-tools component new target/wasm32-unknown-unknown/release/greeting.wasm -o greeting.wasm
-```
-
-A worker with the `wasm-runner` feature loads it and serves it as any workflow, within the memory and the time between two verbs it is given:
-
-```rust
-use substantial::wasm::{Limits, Module};
-
-let limits = Limits { memory: 64 << 20, code_time: s::seconds(1) };
-let module = Module::new(&std::fs::read("greeting.wasm")?, limits, |_| Ok(()))?;
-let greeting = module.workflow("greeting");
-let worker = sub.worker(greeting.clone()).preset(s::Preset::Service).start()?;
-sub.start(&greeting, serde_json::json!({ "name": "Ada" })).await?;
-```
-
-A module loaded after its worker started runs within a workflow of the worker's own, which calls `Module::run` with the run's context, for instance on the module its input names by digest.
-
-A Wasm workflow has no network, clock or filesystem. Its workflow code calls only Substantial's verbs, each recorded, and its steps only the interfaces the worker adds with the closure of `Module::new`, a wasmtime linker, whose functions may be async.
-
-Each replay and each step attempt runs in an instance of its own. A module that traps, or passes its memory or its code's time, fails what it ran with `WasmTrap` while the worker goes on. A step past its timeout fails with `StepTimeout` as any step, and an error of the worker's own interface traps its step, so a failure that may pass comes back as a value of that interface.
-
-Its workflow code calls steps, with their retry and timeout, `sleep`, `sleep_until`, `receive`, with its timeout, `send`, `publish`, `now`, `random`, `uuid` and `c.log`, and a step calls `s::step_key()`. A value JSON cannot hold, such as a NaN, is refused before it leaves the module, as in every host. The decisions are in [the Wasm workflow notes](https://github.com/zifeo/substantial/blob/main/docs/decisions/wasm-workflows.md).
-
-<p align="right"><a href="#top">back to top ↑</a></p>
-
-## Luau scripts
-
-A Rust program also runs workflows written in [Luau](https://luau.org), from their source and without a compile step: a person or an agent writes one, runs it and corrects it while the run waits.
-
-```lua
-return function(c, input)
-  for state in c:iterate({ turn = 0, notes = {} }) do
-    state.turn += 1
-    local fast = c:start("agent", { task = "fast" })
-    local slow = c:start("agent", { task = "slow" })
-    c:wait_until(function() return fast:done() or slow:done() end)
-    table.insert(state.notes, c:sh("git rev-parse HEAD"))
-    if state.turn == input.turns then return state.notes end
-  end
-end
-```
-
-The program says what its scripts find beside Substantial's verbs, here a step `sh`, and the memory and the processor time they run within. `agent`, which the script starts, is any workflow, of the program or of another. It needs the `luau-runner` feature, and a C++ compiler to build it:
-
-```rust
-use substantial::luau::{Kit, Limits};
-
-async fn sh(command: String) -> std::io::Result<String> {
-    let ran = tokio::process::Command::new("sh").arg("-c").arg(command).output().await?;
-    Ok(String::from_utf8_lossy(&ran.stdout).into_owned())
-}
-
-let limits = Limits { memory: 16 << 20, code_time: s::seconds(1) };
-let script = Kit::new(limits).step("sh", sh).script("review.luau", &source)?;
-let review = script.workflow("review");
-let worker = sub.worker((review.clone(), agent)).preset(s::Preset::Script).start()?;
-let run = sub.start(&review, serde_json::json!({ "turns": 3 })).await?;
-```
-
-A script reaches the verbs, what the program gives it, and the part of Luau that a replay repeats: no clock, no file, no network. A loop is written as one and compresses itself. A bug names the script's line and blocks the run, which goes on once the script is corrected. `run.try_with(script.workflow("review"))` says beforehand whether a run accepts the correction, without running anything.
-
-`definitions()` gives the types of all a script finds, for a type checker such as luau-lsp. More in [Luau scripts](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-32-luau-scripts) and [the Luau notes](https://github.com/zifeo/substantial/blob/main/docs/decisions/luau-workflows.md).
 
 <p align="right"><a href="#top">back to top ↑</a></p>
 
@@ -1295,7 +1473,7 @@ What each verb does to the store, its round trips, its failure behaviour and its
 | Tests on a virtual clock | [The testing guide](https://github.com/zifeo/substantial/blob/main/docs/testing.md) |
 | Store operations and monthly cost on S3 | [The architecture](https://github.com/zifeo/substantial/blob/main/docs/architecture.md) |
 | Why Wasm workflows work as they do | [The Wasm workflow notes](https://github.com/zifeo/substantial/blob/main/docs/decisions/wasm-workflows.md) |
-| Why Luau scripts work as they do | [The Luau notes](https://github.com/zifeo/substantial/blob/main/docs/decisions/luau-workflows.md) |
+| Why Lua scripts work as they do | [The Luau notes](https://github.com/zifeo/substantial/blob/main/docs/decisions/luau-workflows.md) |
 
 | Store URL | Credentials |
 | --- | --- |

@@ -25,7 +25,7 @@ export interface Retry {
 export function retryPolicy(retry: Retry): run.RetryPolicy {
   onlyOptions(retry, ["maxAttempts", "initial", "max", "multiplier", "deadline"], "retry");
   const { maxAttempts, initial, max, multiplier, deadline } = retry;
-  // § s0a5x1qed.a@76kxv
+  // § s0a5x1qed.a@ab5r3
   if (deadline !== undefined && !(deadline instanceof Duration && deadline.ms > 0)) {
     throw new InvalidArgument(`a retry's deadline is a positive Duration, not ${deadline}`);
   }

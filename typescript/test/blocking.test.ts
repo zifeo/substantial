@@ -1,10 +1,10 @@
-// An error of the code that is no end blocks its run: nothing is recorded, the run reads blocked
+// An error of the code that is no end blocks its run: what its steps did is recorded, the run reads blocked
 // with its error, and it goes on once code that runs it is deployed (I-20). The ports of
 // `python/tests/test_blocking.py` under the same names.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as s from "../src/mod.ts";
-import { T0, withEnv } from "./testing_helpers.ts";
+import { blockedIn, T0, withEnv } from "./testing_helpers.ts";
 
 const script = { preset: "script" } as const;
 const doubled: number[] = [];
@@ -47,13 +47,15 @@ test("an error of the code blocks the run until a fix", async () => {
     await using _worker = env.worker([doubling(false)], script);
     run = await env.start(doubling(false), { n: 2 }, { id: "d" });
     await env.settle();
-    // § hzew2nw4v@sc068
+    // § hzew2nw4v@167ej
     assert.equal(await run.status(), "blocked");
     const [info] = await Array.fromAsync(env.runs(doubling(false)));
     assert.deepEqual([info?.waitingOn, info?.error], ["blocked", broken]);
     assert.equal(info?.dueAt?.getTime(), env.now.getTime() + 1000);
     // § end hzew2nw4v
-    assert.deepEqual(await run.history(), [], "nothing recorded, the step since the last commit");
+    // § one esrj9sk56.f@842fe
+    const kinds = (await run.history()).map((e) => e.kind);
+    assert.deepEqual(kinds, ["step"], "recorded before the block");
     const blocked = told.filter((e) => e instanceof s.Blocked);
     assert.deepEqual(blocked, [new s.Blocked("doubling", "d", broken)]);
     const replays = told.filter((e) => e instanceof s.Replay);
@@ -73,13 +75,64 @@ test("an error of the code blocks the run until a fix", async () => {
     await env.advance(s.seconds(2));
     assert.equal(await run.result(), 4);
   }
-  assert.deepEqual(doubled, [2, 2, 2], "a step the replay did not commit runs again");
+  assert.deepEqual(doubled, [2], "the step before the bug runs once, whatever the tries");
   assert.deepEqual(
     (await run.history()).map((e) => e.kind),
     ["step", "completed"],
   );
   assert.equal(await run.status(), "completed");
   await env.check();
+});
+
+test("a bug in a saga undoes its steps once", async () => {
+  const undone: string[] = [];
+  const booking = (catches: boolean) =>
+    s.workflow("booking", async (c) => {
+      try {
+        await c.saga(async () => {
+          await c.step("book", () => "inn", { undo: (v) => void undone.push(v) });
+          throw new Error("full");
+        });
+      } catch (e) {
+        if (!catches) throw e;
+      }
+      return "undone";
+    });
+  await using env = await s.testing.Env.open({ now: T0 });
+  const run = await env.start(booking(false), undefined, { id: "b" });
+  {
+    await using _worker = env.worker([booking(false)], script);
+    for (let i = 0; i < 4; i++) await env.advance(s.seconds(10));
+  }
+  assert.deepEqual(undone, ["inn"], "whatever the tries");
+  await using _worker = env.worker([booking(true)], script);
+  await env.advance(s.minutes(1));
+  assert.equal(await run.result(), "undone");
+  assert.deepEqual(undone, ["inn"]);
+});
+
+test("code that ends before its history blocks the run", async () => {
+  const steps = (count: number) =>
+    s.workflow("steps", async (c) => {
+      for (let i = 0; i < count; i++) await c.step(`s${i}`, () => 1);
+      if (count === 3) await c.receive("go");
+      return count;
+    });
+  await using env = await s.testing.Env.open({ now: T0 });
+  const run = await env.start(steps(3), undefined);
+  {
+    await using _worker = env.worker([steps(3)], script);
+    await env.settle();
+  }
+  await run.send("go", null);
+  {
+    await using _worker = env.worker([steps(1)], script);
+    // § one rbwstdetg@xr1cc
+    assert.equal((await blockedIn(env, steps(1), run)).type, "NonDeterminism");
+  }
+  await using _worker = env.worker([steps(3)], script);
+  await env.advance(s.minutes(1));
+  assert.equal(await run.result(), 3);
 });
 
 /** Steps then waits for `go`, or, changed, waits for `go` then steps: the same name and no
@@ -153,7 +206,7 @@ test(
     {
       await using _worker = env.worker([catching(false)], script);
       await env.settle();
-      // § rbwstdetg.e@3sdbm
+      // § rbwstdetg.e@hf672
       assert.equal(await run.status(), "blocked");
       const [info] = await Array.fromAsync(env.runs(catching(false)));
       assert.equal(info?.error?.type, "NonDeterminism", JSON.stringify(info));
@@ -174,7 +227,7 @@ test(
   withEnv(async (env) => {
     await using _worker = env.worker([refusing], script);
     const run = await env.start(refusing);
-    // § dxgjekysz.d@svpje
+    // § esrj9sk56.d@vdj95
     const ended = await run.result().then(
       () => undefined,
       (e: unknown) => e,
@@ -182,7 +235,7 @@ test(
     assert.ok(ended instanceof s.RunFailed, String(ended));
     assert.deepEqual(ended.error, { type: "Refused", message: "not today", retryable: false });
     assert.equal(await run.status(), "failed");
-    // § end dxgjekysz.d
+    // § end esrj9sk56.d
   }),
 );
 

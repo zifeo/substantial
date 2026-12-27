@@ -735,9 +735,9 @@ async fn a_run_blocks_then_resumes() {
     let run = b.sub.start(&wf, ()).await.unwrap();
     internal::wake(&worker);
     let w = b.since(mark).await;
-    // The replay records nothing, not even its step: the head's cas holds the block, then the due
+    // The step is recorded by a commit of its own, then the head's cas holds the block, then the due
     // entry that tries it again and the queue's marker.
-    check_wakeups("a step, then a block", &w, &[ops(2, 2, 1, 0, 1, 5)]);
+    check_wakeups("a step, then a block", &w, &[ops(2, 3, 1, 0, 1, 6)]);
     let (status, t) = b.client(run.status()).await;
     assert_eq!(status.unwrap(), RunStatus::Blocked);
     // The head, which holds the block.
@@ -752,8 +752,9 @@ async fn a_run_blocks_then_resumes() {
     // The script preset tries a blocked run again 1 s later, at the worker's timer.
     assert_eq!(run.result().timeout(LONG).await.unwrap(), 1);
     let w = b.since(mark).await;
-    // The end as usual, from the head the worker holds, and the delete of the queue's marker.
-    check_wakeups("the fix resumes it", &w, &[ops(0, 2, 0, 1, 2, 4)]);
+    // No step runs again, so no lease is taken: the end from the head the worker holds, and the
+    // delete of the queue's marker.
+    check_wakeups("the fix resumes it", &w, &[ops(0, 1, 0, 1, 2, 3)]);
     worker.shutdown().await.unwrap();
 }
 

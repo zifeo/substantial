@@ -412,7 +412,7 @@ async fn a_workflow_fails_with_fail_and_blocks_on_its_other_errors() {
         let run = sub.start(&own, ()).await.unwrap();
         let expected = (RunStatus::Failed, "Refused".into(), "not today".into());
         assert_eq!(failure(run.result().timeout(LONG).await), expected);
-        // § dxgjekysz.d@2qkga
+        // § esrj9sk56.d@tqsrk
         let run = sub.start(&parsing, ()).await.unwrap();
         let error = blocked(&sub, &parsing, run.chain()).await;
         let message = "parsing the count: invalid digit found in string";
@@ -420,7 +420,7 @@ async fn a_workflow_fails_with_fail_and_blocks_on_its_other_errors() {
             (error.kind.as_str(), error.message.as_str()),
             ("Error", message)
         );
-        // § end dxgjekysz.d
+        // § end esrj9sk56.d
         let run = sub.start(&wrapped, ()).await.unwrap();
         let expected = (RunStatus::Cancelled, "Cancelled".into(), "enough".into());
         assert_eq!(failure(run.result().timeout(LONG).await), expected);

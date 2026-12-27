@@ -84,8 +84,14 @@ impl Context {
         continuation(None, None, input)
     }
 
-    /// As `continue_as_new_to`, into the workflow a script names.
-    #[cfg(feature = "luau-runner")]
+    /// As `continue_as_new`, which waits for nothing.
+    #[cfg(feature = "wasm-runner")]
+    pub(crate) fn continue_as_new_with(&self, input: serde_json::Value) -> Error {
+        continuation(None, None, input)
+    }
+
+    /// As `continue_as_new_to`, into the workflow a script or a module names.
+    #[cfg(any(feature = "luau-runner", feature = "wasm-runner"))]
     pub(crate) fn continue_as_new_named(
         &self,
         workflow: String,

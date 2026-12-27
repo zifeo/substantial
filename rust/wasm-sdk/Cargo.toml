@@ -11,7 +11,7 @@ categories.workspace = true
 description = "The API of Substantial's Wasm workflows, which the crate `substantial` re-exports for wasm32: depend on it"
 
 [dependencies]
-chrono = { version = "0.4.34", default-features = false, features = ["alloc"] }
+chrono = { version = "0.4.34", default-features = false, features = ["alloc", "serde"] }
 serde = { version = "1.0.229", features = ["derive"] }
 # Without `float_roundtrip`, a double may be read as its neighbor.
 # § one .:e1dc4dar4.b@kdr76

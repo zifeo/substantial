@@ -62,8 +62,20 @@ impl Context {
         self.shared.called_at(place);
     }
 
+    /// The saga the steps called through this context belong to.
+    #[cfg(feature = "wasm-runner")]
+    pub(crate) fn saga_id(&self) -> Option<u64> {
+        self.saga
+    }
+
+    /// Blocks the run with `f`, found out of the code's reach.
+    #[cfg(feature = "wasm-runner")]
+    pub(crate) fn fail_code(&self, f: crate::error::Failure) {
+        self.shared.fail_code(f);
+    }
+
     /// How many messages and ends of children the replay consumed so far.
-    #[cfg(feature = "luau-runner")]
+    #[cfg(any(feature = "luau-runner", feature = "wasm-runner"))]
     pub(crate) fn heard(&self) -> u64 {
         self.shared.heard()
     }
@@ -132,7 +144,7 @@ impl Context {
 
     /// Ends the run cancelled, once returned as the workflow's error: `return Err(c.cancel(..).await)`.
     pub async fn cancel(&self, reason: &str) -> Error {
-        // § dxgjekysz.c@j54vb
+        // § esrj9sk56.c@v8bns
         Error::Cancelled(reason.to_owned())
     }
 

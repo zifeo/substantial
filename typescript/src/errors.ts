@@ -367,7 +367,7 @@ export function failureOf(e: unknown): Failure {
 /** Whether an error the code lets out ends its run failed: a recorded outcome of a verb, the same
  * at every replay. Any other error blocks the run. */
 export function endsRun(e: unknown): boolean {
-  // § dxgjekysz.d@xfjme
+  // § esrj9sk56.d@ajkn5
   return (
     e instanceof Fail ||
     e instanceof StepFailed ||

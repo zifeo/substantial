@@ -140,7 +140,7 @@ class Workflow[**P, R]:
         try:
             data = dumps(value)
         except (TypeError, ValueError) as e:
-            # § dxgjekysz.a@bsyc0
+            # § esrj9sk56.a@c81zt
             raise Blocking(Failure("Json", f"the value of {self.name}: {e}")) from None
         # § h8wg39cct.e@9sn8v
         try:

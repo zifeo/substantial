@@ -118,6 +118,18 @@ name = "shared_verbs"
 crate-type = ["cdylib"]
 
 [[example]]
+name = "same_loop"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "same_saga"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "same_schedule"
+crate-type = ["cdylib"]
+
+[[example]]
 name = "same_source"
 crate-type = ["cdylib"]
 

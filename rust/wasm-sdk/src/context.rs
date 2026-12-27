@@ -10,10 +10,12 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::__bindings::substantial::wasm::{attempt, context as wit};
+use crate::cost::Cost;
 use crate::durations::whole_millis;
 use crate::error::{Error, Result};
 use crate::executor::Calling;
 use crate::json::to_text;
+use crate::saga::current_saga;
 
 type LocalFuture<T> = Pin<Box<dyn Future<Output = T>>>;
 
@@ -24,6 +26,8 @@ pub struct Context {
     /// The run's logger, muted while a replay walks the recorded history.
     pub log: Log,
     chain: Rc<str>,
+    /// The saga the steps called through this context belong to.
+    pub(crate) saga: Option<u64>,
 }
 
 impl Context {
@@ -31,6 +35,7 @@ impl Context {
         Self {
             log: Log(()),
             chain: wit::chain().into(),
+            saga: current_saga(),
         }
     }
 
@@ -96,6 +101,20 @@ impl Context {
         wit::patched(id).map_err(Error::from)
     }
 
+    /// Waits until `predicate` holds, looked at after each message and each end of a child: it reads
+    /// what the code holds, and `Child::done`.
+    pub fn wait_until(&self, predicate: impl Fn() -> bool + 'static) -> WaitUntil {
+        WaitUntil {
+            predicate: Box::new(predicate),
+            timeout: None,
+        }
+    }
+
+    /// What the chain cost so far, recorded.
+    pub async fn cost(&self) -> Result<Cost> {
+        answer(Calling::new(wit::cost).await)
+    }
+
     /// Ends the run cancelled, once returned as the workflow's error: `return Err(c.cancel(..).await)`.
     pub async fn cancel(&self, reason: &str) -> Error {
         Error::Cancelled(reason.to_owned())
@@ -116,11 +135,37 @@ impl Context {
         Step {
             name,
             args,
+            saga: self.saga,
             retry: None,
             timeout: None,
+            heartbeat_timeout: None,
+            undo: None,
             output: PhantomData,
         }
     }
+}
+
+/// Adds `nano` nano-units of `currency` to the charges of the step attempt running, recorded with
+/// its outcome and counted in the run's cost; an unknown currency fails the step at once with
+/// `InvalidArgument`, once the attempt ended. `InvalidArgument` for `nano` over `i64::MAX`.
+///
+/// # Panics
+///
+/// Outside a step attempt, as `step_key`.
+pub fn charge(currency: &str, nano: u64) -> Result<()> {
+    attempt::charge(currency, nano).map_err(Error::InvalidArgument)
+}
+
+/// Tells the worker that the step attempt running is alive: a step with a `heartbeat_timeout`
+/// fails its attempt with a retryable `StepTimeout` once that long passed without one. An attempt
+/// the worker abandoned stops there.
+///
+/// # Panics
+///
+/// Outside a step attempt, as `step_key`.
+pub fn heartbeat() -> Result<()> {
+    attempt::heartbeat();
+    Ok(())
 }
 
 /// `<run>/<step>/<occurrence>`, the same for every attempt and replay of the step running.
@@ -132,7 +177,9 @@ pub fn step_key() -> String {
     attempt::step_key()
 }
 
-fn answer<T: DeserializeOwned>(ended: std::result::Result<String, wit::Raised>) -> Result<T> {
+pub(crate) fn answer<T: DeserializeOwned>(
+    ended: std::result::Result<String, wit::Raised>,
+) -> Result<T> {
     Ok(serde_json::from_str(&ended?)?)
 }
 
@@ -182,6 +229,32 @@ impl<T: DeserializeOwned + 'static> IntoFuture for Receive<T> {
     }
 }
 
+/// A wait for a predicate, awaited to wait for it: whether it held before the timeout.
+#[must_use = "a wait does nothing until awaited"]
+pub struct WaitUntil {
+    predicate: Box<dyn Fn() -> bool>,
+    timeout: Option<Duration>,
+}
+
+impl WaitUntil {
+    /// Gives `false` once it passed first.
+    pub fn timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = Some(timeout);
+        self
+    }
+}
+
+impl IntoFuture for WaitUntil {
+    type Output = Result<bool>;
+    type IntoFuture = LocalFuture<Result<bool>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        let timeout = self.timeout.map(whole_millis);
+        let wait = Calling::until(move || wit::wait_until(timeout), self.predicate);
+        Box::pin(async move { answer(wait.await) })
+    }
+}
+
 /// A send from a workflow, awaited to send it.
 #[must_use = "a send does nothing until awaited"]
 pub struct SendFromWorkflow {
@@ -217,13 +290,16 @@ impl IntoFuture for SendFromWorkflow {
     }
 }
 
-/// A step call, awaited to run it; `retry` and `timeout` set its options first.
+/// A step call, awaited to run it; its options are set first.
 #[must_use = "a step does nothing until awaited"]
 pub struct Step<T> {
     name: &'static str,
     args: Result<String>,
+    saga: Option<u64>,
     retry: Option<crate::Retry>,
     timeout: Option<Duration>,
+    heartbeat_timeout: Option<Duration>,
+    undo: Option<String>,
     output: PhantomData<fn() -> T>,
 }
 
@@ -238,6 +314,25 @@ impl<T> Step<T> {
         self.timeout = Some(timeout);
         self
     }
+
+    /// The longest an attempt may go without `s::heartbeat()`, instead of its workflow's
+    /// `heartbeat_timeout`: an attempt silent for longer fails with a retryable `StepTimeout`.
+    pub fn heartbeat_timeout(mut self, timeout: Duration) -> Self {
+        self.heartbeat_timeout = Some(timeout);
+        self
+    }
+
+    /// The step has an undo, which the module runs under its name.
+    #[doc(hidden)]
+    pub fn __undone(mut self) -> Self {
+        self.undo = Some(undo_name(self.name));
+        self
+    }
+}
+
+/// What the runner calls the undo of the step `step` by, which no step can be named.
+pub(crate) fn undo_name(step: &str) -> String {
+    format!("undo:{step}")
 }
 
 impl<T: DeserializeOwned + 'static> IntoFuture for Step<T> {
@@ -245,26 +340,23 @@ impl<T: DeserializeOwned + 'static> IntoFuture for Step<T> {
     type IntoFuture = LocalFuture<Result<T>>;
 
     fn into_future(self) -> Self::IntoFuture {
-        if self.retry.is_some_and(|r| r.deadline.is_some()) {
-            return Box::pin(async {
-                Err(Error::InvalidArgument(
-                    "a Wasm workflow's step has no retry deadline".into(),
-                ))
-            });
-        }
-        let options = wit::StepOptions {
-            retry: self.retry.map(|r| wit::Retry {
+        let settings = wit::StepSettings {
+            retry: self.retry.map(|r| wit::Backoff {
                 max_attempts: r.max_attempts,
                 initial_ms: whole_millis(r.initial),
                 max_ms: whole_millis(r.max),
                 multiplier: r.multiplier,
+                deadline_ms: r.deadline.map(whole_millis),
             }),
             timeout_ms: self.timeout.map(whole_millis),
+            heartbeat_timeout_ms: self.heartbeat_timeout.map(whole_millis),
+            undo: self.undo,
+            saga: self.saga,
         };
         let (name, args) = (self.name, self.args);
         Box::pin(async move {
             let args = args?;
-            answer(Calling::new(move || wit::step(name, &args, options)).await)
+            answer(Calling::new(move || wit::step_with(name, &args, &settings)).await)
         })
     }
 }

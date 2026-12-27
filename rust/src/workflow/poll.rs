@@ -9,12 +9,13 @@ use futures::future::BoxFuture;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use super::Retry;
 use super::context::Context;
+use super::{Retry, with_context};
 use crate::error::{Error, Result};
 use crate::time::call_millis;
 
-type Try<T> = Arc<dyn Fn(&Context) -> super::Step<Option<T>> + Send + Sync>;
+type Try<T> =
+    Arc<dyn Fn(&Context, Option<Retry>) -> BoxFuture<'static, Result<Option<T>>> + Send + Sync>;
 
 impl Context {
     /// Runs `f` as the step `name` until it returns `Some`, sleeping `every` between two tries;
@@ -31,10 +32,42 @@ impl Context {
         let (name, f) = (name.to_owned(), Arc::new(f));
         Poll {
             ctx: self.clone(),
-            attempt: Arc::new(move |c: &Context| {
-                // § c5kkpjdz5.b@4pj5d
+            attempt: Arc::new(move |c: &Context, retry| {
+                // § c5kkpjdz5.b@xqj6h
                 let f = f.clone();
-                c.step(&name, move || f())
+                let step = c.step(&name, move || f());
+                match retry {
+                    Some(retry) => step.retry(retry).into_future(),
+                    None => step.into_future(),
+                }
+            }),
+            every: None,
+            timeout: None,
+            retry: None,
+        }
+    }
+
+    /// As `poll`, each try the step that `call` calls, one declared with `#[step]` which returns
+    /// an `Option`: `c.poll_step(move || ready(order))`. Its retry is the step's own.
+    pub fn poll_step<T, F, Fut>(&self, call: F) -> Poll<T>
+    where
+        T: Send + 'static,
+        F: Fn() -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<Option<T>>> + Send + 'static,
+    {
+        let call = Arc::new(call);
+        Poll {
+            ctx: self.clone(),
+            attempt: Arc::new(move |c: &Context, retry| {
+                let (c, call) = (c.clone(), call.clone());
+                Box::pin(async move {
+                    if retry.is_some() {
+                        return Err(Error::InvalidArgument(
+                            "a poll_step takes no retry: its step declares it".into(),
+                        ));
+                    }
+                    with_context(c, async move { call().await }).await
+                })
             }),
             every: None,
             timeout: None,
@@ -91,20 +124,16 @@ impl<T: DeserializeOwned + Send + 'static> IntoFuture for Poll<T> {
             call_millis(every)?;
             call_millis(timeout)?;
             let c = self.ctx;
-            // § c5kkpjdz5.a@j14kz
+            // § c5kkpjdz5.a@eqas4
             let deadline = c.now().await? + timeout;
             // § end c5kkpjdz5.a
             loop {
-                // § c5kkpjdz5.b@nnpx6
-                let mut attempt = (self.attempt)(&c);
-                if let Some(retry) = self.retry {
-                    attempt = attempt.retry(retry);
-                }
-                if let Some(value) = attempt.await? {
+                // § c5kkpjdz5.b@fmc2y
+                if let Some(value) = (self.attempt)(&c, self.retry).await? {
                     return Ok(Some(value));
                 }
                 // § end c5kkpjdz5.b
-                // § c5kkpjdz5@tqkh0
+                // § c5kkpjdz5@2cz0j
                 let left = deadline - c.now().await?;
                 // A negative left is not a std duration: the timeout passed.
                 let Ok(left) = left.to_std() else {

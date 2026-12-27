@@ -1,6 +1,6 @@
-// § j67tqxstm@0gfd2
-// § j67tqxstm.a@73skp
-package substantial:wasm@0.1.0;
+// § j67tqxstm@sn7sp
+// § j67tqxstm.a@8bkr6
+package substantial:wasm@0.1.1;
 // § end j67tqxstm.a
 
 /// The verbs a Wasm workflow's code calls, each recorded in its run's history. Every value is
@@ -34,6 +34,14 @@ interface context {
     /// Blocks until one of `calls` at least has ended: the position of each that has, in order. A
     /// wait on no call traps, as nothing would end it.
     wait: func(calls: list<borrow<call>>) -> list<u32>;
+    /// As `wait`, but also returns, with no position, once the run consumed a message or the end of a
+    /// child: the code looks at its conditions again.
+    wait-or-heard: func(calls: list<borrow<call>>) -> list<u32>;
+    /// A wait for a condition that the code looks at itself: a call that ends with `true` once
+    /// `hold` was told of it, with `false` once `timeout-ms` passed first.
+    wait-until: func(timeout-ms: option<u64>) -> call;
+    /// The condition of `call`, one of `wait-until`, holds. Another call traps.
+    hold: func(call: borrow<call>);
 
     record retry {
         max-attempts: u32,
@@ -49,12 +57,62 @@ interface context {
 
     /// The step `name`, each attempt run by the export `step` with `args`.
     step: func(name: string, args: string, options: step-options) -> call;
+    /// As `retry`, but no attempt starts once `deadline-ms` passed since the first did.
+    record backoff {
+        max-attempts: u32,
+        initial-ms: u64,
+        max-ms: u64,
+        multiplier: f64,
+        deadline-ms: option<u64>,
+    }
+
+    record step-settings {
+        retry: option<backoff>,
+        timeout-ms: option<u64>,
+        /// The longest an attempt goes without a `heartbeat`.
+        heartbeat-timeout-ms: option<u64>,
+        /// What the export `step` is called by to undo the step, with the step's value then its
+        /// arguments.
+        undo: option<string>,
+        /// The saga it belongs to, one of `saga`.
+        saga: option<u64>,
+    }
+
+    /// As `step`, with every setting of a step.
+    step-with: func(name: string, args: string, settings: step-settings) -> call;
+    /// Opens a saga, whose steps are those that name it.
+    saga: func() -> result<u64, raised>;
+    /// Ends the saga `saga`, opened within `parent` if any: once `failed`, ends after the undos of
+    /// its steps ran, the most recent first, or with the `UndoFailed` of one. A saga that is not open
+    /// traps.
+    saga-end: func(saga: u64, failed: bool, parent: option<u64>) -> call;
+    /// Runs the undos of every step so far, the most recent first: ends with an error, `RolledBack`
+    /// with `reason` or the `UndoFailed` of one.
+    rollback: func(reason: string) -> call;
     sleep: func(ms: u64) -> call;
     /// Until `ms` milliseconds since the Unix epoch.
     sleep-until: func(ms: s64) -> call;
     /// The next message of `name`; with a timeout, `WaitTimeout` once it passed with none.
     receive: func(name: string, timeout-ms: option<u64>) -> call;
     send: func(chain: string, name: string, value: string, id: option<string>) -> call;
+
+    /// A message for the handlers of one `handle`, its value JSON.
+    record message {
+        handlers: u32,
+        name: string,
+        id: string,
+        value: string,
+    }
+
+    /// Hands the messages of `names` to the code, those consumed so far then each new one: gives the
+    /// number `delivered` tells them by.
+    handle: func(names: list<string>) -> result<u32, raised>;
+    /// The messages handed since it was last called, in the order they were consumed. The code takes
+    /// them after each wait, `wait-or-heard` for one that returns as they come.
+    delivered: func() -> list<message>;
+    /// A handler of the code cannot take the message `id` of `name`: the run is blocked with
+    /// `MessageDecode`.
+    refuse: func(name: string, id: string, why: string);
     /// The time, a JSON string of RFC 3339 in UTC with milliseconds, such as
     /// `"2026-11-21T09:30:00.000Z"`.
     now: func() -> call;
@@ -68,6 +126,64 @@ interface context {
     /// raises `InvalidArgument`.
     patched: func(id: string) -> result<bool, raised>;
     chain: func() -> string;
+
+    /// A limit of a budget: its meter, such as `requests` or `USD`, and the most of it.
+    record limit {
+        meter: string,
+        most: u64,
+    }
+
+    record start-options {
+        /// Else one derived from the run's.
+        id: option<string>,
+        version: option<u32>,
+        budget: option<list<limit>>,
+        /// The child goes on when this run ends.
+        abandon: bool,
+    }
+
+    /// Starts a child run of the workflow `workflow`, which any worker may serve: ends with its chain.
+    start: func(workflow: string, input: string, options: start-options) -> call;
+    /// The child whose chain is `chain`, which an earlier run of this chain started: ends with its
+    /// chain once the verbs below take it.
+    child: func(chain: string) -> call;
+    /// The value the child `chain` ended with.
+    child-result: func(chain: string) -> call;
+    child-cancel: func(chain: string, reason: string) -> call;
+    /// Whether the child `chain` ended, as this replay has seen so far.
+    child-done: func(chain: string) -> bool;
+    /// The value the chain `chain` ended with, a child of this run or not.
+    %result: func(chain: string, timeout-ms: option<u64>) -> call;
+    /// What the chain cost so far.
+    cost: func() -> call;
+
+    /// The state a loop starts from: `first`, or the one an earlier run of the chain carried.
+    iteration: func(first: string) -> result<string, raised>;
+    /// A loop between two turns, with the state it goes on with: an error, which the code returns as
+    /// its end, once the run is to continue as a new one with that state; with `upgrade`, also once
+    /// the worker serves a higher version of the workflow.
+    boundary: func(state: string, upgrade: bool) -> result<_, raised>;
+
+    /// The fires of a schedule.
+    resource fires {
+        /// The next fire time, as `now`, once it comes. The turn of the one before ends there, where
+        /// the run may continue as a new one: an error, which the code returns as its end.
+        next: func() -> call;
+    }
+
+    /// The fires of the schedule that a client configures, the workflow's one loop; with `upgrade`, as
+    /// `boundary`.
+    schedule: func(upgrade: bool) -> result<fires, raised>;
+
+    /// The workflow a run continues as, and its version if its runs have one.
+    record target {
+        workflow: string,
+        version: option<u32>,
+    }
+
+    /// The error that, returned as the code's end, continues the run as a new one of its chain
+    /// with `input`, of another workflow with `to`.
+    continue-as-new: func(input: string, to: option<target>) -> raised;
 
     enum level {
         trace,
@@ -85,6 +201,11 @@ interface context {
 interface attempt {
     /// `<run>/<step>/<occurrence>`, the same for every attempt and replay of the step.
     step-key: func() -> string;
+    /// Adds `nano` nano-units of `currency` to what the attempt costs, recorded with its outcome.
+    /// An error, its message, for an amount past 2^63 - 1.
+    charge: func(currency: string, nano: u64) -> result<_, string>;
+    /// The attempt is alive, for a step with a heartbeat timeout.
+    heartbeat: func();
 }
 
 /// What the workflow code and the steps both call.
@@ -98,7 +219,7 @@ interface workflow {
     use context.{failure};
 
     /// How the code's run ends, when it does not return a value. A failure equal, field by field,
-    /// details text included, to one a verb raised ends the run with the error the host raised,
+    /// its details read as JSON, to one a verb raised ends the run with the error the host raised,
     /// such as a `StepFailed` with its cause, or blocks it, as a `NonDeterminism`; any other failure
     /// of type `Json`, `InvalidArgument` or `NonDeterminism`, a bug the code's own checks found,
     /// blocks the run, recording nothing; any other is the code's own failure, `Fail`, which ends
