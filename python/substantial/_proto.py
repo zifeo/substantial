@@ -67,7 +67,7 @@ def check_json(value: object, *, canonical: bool = False) -> None:
             # § z6zyx22ss.a@zd32v
             raise ValueError(f"the tuple {v!r} is not JSON, which reads it back as a list")
         elif isinstance(v, int) and not isinstance(v, bool) and abs(v) > SAFE:
-            # § z6zyx22ss.e@fjrpf
+            # § z6zyx22ss.e@1hyxz
             raise ValueError(
                 f"{v} is past 2^53 - 1, the largest integer a JSON number holds exactly"
             )

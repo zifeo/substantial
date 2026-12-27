@@ -100,6 +100,10 @@ Redis acknowledges a write before any disk sees it, and a failover promotes a re
 
 - (g) A compare-and-set is acknowledged as a create is, and a `WAITAOF` short of the count after a write is an ambiguous compare-and-set.
 
+A server that starts reads its AOF before it serves, and reports it off meanwhile: Valkey 9.2 answers `role:master`, `loading:1` and `aof_enabled:0`, for seconds when it holds much.
+
+- (h) While a server reports that it loads its data, the store asks it again, as during a failover.
+
 Lua offers one digest, `redis.sha1hex`, so the ETag a client names is the SHA-1 of the value, which it computes from what `GET` answered. Redis runs one script at a time, so hashing a value in the script holds every other client for as long: 3 ms on Valkey 9.2 for a head of 800 KB, old value and new one hashed, against 0.6 ms without. Each write therefore names the SHA-1 of its value, the scripts keep it, and a compare-and-set reads the one kept. It hashes the value held only when that one is missing or is not the ETag named, so a value another version of the scripts wrote is still compared with what it is.
 
 **§ <a id="rz3se15bd">rz3se15bd</a> A Redis compare-and-set writes the value only if the SHA-1 in hex of the value the key holds is the ETag named.**

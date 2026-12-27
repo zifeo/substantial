@@ -55,6 +55,7 @@ import {
   POSTGRES,
   pause,
   pgThrough,
+  pgTrusting,
   postgresStore,
   scalar,
   sqliteStore,
@@ -937,24 +938,24 @@ test("TLS checks the server's certificate and its name", () =>
       });
     });
     const url = proxy.url.replace("tls=off", "tls=on");
+    const trusted: string[] = [];
+    const trusting = pgTrusting(trusted);
     const refused = async (why: RegExp) => {
-      const store = await postgresStore(url, { retry: ONCE });
+      const store = await postgresStore(url, { retry: ONCE, pg: trusting });
       await assert.rejects(store.open(), (e) => e instanceof StoreFailure && why.test(e.message));
       await store.close();
     };
-    const before = tls.getCACertificates("default");
     try {
       await refused(/self-signed certificate/);
-      tls.setDefaultCACertificates([...before, right.cert, wrong.cert]);
+      trusted.push(right.cert, wrong.cert);
       presented = wrong;
       await refused(/IP: 127\.0\.0\.1 is not in the cert's list/);
       presented = right;
-      const store = await postgresStore(url, { retry: ONCE });
+      const store = await postgresStore(url, { retry: ONCE, pg: trusting });
       await store.open();
       await store.close();
       assert.ok(encrypted >= 2, "its connections and the one that listens");
     } finally {
-      tls.setDefaultCACertificates(before);
       proxy.close();
     }
     const plain = (await postgresUrl()).replace("tls=off", "tls=on");

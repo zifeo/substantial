@@ -68,7 +68,7 @@ type Checked = std::result::Result<(), Refused>;
 const SAFE: u128 = (1 << 53) - 1;
 
 fn integer(magnitude: u128, shown: impl fmt::Display) -> Checked {
-    // § one aaev3rs1q.a@rjx9g, z6zyx22ss.e@n1e9r
+    // § one aaev3rs1q.a@rjx9g, z6zyx22ss.e@hyp2p
     if magnitude > SAFE {
         return Err(Refused(format!(
             "{shown} is past 2^53 - 1, the largest integer a JSON number holds exactly"

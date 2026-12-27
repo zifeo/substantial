@@ -29,10 +29,10 @@ postgres = ["dep:tokio-postgres", "dep:tokio-postgres-rustls", "dep:rustls", "de
 wasm-runner = ["wasmtime/cranelift", "wasmtime/component-model", "wasmtime/async"]
 
 [dependencies]
-serde = { version = "1.0.60", features = ["derive"] }
+serde = { version = "1.0.229", features = ["derive"] }
 # Without `float_roundtrip`, a double may be read as its neighbor.
-# § one e1dc4dar4.b@m9v0j
-serde_json = { version = "1", features = ["float_roundtrip"] }
+# § one e1dc4dar4.b@7f7rc
+serde_json = { version = "1.0.105", features = ["float_roundtrip"] }
 substantial-macros = { version = "0.7.0", path = "macros" }
 
 # Built for wasm32, the crate is the API of a Wasm workflow, which the Wasm runner loads.
@@ -40,16 +40,16 @@ substantial-macros = { version = "0.7.0", path = "macros" }
 substantial-wasm-sdk = { version = "0.7.0", path = "wasm-sdk" }
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
-anyhow = "1.0.49"
+anyhow = "1.0.103"
 aws-credential-types = { version = "1.4", optional = true }
 aws-sdk-s3 = { version = "1.166", optional = true, default-features = false, features = ["default-https-client", "http-1x", "rt-tokio"] }
 base64 = { version = "0.23", optional = true }
-bytes = "1"
+bytes = "1.11.1"
 chrono = { version = "0.4.34", default-features = false, features = ["std"] }
 chrono-tz = "0.10.4"
 crc16 = { version = "0.4", optional = true }
-futures = "0.3"
-hex = "0.4"
+futures = "0.3.31"
+hex = "0.4.3"
 prost = "0.14"
 rand = "0.10"
 redis = { version = "1.8.5", optional = true, default-features = false, features = ["script", "tokio-comp", "tokio-rustls-comp"] }
@@ -61,10 +61,10 @@ serde_jcs = { version = "1", features = ["raw_value"] }
 sha1 = { version = "0.11", optional = true }
 sha2 = "0.11"
 thiserror = "2"
-tokio = { version = "1.49", features = ["fs", "macros", "rt", "rt-multi-thread", "signal", "sync", "time"] }
+tokio = { version = "1.51", features = ["fs", "macros", "rt", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-postgres = { version = "0.7.19", optional = true }
 tokio-postgres-rustls = { version = "0.14", optional = true, default-features = false, features = ["aws-lc-rs"] }
-tracing = "0.1"
+tracing = "0.1.44"
 url = "2.5"
 # Without its compiler, which only the build script needs, but for the Wasm runner.
 wasmtime = { version = "52", default-features = false, features = ["runtime", "std"] }
@@ -75,17 +75,17 @@ protox = "0.10"
 wasmtime = { version = "52", default-features = false, features = ["cranelift", "std"] }
 
 [target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
-http-body-util = "0.1"
-hyper = { version = "1", features = ["http1", "server"] }
-hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1.3"
+hyper = { version = "1.6.0", features = ["http1", "server"] }
+hyper-util = { version = "0.1.16", features = ["tokio"] }
 tempfile = "3"
-wat = "1"
+wat = "1.264"
 wit-component = "0.264"
-tokio = { version = "1.49", features = ["full", "test-util"] }
+tokio = { version = "1.51", features = ["full", "test-util"] }
 
 # The Wasm workflows of the runner's tests, in examples/, built for wasm32-unknown-unknown.
 [target.'cfg(target_family = "wasm")'.dev-dependencies]
-futures = { version = "0.3", default-features = false, features = ["alloc"] }
+futures = { version = "0.3.31", default-features = false, features = ["alloc"] }
 wit-bindgen = { version = "0.64", default-features = false, features = ["macros", "realloc", "std"] }
 
 [[example]]

@@ -395,12 +395,15 @@ export function checkServer(
   where: string,
   info: Map<string, unknown>,
 ): void {
-  // § htbc4k715.b@w2qnc
+  // § htbc4k715.b@tntdf
   const primary = info.get("role") === "master";
   // First: a replica turns its AOF off while it loads what its primary sends it.
   if (!primary && topology !== "standalone") {
     throw new Transient(`${where} is no longer the primary`);
   }
+  // A server that starts turns its AOF off while it reads it.
+  // § one htbc4k715.h@a9qf7
+  if (info.get("loading") === "1") throw new Transient(`${where} is loading its data`);
   if (info.get("aof_enabled") !== "1") {
     throw new ConfigError(`${where} has no AOF: set appendonly yes and appendfsync always`);
   }

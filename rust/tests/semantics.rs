@@ -258,7 +258,12 @@ async fn an_attempt_running_when_a_cancel_lands_is_abandoned_and_its_call_raises
             }) => {}
             other => panic!("{}: {other:?}", ns.name),
         }
-        // § vmk2ydwta.f@jp9bk
+        // The end may be read before the runtime drops the attempt's task.
+        eventually("the attempt's future is dropped", async || {
+            dropped.lock().unwrap().is_some()
+        })
+        .await;
+        // § vmk2ydwta.f@psg8n
         let interrupted = dropped
             .lock()
             .unwrap()

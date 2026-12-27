@@ -12,9 +12,9 @@ description = "The API of Substantial's Wasm workflows, which the crate `substan
 
 [dependencies]
 chrono = { version = "0.4.34", default-features = false, features = ["alloc"] }
-serde = { version = "1.0.60", features = ["derive"] }
+serde = { version = "1.0.229", features = ["derive"] }
 # Without `float_roundtrip`, a double may be read as its neighbor.
-# § one .:e1dc4dar4.b@xrndn
-serde_json = { version = "1", features = ["float_roundtrip"] }
+# § one .:e1dc4dar4.b@kdr76
+serde_json = { version = "1.0.105", features = ["float_roundtrip"] }
 substantial-macros = { version = "0.7.0", path = "../macros" }
 wit-bindgen = { version = "0.64", default-features = false, features = ["macros", "realloc", "std"] }

@@ -3,7 +3,7 @@ import { type Budget, effectiveBudget } from "./cost.ts";
 import { Duration } from "./durations.ts";
 import { InvalidArgument, onlyOptions, RunFailed } from "./errors.ts";
 import { checkKey, checkSentName } from "./names.ts";
-import { decodeValue, encodeCanonical, encodeJson, jsonValue, type layout } from "./proto.ts";
+import { decodeValue, encodeCanonical, encodeMessage, jsonValue, type layout } from "./proto.ts";
 import { makeCall, type Shared } from "./scheduler.ts";
 import { type AnyWorkflow, Workflow } from "./workflow.ts";
 
@@ -47,7 +47,7 @@ export function send(
     value: {
       run: checkKey("run id", runId),
       name: checkSentName(name),
-      value: jsonValue(encodeJson(value, "the message")),
+      value: jsonValue(encodeMessage(value)),
       ...(options.id === undefined ? {} : { id: checkKey("message id", options.id) }),
     },
   });

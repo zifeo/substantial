@@ -336,8 +336,11 @@ async fn a_run_starting_to_linger_past_lingering_lets_the_longest_go() {
         .await
         .unwrap();
     eventually("the second lingers", async || lingers(&second).await).await;
-    // § one nq3jsk76s.a@bwn46
-    assert_eq!(first.holder().await.unwrap(), None, "let go for the second");
+    // § one nq3jsk76s.a@c0yyr
+    eventually("the first let go for the second", async || {
+        first.holder().await.unwrap().is_none()
+    })
+    .await;
     worker.shutdown().await.unwrap();
 }
 

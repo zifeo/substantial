@@ -84,6 +84,33 @@ jobs:
         if: failure()
         run: docker compose -f dev/compose.yaml logs --timestamps
 
+  # Rust and every direct dependency at the floors the Cargo.toml files declare, so a floor cannot
+  # silently become wrong. Cargo resolves them with an unstable flag, which the bootstrap variable
+  # allows on that toolchain, for this command alone.
+  rust-floors:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: python rust
+      - name: Install Rust at its floor
+        run: |
+          floor="$(python -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["rust-version"])')"
+          rustup toolchain install "$floor" --profile minimal --target wasm32-unknown-unknown
+          echo "RUSTUP_TOOLCHAIN=$floor" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@v2
+      - name: Resolve every direct dependency to its floor
+        run: RUSTC_BOOTSTRAP=1 rustup run "$RUSTUP_TOOLCHAIN" cargo update -Z direct-minimal-versions
+      - run: docker compose -f dev/compose.yaml up -d --wait
+      - name: Run the tests at every floor
+        run: rustup run "$RUSTUP_TOOLCHAIN" cargo test --locked --workspace --all-features
+      - name: Show the logs of the stores
+        if: failure()
+        run: docker compose -f dev/compose.yaml logs --timestamps
+
   # The host without the Wasm runner holds no compiler: the core compiled by the build script must
   # load as it is, on each system. The stores that need no container alone, as macOS runs none.
   rust-no-compiler:
@@ -198,8 +225,8 @@ jobs:
         if: failure()
         run: docker compose -f dev/compose.yaml logs --timestamps
 
-  # The dependencies and peer dependencies at the floors package.json declares, so a floor cannot
-  # silently become wrong.
+  # Node, the dependencies and the peer dependencies at the floors package.json declares, so a
+  # floor cannot silently become wrong.
   typescript-floors:
     runs-on: ubuntu-latest
     steps:
@@ -221,7 +248,11 @@ jobs:
           .map((name) => name + '@' + JSON.parse(require('node:fs')
           .readFileSync('node_modules/' + name + '/package.json', 'utf8')).version).join(' ')"
       - run: npx tsc --noEmit
-      - run: npm test
+      - name: Run the tests on Node at its floor
+        run: |
+          floor="$(node -p "require('./package.json').engines.node.replace('>=', '')")"
+          mise exec "node@$floor.0.0" -- node --version
+          mise exec "node@$floor.0.0" -- npm test
       - name: Show the logs of the stores
         if: failure()
         run: docker compose -f dev/compose.yaml logs --timestamps

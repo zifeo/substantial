@@ -483,6 +483,20 @@ def test_a_replica_that_loads_is_asked_for_again_not_refused() -> None:
         store._connector._check("h:1", loading | {"cluster_enabled": 0, "aof_enabled": 1})
 
 
+def test_a_server_that_loads_its_data_is_asked_again_not_refused() -> None:
+    """What Valkey 9.2 answers while it reads its AOF at start."""
+    loading = {"role": "master", "loading": 1, "aof_enabled": 0, "maxmemory_policy": "noeviction"}
+    for url, cluster in [
+        ("redis://h:1/ns?db=0&replicas=0", 0),
+        ("redis+sentinel://h:1/ns?master=m&db=0&replicas=all", 0),
+        ("redis+cluster://h:1/ns?replicas=all", 1),
+    ]:
+        store = open_store(url, None)
+        assert isinstance(store, RedisStore)
+        with pytest.raises(Transient, match="loading its data"):
+            store._connector._check("h:1", loading | {"cluster_enabled": cluster})
+
+
 async def test_a_user_denied_waitaof_is_refused_as_such(admin: Redis) -> None:
     async with user(admin, "+@all", "-waitaof") as name:
         with pytest.raises(StoreError, match="no permissions"):

@@ -137,6 +137,18 @@ export function pgThrough(
   return { Client, DatabaseError: pg.DatabaseError };
 }
 
+/** `pg` that trusts the certificates `trusted` holds when it connects, beside what a store asks of
+ * TLS: Node sets its default ones from 24.5 on alone. */
+export function pgTrusting(trusted: string[]): PgModule {
+  class Client extends pg.Client {
+    constructor(config: pg.ClientConfig) {
+      const { ssl } = config;
+      super({ ...config, ssl: typeof ssl === "object" ? { ...ssl, ca: trusted } : ssl });
+    }
+  }
+  return { Client, DatabaseError: pg.DatabaseError };
+}
+
 /** A SQLite store on `path` and the connection it opened last. */
 export async function sqliteStore(
   path: string,

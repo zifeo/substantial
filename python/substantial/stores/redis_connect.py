@@ -171,10 +171,14 @@ class Connector:
     def _check(self, where: str, info: dict[str, Any]) -> None:
         """The checks at open (I-26): a server that loses or evicts keys is not a store."""
         topology = self._location.topology
-        # § htbc4k715.b@c9gt8
+        # § htbc4k715.b@5y76a
         # First: a replica turns its AOF off while it loads what its primary sends it.
         if info.get("role") != "master" and topology != "standalone":
             raise Transient(f"{where} is no longer the primary")
+        # A server that starts turns its AOF off while it reads it.
+        # § one htbc4k715.h@phdgs
+        if info.get("loading") == 1:
+            raise Transient(f"{where} is loading its data")
         if info.get("aof_enabled") != 1:
             raise ConfigError(f"{where} has no AOF: set appendonly yes and appendfsync always")
         policy = info.get("maxmemory_policy")
