@@ -277,7 +277,7 @@ fn details_of(e: &Error) -> Option<serde_json::Value> {
 }
 
 impl CodeState {
-    // § bjjzh59f9.b@w2e5j
+    // § bjjzh59f9.b@jta20
     /// Whether the run recorded something for a call that answered `answer`.
     fn records(&mut self, reads: Option<Reads>, answer: &Result<String>) -> bool {
         let heard = self.ctx.heard();
@@ -380,7 +380,7 @@ impl Module {
         let mut store = Store::new(&self.0.engine, state);
         store.limiter(|s| &mut s.memory);
         let (code_time, every_tick) = (self.0.code_time, 1);
-        // § bjjzh59f9.b@0jdcj
+        // § bjjzh59f9.b@q2n4y
         store.set_epoch_deadline(every_tick);
         store.epoch_deadline_callback(move |_| {
             Ok(match time.spent() > code_time {
@@ -467,7 +467,7 @@ async fn wait(
     })
     .await?;
     // § end gtezqzzdn
-    // § one bjjzh59f9.b@27krm
+    // § one bjjzh59f9.b@6cenc
     // A wait that ended tells nothing by itself: one on a condition that holds ends at once.
     if news || store.data().ctx.heard() != before {
         store.data().time.recorded();
@@ -501,7 +501,7 @@ async fn made(
     // § gtezqzzdn.a@y6a9s
     let first = std::future::poll_fn(|cx| Poll::Ready(future.as_mut().poll(cx))).await;
     // § end gtezqzzdn.a
-    // § bjjzh59f9.b@a9shy
+    // § bjjzh59f9.b@10cwz
     // From the return to the code: the runner's own time in the call is not the code's. What a verb
     // refuses, or answers with nothing recorded, is, or a loop of it would never end.
     let (recorded, reads) = match &first {
