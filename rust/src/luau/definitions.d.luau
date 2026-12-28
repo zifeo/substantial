@@ -8,6 +8,7 @@ export type Child<T = any> = {
 
 export type Context = {
   all: (self: Context, branches: { () -> any }) -> { any },
+  race: (self: Context, branches: { () -> any }) -> any,
   chain: (self: Context) -> string,
   handle: (self: Context, name: string, handler: (value: any) -> ()) -> (),
   handle_all: (self: Context, handlers: { [string]: (value: any) -> () }) -> (),

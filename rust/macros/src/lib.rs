@@ -36,7 +36,7 @@ pub fn step(args: TokenStream, item: TokenStream) -> TokenStream {
 /// it only checks that the workflow and its steps exist, so that the same source builds both ways.
 #[proc_macro]
 pub fn export(item: TokenStream) -> TokenStream {
-    // § c7aw13gws.b@v0gy0
+    // § c7aw13gws.b@s3htw
     wasm::checked(item.into())
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
@@ -46,7 +46,7 @@ pub fn export(item: TokenStream) -> TokenStream {
 #[doc(hidden)]
 #[proc_macro_attribute]
 pub fn wasm_workflow(args: TokenStream, item: TokenStream) -> TokenStream {
-    // § c7aw13gws@bnem3
+    // § c7aw13gws@gdjq8
     wasm::workflow(args.into(), item.into())
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
@@ -56,7 +56,7 @@ pub fn wasm_workflow(args: TokenStream, item: TokenStream) -> TokenStream {
 #[doc(hidden)]
 #[proc_macro_attribute]
 pub fn wasm_step(args: TokenStream, item: TokenStream) -> TokenStream {
-    // § c7aw13gws@8xvw6
+    // § c7aw13gws@bmr22
     wasm::step(args.into(), item.into())
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
@@ -66,7 +66,7 @@ pub fn wasm_step(args: TokenStream, item: TokenStream) -> TokenStream {
 #[doc(hidden)]
 #[proc_macro]
 pub fn wasm_export(item: TokenStream) -> TokenStream {
-    // § c7aw13gws.b@dzt3f
+    // § c7aw13gws.b@xyh60
     wasm::export(item.into())
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()

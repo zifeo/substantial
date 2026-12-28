@@ -4,14 +4,13 @@ import { createHash } from "node:crypto";
 import type { RedisClientOptions, RedisFunctions, RedisModules, RedisScripts } from "@redis/client";
 import { read } from "../core.ts";
 import { delay } from "../durations.ts";
-import { ConfigError, SubstantialError } from "../errors.ts";
+import { ConfigError } from "../errors.ts";
 import type { StoreRetry } from "../settings.ts";
 import { type CredentialsArg, Passwords, resolvePassword } from "./credentials.ts";
 import { Kept, ranges } from "./kept.ts";
 import {
   ATTEMPT_MS,
   CONNECT_MS,
-  MAX_WAIT_SECONDS,
   RECOUNT_EVERY_MS,
   type RedisLocation,
   WAITAOF_MS,
@@ -31,7 +30,7 @@ import {
   type Store,
   type StoreObject,
 } from "./store.ts";
-import { pageEtag } from "./waiting.ts";
+import { AttemptTimeout, isBug, listWaiting, Subscription, within } from "./waiting.ts";
 
 /** What `cas.lua` answers when it wrote nothing and needs the whole value. */
 const SEND_WHOLE = 2;
@@ -98,19 +97,6 @@ function shippedScripts(): Promise<Scripts> {
   return scripts;
 }
 
-/** A failure of the code rather than of the server or the network: thrown as it is. */
-function isBug(e: unknown): boolean {
-  return (
-    !(e instanceof Error) ||
-    e instanceof SubstantialError ||
-    e instanceof Fault ||
-    e instanceof TypeError ||
-    e instanceof RangeError ||
-    e instanceof ReferenceError ||
-    e instanceof SyntaxError
-  );
-}
-
 /** A refused password or permission, in `e` or its causes. */
 function isRefusal(e: unknown): boolean {
   for (let c = e; c instanceof Error; c = c.cause) {
@@ -123,25 +109,6 @@ function isRefusal(e: unknown): boolean {
 
 function describe(e: unknown): string {
   return e instanceof Error ? `${e.name}: ${e.message}` : String(e);
-}
-
-class AttemptTimeout extends Error {
-  override readonly name = "TimeoutError";
-}
-
-/** `run`, failed with `AttemptTimeout` once `ms` pass first. */
-async function within<T>(ms: number, what: string, run: () => Promise<T>): Promise<T> {
-  const late = delay(ms);
-  try {
-    return await Promise.race([
-      run(),
-      late.promise.then(() => {
-        throw new AttemptTimeout(`${what}: no answer within ${ms} ms`);
-      }),
-    ]);
-  } finally {
-    late.cancel();
-  }
 }
 
 /** The fields of an `INFO` answer; a `slave<n>` field is an object of its own fields. */
@@ -433,226 +400,6 @@ export function slotOf(namespace: string): number {
   return crc % 16384;
 }
 
-/** A flag that can be awaited until it is set. */
-class Flag {
-  #set = false;
-  #waiting = Promise.withResolvers<void>();
-
-  get isSet(): boolean {
-    return this.#set;
-  }
-
-  set(): void {
-    if (this.#set) return;
-    this.#set = true;
-    this.#waiting.resolve();
-  }
-
-  clear(): void {
-    if (!this.#set) return;
-    this.#set = false;
-    this.#waiting = Promise.withResolvers<void>();
-  }
-
-  wait(): Promise<void> {
-    return this.#waiting.promise;
-  }
-}
-
-/** The store's one subscription to the channel of its namespace, where every create and delete
- * publishes its key, demultiplexed to the waiting listings whose prefix the key has.
- *
- * A lost subscription wakes every listing waiting on it, so each lists again once subscribed
- * anew: no notification is missed between a listing's page and its wait. */
-class Notifications {
-  readonly #primary: () => Promise<Primary>;
-  readonly #lost: (primary: Primary) => void;
-  readonly #client: (primary: Primary) => Client;
-  readonly #channel: string;
-  readonly #sharded: boolean;
-  readonly #retry: StoreRetry;
-  readonly #waiters = new Map<string, Set<Flag>>();
-  readonly #ready = new Flag();
-  readonly #stopped = Promise.withResolvers<never>();
-  #loop: Promise<void> | undefined;
-  #closed = false;
-  #error = "not subscribed yet";
-
-  constructor(
-    primary: () => Promise<Primary>,
-    lost: (primary: Primary) => void,
-    client: (primary: Primary) => Client,
-    channel: string,
-    sharded: boolean,
-    storeRetry: StoreRetry,
-  ) {
-    this.#primary = primary;
-    this.#lost = lost;
-    this.#client = client;
-    this.#channel = channel;
-    this.#sharded = sharded;
-    this.#retry = storeRetry;
-    this.#stopped.promise.catch(() => {});
-  }
-
-  /** A flag set once a key under `prefix` is created or deleted, or the subscription is lost,
-   * from now on. */
-  async watch(prefix: string): Promise<Flag> {
-    if (this.#closed) throw new Refused("the store is closed");
-    this.#loop ??= this.#run();
-    if (!this.#ready.isSet) {
-      const late = delay(2 * CONNECT_MS);
-      try {
-        const ready = await Promise.race([
-          this.#ready.wait().then(() => true),
-          late.promise.then(() => false),
-          this.#stopped.promise,
-        ]);
-        if (!ready) throw new Transient(`no subscription to ${this.#channel}: ${this.#error}`);
-      } finally {
-        late.cancel();
-      }
-    }
-    const flag = new Flag();
-    const flags = this.#waiters.get(prefix) ?? new Set();
-    flags.add(flag);
-    this.#waiters.set(prefix, flags);
-    return flag;
-  }
-
-  unwatch(prefix: string, flag: Flag): void {
-    const flags = this.#waiters.get(prefix);
-    if (flags === undefined) return;
-    flags.delete(flag);
-    if (flags.size === 0) this.#waiters.delete(prefix);
-  }
-
-  #wake(key: string | undefined): void {
-    for (const [prefix, flags] of this.#waiters) {
-      if (key === undefined || key.startsWith(prefix)) for (const flag of flags) flag.set();
-    }
-  }
-
-  async #run(): Promise<void> {
-    let wait = this.#retry.initial.ms;
-    while (!this.#closed) {
-      let primary: Primary | undefined;
-      let client: Client | undefined;
-      try {
-        primary = await Promise.race([this.#primary(), this.#stopped.promise]);
-        client = this.#client(primary);
-        await this.#listen(client);
-      } catch (e) {
-        if (this.#closed) break;
-        this.#error = describe(e);
-        if (primary !== undefined) this.#lost(primary);
-      } finally {
-        if (this.#ready.isSet) wait = this.#retry.initial.ms;
-        this.#ready.clear();
-        this.#wake(undefined);
-        client?.destroy();
-      }
-      const pause = delay(wait);
-      try {
-        await Promise.race([pause.promise, this.#stopped.promise]);
-      } catch {
-        break;
-      } finally {
-        pause.cancel();
-      }
-      wait = Math.min(wait * 2, this.#retry.max.ms);
-    }
-  }
-
-  async #listen(client: Client): Promise<void> {
-    const lost = Promise.withResolvers<never>();
-    lost.promise.catch(() => {});
-    client.on("error", (e: unknown) => lost.reject(e));
-    client.on("end", () => lost.reject(new Transient("the subscription's connection closed")));
-    // An unsubscribe the server sent, as when the slot moved to another node.
-    client.on("sharded-channel-moved", () =>
-      lost.reject(new Transient(`the subscription to ${this.#channel} ended: its slot moved`)),
-    );
-    const ended = [lost.promise, this.#stopped.promise];
-    let heard = performance.now();
-    const listener = (key: string) => {
-      heard = performance.now();
-      this.#wake(key);
-    };
-    const subscribe = this.#sharded ? "SSUBSCRIBE" : "SUBSCRIBE";
-    await Promise.race([
-      ...ended,
-      within(CONNECT_MS, `${subscribe} ${this.#channel}`, async () => {
-        await client.connect();
-        await (this.#sharded
-          ? client.sSubscribe(this.#channel, listener)
-          : client.subscribe(this.#channel, listener));
-      }),
-    ]);
-    this.#ready.set();
-    for (;;) {
-      const quiet = PING_EVERY_MS - (performance.now() - heard);
-      if (quiet > 0) {
-        const pause = delay(quiet);
-        try {
-          await Promise.race([...ended, pause.promise]);
-        } finally {
-          pause.cancel();
-        }
-        continue;
-      }
-      try {
-        await Promise.race([...ended, within(PING_EVERY_MS, "PING", () => client.ping())]);
-      } catch (e) {
-        if (e instanceof AttemptTimeout) {
-          throw new Transient(`the subscription answered no PING in ${PING_EVERY_MS} ms`);
-        }
-        throw e;
-      }
-      heard = performance.now();
-    }
-  }
-
-  async close(): Promise<void> {
-    this.#closed = true;
-    this.#stopped.reject(new Refused("the store is closed"));
-    await this.#loop;
-  }
-}
-
-/** Whether `flag` was set before `deadline`, a `performance.now()`; throws once `signal`
- * aborts the listing `what`. */
-async function woken(
-  what: string,
-  flag: Flag,
-  deadline: number,
-  signal: AbortSignal | undefined,
-): Promise<boolean> {
-  const abandoned = Promise.withResolvers<"abandoned">();
-  const abandon = () => abandoned.resolve("abandoned");
-  signal?.addEventListener("abort", abandon);
-  try {
-    // A timer may fire up to a millisecond before its delay on this clock.
-    for (let left = deadline - performance.now(); left > 0; left = deadline - performance.now()) {
-      const pause = delay(Math.ceil(left));
-      try {
-        const ended = await Promise.race([
-          flag.wait().then(() => "woken" as const),
-          pause.promise.then(() => "paused" as const),
-          abandoned.promise,
-        ]);
-        if (ended === "woken") return true;
-        if (ended === "abandoned") throw new Refused(`${what}: abandoned`);
-      } finally {
-        pause.cancel();
-      }
-    }
-    return false;
-  } finally {
-    signal?.removeEventListener("abort", abandon);
-  }
-}
-
 /** `redis://`, `redis+sentinel://` and `redis+cluster://`: the namespace `<ns>` is the hash tag
  * of its keys, so they live on one slot. A key is the string `{<ns>}:o:<key>` and a member of the
  * sorted set `{<ns>}:i`, its index, listed by lex range, its ETag the field of the key in the hash
@@ -676,7 +423,7 @@ export class RedisStore implements Store {
   readonly #channel: string;
   readonly #publish: string;
   readonly #connector: Connector;
-  readonly #notifications: Notifications;
+  readonly #waiters: Subscription;
   readonly #kept = new Kept();
   #current: Primary | undefined;
   #connecting: Promise<Primary> | undefined;
@@ -706,13 +453,12 @@ export class RedisStore implements Store {
     const cluster = location.topology === "cluster";
     this.#publish = cluster ? "SPUBLISH" : "PUBLISH";
     this.#connector = new Connector(location, credentials, redis);
-    this.#notifications = new Notifications(
-      () => this.#primary(),
-      (p) => this.#lost(p),
-      (p) => this.#connector.client(p.where, location.db, true),
+    this.#waiters = new Subscription(
       this.#channel,
-      cluster,
       storeRetry,
+      (ready, stopped) => this.#listen(ready, stopped),
+      // A refusal is checked at open, so here it is a server that changed, which may change back.
+      true,
     );
   }
 
@@ -749,6 +495,65 @@ export class RedisStore implements Store {
     if (this.#current === primary) {
       this.#current = undefined;
       primary.pool.destroy();
+    }
+  }
+
+  /** Listens on the channel of the namespace, where every create, cas and delete publishes its
+   * key. */
+  async #listen(ready: () => void, stopped: Promise<never>): Promise<never> {
+    const primary = await Promise.race([this.#primary(), stopped]);
+    const client = this.#connector.client(primary.where, this.#location.db, true);
+    const channel = this.#channel;
+    const lost = Promise.withResolvers<never>();
+    lost.promise.catch(() => {});
+    client.on("error", (e: unknown) => lost.reject(e));
+    client.on("end", () => lost.reject(new Transient("the subscription's connection closed")));
+    // An unsubscribe the server sent, as when the slot moved to another node.
+    client.on("sharded-channel-moved", () =>
+      lost.reject(new Transient(`the subscription to ${channel} ended: its slot moved`)),
+    );
+    const ended = [lost.promise, stopped];
+    let heard = performance.now();
+    const listener = (key: string) => {
+      heard = performance.now();
+      this.#waiters.wake([key]);
+    };
+    const sharded = this.#location.topology === "cluster";
+    try {
+      await Promise.race([
+        ...ended,
+        within(CONNECT_MS, `${sharded ? "SSUBSCRIBE" : "SUBSCRIBE"} ${channel}`, async () => {
+          await client.connect();
+          await (sharded
+            ? client.sSubscribe(channel, listener)
+            : client.subscribe(channel, listener));
+        }),
+      ]);
+      ready();
+      for (;;) {
+        const quiet = PING_EVERY_MS - (performance.now() - heard);
+        if (quiet > 0) {
+          const pause = delay(quiet);
+          try {
+            await Promise.race([...ended, pause.promise]);
+          } finally {
+            pause.cancel();
+          }
+          continue;
+        }
+        try {
+          await Promise.race([...ended, within(PING_EVERY_MS, "PING", () => client.ping())]);
+        } catch (e) {
+          if (e instanceof AttemptTimeout) {
+            throw new Transient(`the subscription answered no PING in ${PING_EVERY_MS} ms`);
+          }
+          throw e;
+        }
+        heard = performance.now();
+      }
+    } finally {
+      this.#lost(primary);
+      client.destroy();
     }
   }
 
@@ -973,35 +778,21 @@ export class RedisStore implements Store {
     if (wait === undefined) {
       return { keys: await this.#attempt(what, (p) => this.#page(p, prefix, startAfter, maxKeys)) };
     }
-    if (!(wait.seconds >= 0 && wait.seconds <= MAX_WAIT_SECONDS)) {
-      throw new Refused(`a waiting listing waits 0 to ${MAX_WAIT_SECONDS} s, not ${wait.seconds}`);
-    }
-    const deadline = performance.now() + wait.seconds * 1000;
-    for (;;) {
-      // Watching before listing: a key landing after the page wakes the wait.
-      const flag = wait.seconds ? await this.#notifications.watch(prefix) : undefined;
-      try {
-        const { page, etags, live } = await this.#attempt(what, async (p) => {
-          if (wait.ending !== true) {
-            return { page: await this.#page(p, prefix, startAfter, maxKeys + 1), live: false };
-          }
-          // Read before the page, whose fence then covers them: an end a failover takes back is
-          // never answered.
-          const { etags, expires } = await this.#keptOf(p, prefix);
-          const page = await this.#page(p, prefix, startAfter, maxKeys + 1);
-          return { page, etags, live: page[0] === prefix && !expires };
-        });
-        const keys = page.slice(0, maxKeys);
-        const kept = etags ?? (await this.#attempt(what, (p) => this.#etagsOf(p, keys)));
-        const etag = pageEtag(keys, kept, page.length > maxKeys);
-        // § h66mjjpt2@y45ye
-        if (flag === undefined || (etag !== wait.etag && !live)) return { keys, etag };
-        // § end h66mjjpt2
-        if (!(await woken(what, flag, deadline, signal))) return { keys, etag };
-      } finally {
-        if (flag !== undefined) this.#notifications.unwatch(prefix, flag);
-      }
-    }
+    return listWaiting(this.#waiters, prefix, wait, signal, async () => {
+      const { page, etags, live } = await this.#attempt(what, async (p) => {
+        if (wait.ending !== true) {
+          return { page: await this.#page(p, prefix, startAfter, maxKeys + 1), live: false };
+        }
+        // Read before the page, whose fence then covers them: an end a failover takes back is
+        // never answered.
+        const { etags, expires } = await this.#keptOf(p, prefix);
+        const page = await this.#page(p, prefix, startAfter, maxKeys + 1);
+        return { page, etags, live: page[0] === prefix && !expires };
+      });
+      const keys = page.slice(0, maxKeys);
+      const kept = etags ?? (await this.#attempt(what, (p) => this.#etagsOf(p, keys)));
+      return { keys, etags: kept, live, more: page.length > maxKeys };
+    });
   }
 
   /** The ETags of `keys` the scripts keep, `null` for a key without one. */
@@ -1093,8 +884,10 @@ export class RedisStore implements Store {
   }
 
   async close(): Promise<void> {
-    await this.#notifications.close();
+    await this.#waiters.close();
     this.#closed = true;
     if (this.#current !== undefined) this.#lost(this.#current);
+    // A listing still waiting lists again, which fails at once.
+    this.#waiters.wake(undefined);
   }
 }

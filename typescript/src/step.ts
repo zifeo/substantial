@@ -255,7 +255,7 @@ async function outcomeOf(
   body: StepBody,
   running: { key: string; signal: AbortSignal; charges: layout.Amount[]; beat: () => void },
 ): Promise<run.Outcome> {
-  // § epxcjcz4s@s4hps
+  // § epxcjcz4s@w0dar
   let value: unknown;
   try {
     value = await current.exit(() => attempts.run(running, async () => await body()));

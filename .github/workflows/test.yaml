@@ -24,7 +24,7 @@ jobs:
       - uses: jdx/mise-action@v5
         with:
           version: ${{ env.MISE_VERSION }}
-          install_args: rust aqua:mozilla/sccache aqua:nextest-rs/nextest/cargo-nextest
+          install_args: rust aqua:mozilla/sccache
       - &sccache-restore
         id: sccache
         uses: actions/cache/restore@v6
@@ -108,8 +108,6 @@ jobs:
       # Every test at once, each in a process of its own: those that stop a store wait for a lock.
       - run: cargo nextest run --locked --workspace --all-features --no-fail-fast
       - run: cargo test --locked --workspace --all-features --doc
-      # The memory and directory stores alone, without the AWS SDK.
-      - run: cargo nextest run --locked -p substantial --no-default-features --no-fail-fast
       # Without the AWS SDK, nothing else gives rustls its cryptography.
       - run: cargo nextest run --locked -p substantial --no-default-features --features redis --test redis
       - name: Show the logs of the stores

@@ -16,7 +16,9 @@ The runner replays a script against the core as the host replays its own code, i
 
 - (d) A failure that leaves `c:saga` undoes its steps, as in the hosts, and an error that would block the run undoes nothing and blocks it, even caught, so it goes on from there once the script is corrected.
 
-A script is one line of code after another, and `c:all` is where it runs several at once: two steps, or a step beside a message. It takes functions rather than calls, as a verb of a script waits where it is called.
+- (e) `c:race` runs them so until one ends, and gives what it returns or raises its error; the others stop where they wait.
+
+A script is one line of code after another, and `c:all` and `c:race` are where it runs several at once: two steps, or a step beside a message. They take functions rather than calls, as a verb of a script waits where it is called.
 
 An undo is an effect, so it belongs to the embedder, beside the step it undoes. A script says only which steps stand or fall together. An undo that ran is in the history, which a corrected script would no longer match: so a bug of the script, a verb given what it refuses included, leaves the steps of its saga as they are.
 

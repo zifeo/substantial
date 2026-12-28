@@ -453,23 +453,28 @@ pub fn failover_lock(exclusive: bool) -> FailoverLock {
     FailoverLock(file)
 }
 
-pub fn namespaces() -> Vec<Namespace> {
+/// A namespace in memory alone, for what does not depend on the store.
+pub fn on_memory() -> Namespace {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let ns = format!(
         "e2e-{}-{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
     );
+    Namespace {
+        name: "memory",
+        store: Arc::new(MemoryStore::open(&ns).unwrap()),
+        _dir: None,
+        _failover: None,
+    }
+}
+
+pub fn namespaces() -> Vec<Namespace> {
     let dir = tempfile::tempdir().unwrap();
     let fs = FsStore::open(dir.path().join("ns"), retry()).unwrap();
     #[allow(unused_mut)]
     let mut namespaces = vec![
-        Namespace {
-            name: "memory",
-            store: Arc::new(MemoryStore::open(&ns).unwrap()),
-            _dir: None,
-            _failover: None,
-        },
+        on_memory(),
         Namespace {
             name: "file",
             store: Arc::new(fs),

@@ -38,6 +38,8 @@ Two copies may both go on, and nothing in either store can prevent it. What must
 
 - (e) An end that the snapshot brings is told to the parent and to the runs that await the chain where it is imported.
 
+- (f) A child whose end the copy read elsewhere is cancelled where it is imported, if it still runs there and was not started with `abandon`: nothing awaits it anymore.
+
 Two copies that part before either was compressed are compared event by event, their times included: two copies that did the same work each did it. Once a compression put their events in archives, the digests tell the run where they part and not the event. A head keeps the digests of its latest 64 runs only, so that a loop of thousands of turns does not carry thousands of digests at each commit. A copy further behind than that is refused, as nothing tells anymore that the snapshot goes on from it.
 
 ## Trying new code

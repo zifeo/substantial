@@ -33,8 +33,6 @@ extern crate self as substantial;
 
 mod child;
 mod context;
-mod cost;
-mod durations;
 mod error;
 mod executor;
 mod iterate;
@@ -43,6 +41,7 @@ mod messages;
 mod poll;
 mod saga;
 mod schedule;
+mod shared;
 mod var;
 mod workflow;
 
@@ -69,16 +68,16 @@ pub use child::{ChainResult, Child, StartChild};
 pub use context::{
     Context, Log, Receive, SendFromWorkflow, Step, WaitUntil, charge, heartbeat, step_key,
 };
-pub use cost::{Budget, Cost, Meters};
-pub use error::{Error, Failure, Permanent, Raised, Result, RunStatus};
+pub use error::{Error, Failure, Raised, Result, RunStatus};
 pub use iterate::Iterate;
 pub use messages::Handlers;
 pub use poll::Poll;
 pub use schedule::Schedule;
 pub use var::Var;
 pub use workflow::{AsWorkflow, Workflow};
-// § one .:c7aw13gws@1dadm
-pub use durations::{days, hours, minutes, seconds};
+// § one .:c7aw13gws@sjxkd
+pub use shared::cost::{Budget, Cost, Meters};
+pub use shared::{Permanent, days, hours, minutes, seconds};
 pub use substantial_macros::{wasm_export as export, wasm_step as step, wasm_workflow as workflow};
 
 /// Exponential backoff for a step: every field is required, as in the Rust host.

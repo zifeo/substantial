@@ -10,18 +10,18 @@ use serde::de::DeserializeOwned;
 
 use crate::__bindings::substantial::wasm::context as wit;
 use crate::context::{Context, SendFromWorkflow, answer};
-use crate::cost::Budget;
-use crate::durations::whole_millis;
 use crate::error::{Error, Result};
 use crate::executor::Calling;
 use crate::json::to_text;
+use crate::shared::call_millis;
+use crate::shared::cost::Budget;
 use crate::workflow::AsWorkflow;
 
 type LocalFuture<T> = Pin<Box<dyn Future<Output = T>>>;
 
 /// An input as JSON text.
 pub(crate) fn input_text(input: impl Serialize) -> Result<String> {
-    // § one .:ea0fw6qrw.b@96qj6
+    // § one .:ea0fw6qrw.b@2dvw0
     to_text(&input).map_err(|e| Error::InvalidArgument(format!("the input is not JSON: {e}")))
 }
 
@@ -107,8 +107,10 @@ impl<T: DeserializeOwned + 'static> IntoFuture for ChainResult<T> {
 
     fn into_future(self) -> Self::IntoFuture {
         let ChainResult { chain, timeout, .. } = self;
-        let timeout = timeout.map(whole_millis);
-        Box::pin(async move { answer(Calling::new(move || wit::result(&chain, timeout)).await) })
+        Box::pin(async move {
+            let timeout = timeout.map(call_millis).transpose()?;
+            answer(Calling::new(move || wit::result(&chain, timeout)).await)
+        })
     }
 }
 

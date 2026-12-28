@@ -10,9 +10,10 @@ use serde::de::DeserializeOwned;
 pub use crate::__bindings::exports::substantial::wasm::workflow::{End, StepError, StepFailure};
 use crate::__bindings::substantial::wasm::panics;
 use crate::context::{Context, undo_name};
-use crate::error::{Error, Permanent, Result};
+use crate::error::{Error, Result};
 use crate::executor::block_on;
 use crate::json::to_text;
+use crate::shared::failed;
 
 pub use serde_json;
 
@@ -53,7 +54,7 @@ where
     let ran = serde_json::from_str::<I>(&input)
         .map_err(Error::from)
         .and_then(|input| block_on(f(Context::new(), input)));
-    // § one .:ea0fw6qrw.b@4amp7
+    // § one .:ea0fw6qrw.b@2vw0k
     let text = ran.and_then(|output| {
         to_text(&output).map_err(|e| Error::Json(format!("the result is not JSON: {e}")))
     });
@@ -72,7 +73,7 @@ where
 
 /// The JSON of a step's arguments, an array of them in order.
 pub fn encode_arguments<T: Serialize>(args: &T) -> Result<String> {
-    // § one .:ea0fw6qrw.b@hr4s1
+    // § one .:ea0fw6qrw.b@m0v77
     to_text(args)
         .map_err(|e| Error::InvalidArgument(format!("the step's arguments are not JSON: {e}")))
 }
@@ -103,17 +104,14 @@ pub fn step_outcome<T, E>(
 ) -> std::result::Result<String, StepError>
 where
     T: Serialize,
-    E: Into<Box<dyn std::error::Error + Send + Sync>>,
+    E: Into<Box<dyn std::error::Error + Send + Sync>> + 'static,
 {
     match result {
-        // § one .:ztt9a58wy.c@jnhb3
+        // § one .:ztt9a58wy.c@kr7dk
         Ok(value) => to_text(&value).map_err(StepError::NotJson),
         Err(e) => {
-            let e = e.into();
-            Err(StepError::Failed(StepFailure {
-                message: e.to_string(),
-                permanent: e.downcast_ref::<Permanent>().is_some(),
-            }))
+            let (message, permanent) = failed(e);
+            Err(StepError::Failed(StepFailure { message, permanent }))
         }
     }
 }
@@ -121,7 +119,7 @@ where
 /// The outcome of an attempt of an undo, which returns nothing, as in the Rust host.
 pub fn undo_outcome<E>(result: std::result::Result<(), E>) -> std::result::Result<String, StepError>
 where
-    E: Into<Box<dyn std::error::Error + Send + Sync>>,
+    E: Into<Box<dyn std::error::Error + Send + Sync>> + 'static,
 {
     step_outcome(result)
 }

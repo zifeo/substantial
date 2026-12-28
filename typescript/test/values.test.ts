@@ -97,6 +97,8 @@ const NOT_JSON = () => [
   { list: Object.assign([], { 1: "b" }) },
   { x: Number.NaN },
   { n: 2n ** 53n },
+  "cut \ud83d",
+  { "\ude00": 1 },
 ];
 
 test("a value JSON cannot hold is refused, never written as another", async () => {
@@ -199,7 +201,7 @@ test("a double comes back with the same bits", async () => {
   const run = await sub.start(echo, { x: sent });
   await run.send("doubles", sent);
   await using _ = script(sub, [echo, kid]);
-  // § e1dc4dar4.b@kytq6
+  // § e1dc4dar4.b@6r5hg
   const result = await run.result({ timeout: LONG });
   for (const [what, got] of Object.entries(result as object)) same(what, got);
   same("published", await run.read("doubles"));

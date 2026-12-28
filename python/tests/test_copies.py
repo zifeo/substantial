@@ -158,7 +158,8 @@ async def test_an_import_keeps_the_messages_the_copy_it_replaces_has_not_read() 
             await here.advance(s.minutes(5))
             assert await here.run(search, "r").result() == EXPECTED[:1]
             # § end j7fdqke17.b
-            await here.run(scout, "r.1").cancel("done")
+            # § one j7fdqke17.f@swwjk
+            assert await here.run(scout, "r.1").status() == "cancelled"
         await run.cancel("done")
         await there.settle()
 

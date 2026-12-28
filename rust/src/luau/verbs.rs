@@ -15,14 +15,15 @@ use serde_json::{Value, json};
 use super::Loaded;
 use super::value::{NULL, kind, to_json, to_lua, to_object};
 use super::vm::{Host, Objects};
-use crate::cost::Budget;
 use crate::error::{Error, Failure, Result};
+use crate::shared::call_millis;
+use crate::shared::cost::Budget;
 use crate::worker::replay::ends;
 use crate::workflow::schedule::Fires;
 use crate::workflow::{Handlers, failure, refusing};
 
 /// The names of a context, which no step may take.
-pub(super) const NAMES: [&str; 27] = [
+pub(super) const NAMES: [&str; 28] = [
     "all",
     "cancel",
     "chain",
@@ -38,6 +39,7 @@ pub(super) const NAMES: [&str; 27] = [
     "patched",
     "poll",
     "publish",
+    "race",
     "random",
     "receive",
     "result",
@@ -161,15 +163,14 @@ impl Verbs<'_> {
                 let started = (host.check(&lua, &verb)).and_then(|()| start(&host, args?));
                 // The instance holds the futures of its verbs: one holding the instance would keep
                 // both for good.
-                let lua = lua.weak();
-                let verb = verb.clone();
-                async move {
+                let (weak, verb, waiting) = (lua.weak(), verb.clone(), host.clone());
+                waiting.waits(&lua, async move {
                     let answer = started?.await;
                     if recorded(&host, &verb, first, &answer) {
                         host.time.recorded();
                     }
-                    to_lua(&lua.upgrade(), &host.objects, &answer.map_err(raise)?)
-                }
+                    to_lua(&weak.upgrade(), &host.objects, &answer.map_err(raise)?)
+                })
             })?;
         self.table.raw_set(name, function)
     }
@@ -196,7 +197,7 @@ fn done(what: Result<()>) -> Result<Value> {
 
 /// Adds the verbs of the context to `context`, with the steps of `script`, and those of a child,
 /// which take its chain first, to `child`; to `prelude`, what it alone calls.
-// § one xvqmavert@k0s9m
+// § one xvqmavert@1np7j
 pub(super) fn add(
     lua: &Lua,
     host: &Host,
@@ -222,7 +223,8 @@ pub(super) fn add(
         host.ctx.patched(&id).map_err(raise)
     })?;
     c.at_once("iterate", iterate)?;
-    context.raw_set("all", all(lua, host)?)?;
+    context.raw_set("all", side_by_side(lua, host, Until::All)?)?;
+    context.raw_set("race", side_by_side(lua, host, Until::First)?)?;
     context.raw_set("saga", saga(lua, host)?)?;
     c.waits("rollback", |host, reason: String| {
         let ctx = host.ctx.clone();
@@ -241,14 +243,15 @@ pub(super) fn add(
     // The prelude's `poll` and `schedule` run the loop, and these answer what it needs.
     c.at_once("poll", |_, _, options: Option<Table>| {
         let options = Options::new(options, &["every", "timeout"])?;
-        // § one c5kkpjdz5@9n51j
+        // § one c5kkpjdz5@eh4ca
         let duration = |name: &str| {
             let given = options.get::<f64>(name, "number")?;
             given.ok_or_else(|| invalid(format!("c:poll needs the option {name}, in seconds")))
         };
         let (every, timeout) = (duration("every")?, duration("timeout")?);
-        seconds(timeout)?;
-        match seconds(every)?.is_zero() {
+        call_millis(seconds(timeout)?).map_err(raise)?;
+        call_millis(seconds(every)?).map_err(raise)?;
+        match every == 0.0 {
             true => Err(invalid("every is a positive duration, not 0".into())),
             false => Ok((every, timeout)),
         }
@@ -402,13 +405,13 @@ pub(super) fn add(
         c.waits(name, move |host, args: MultiValue| {
             let args = arguments(&host.objects, &args)?;
             let given = serde_json::to_vec(&args).map_err(|e| invalid(e.to_string()))?;
-            // § one xvqmavert.b@yvc7m
+            // § one xvqmavert.b@adgxb
             let body =
                 (step.body)(args.clone()).map_err(|e| invalid(format!("c:{called}: {e}")))?;
             let mut attempts = host.ctx.step_of::<Value>(&called, given, body);
             if let Some((takes, undo)) = step.undo.clone() {
                 attempts = attempts.undo_of(move |value| {
-                    // § one a5c1mfs8d@pw2ce
+                    // § one a5c1mfs8d@hwejp
                     let given = [value].into_iter().chain(args.iter().cloned());
                     let body = undo(given.take(takes).collect());
                     body.unwrap_or_else(|e| refusing(failure("Json", e, false)))
@@ -479,10 +482,11 @@ fn saga(lua: &Lua, host: &Host) -> mlua::Result<Function> {
             let run = thread.clone().into_async::<Lua_>(())?;
             Ok((outer, scoped, thread, inside, run))
         });
-        async move {
+        let waiting = host.clone();
+        waiting.waits(&lua, async move {
             let (outer, scoped, thread, _inside, run) = started?;
             let ended = run.await;
-            // § one ctp0q370t.a@03w7v, ctp0q370t.b@csx88
+            // § one ctp0q370t.a@vhgqq, ctp0q370t.b@xset9
             let failed = match &ended {
                 Ok(_) => false,
                 Err(e) => {
@@ -494,31 +498,48 @@ fn saga(lua: &Lua, host: &Host) -> mlua::Result<Function> {
                             host.left(&thread, e);
                             true
                         }
-                        // § one xvqmavert.d@e3q40
+                        // § one xvqmavert.d@jd54k
                         _ => return Err(raise(host.stopped(&thread, e))),
                     }
                 }
             };
             outer.end_saga(&scoped, failed).await.map_err(raise)?;
             ended
-        }
+        })
     })
 }
 
-/// `c:all`: runs each function of a list on a thread of its own, and answers what they return in
-/// their order. They run in turns, each until it waits, so a replay runs them alike. The first to
-/// raise ends the call with its error, and the others go no further.
-fn all(lua: &Lua, host: &Host) -> mlua::Result<Function> {
+/// When functions run side by side end their call: a failure of one ends either.
+#[derive(Clone, Copy, PartialEq)]
+enum Until {
+    All,
+    First,
+}
+
+impl Until {
+    fn verb(self) -> &'static str {
+        match self {
+            Until::All => "all",
+            Until::First => "race",
+        }
+    }
+}
+
+/// Runs each function of a list on a thread of its own. `c:all` answers what they return in their
+/// order, `c:race` what the first to end returns. They run in turns, each until it waits, so a replay
+/// runs them alike. The first to raise ends the call with its error; the others go no further.
+fn side_by_side(lua: &Lua, host: &Host, until: Until) -> mlua::Result<Function> {
     let host = host.clone();
     lua.create_async_function(move |lua: Lua, functions: Table| {
         let host = host.clone();
-        let started = host.check(&lua, "all").and_then(|()| {
+        let started = host.check(&lua, until.verb()).and_then(|()| {
             let ctx = host.context(&lua);
             let mut branches = Vec::new();
             for i in 1..=functions.raw_len() {
                 let Lua_::Function(f) = functions.raw_get(i)? else {
                     return Err(invalid(format!(
-                        "c:all takes functions, and item {i} is none"
+                        "c:{} takes functions, and item {i} is none",
+                        until.verb()
                     )));
                 };
                 let thread = lua.create_thread(f)?;
@@ -527,20 +548,26 @@ fn all(lua: &Lua, host: &Host) -> mlua::Result<Function> {
                 // Dropped in this order: another thread may take the address of one that is gone.
                 branches.push(Some((inside, thread, run)));
             }
-            Ok(branches)
+            match (until, branches.is_empty()) {
+                (Until::First, true) => Err(invalid("c:race takes a function at least".into())),
+                _ => Ok(branches),
+            }
         });
-        let lua = lua.weak();
-        async move {
+        let (weak, waiting) = (lua.weak(), host.clone());
+        waiting.waits(&lua, async move {
             let mut branches = started?;
             let mut values = vec![Lua_::Nil; branches.len()];
-            // § one xvqmavert.c@dx9c1
-            std::future::poll_fn(|cx| {
+            // § one xvqmavert.c@714sx
+            let first = std::future::poll_fn(|cx| {
                 for (branch, value) in branches.iter_mut().zip(&mut values) {
                     let Some((_, thread, run)) = branch else {
                         continue;
                     };
                     match std::pin::Pin::new(run).poll(cx) {
                         Poll::Pending => continue,
+                        Poll::Ready(Ok(ended)) if until == Until::First => {
+                            return Poll::Ready(Ok(Some(ended)));
+                        }
                         Poll::Ready(Ok(ended)) => *value = ended,
                         Poll::Ready(Err(e)) => {
                             host.left(thread, &e);
@@ -550,12 +577,15 @@ fn all(lua: &Lua, host: &Host) -> mlua::Result<Function> {
                     *branch = None;
                 }
                 match branches.iter().all(Option::is_none) {
-                    true => Poll::Ready(Ok(())),
+                    true => Poll::Ready(Ok(None)),
                     false => Poll::Pending,
                 }
             })
             .await?;
-            let list = lua.upgrade().create_table_with_capacity(values.len(), 0)?;
+            if let Some(first) = first {
+                return Ok(first);
+            }
+            let list = weak.upgrade().create_table_with_capacity(values.len(), 0)?;
             for (i, value) in values.into_iter().enumerate() {
                 let value = match value {
                     Lua_::Nil => Lua_::LightUserData(NULL),
@@ -563,8 +593,8 @@ fn all(lua: &Lua, host: &Host) -> mlua::Result<Function> {
                 };
                 list.raw_set(i + 1, value)?;
             }
-            Ok(list)
-        }
+            Ok(Lua_::Table(list))
+        })
     })
 }
 

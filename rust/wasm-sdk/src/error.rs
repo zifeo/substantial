@@ -69,6 +69,9 @@ pub enum Error {
     WaitTimeout,
     NonDeterminism(String),
     InvalidArgument(String),
+    /// A state of `iterate` that JSON cannot hold, when the run is to be compressed with it: returned,
+    /// it blocks the run.
+    NotCompressible(String),
     /// A value of the code that does not encode or decode: returned, it blocks the run until a
     /// fix of the code is deployed.
     Json(String),
@@ -138,6 +141,7 @@ impl Error {
             Error::WaitTimeout => "WaitTimeout",
             Error::NonDeterminism(_) => "NonDeterminism",
             Error::InvalidArgument(_) => "InvalidArgument",
+            Error::NotCompressible(_) => "NotCompressible",
             Error::ContinuedAsNew(r) | Error::Raised(r) => &r.0.kind,
             Error::RunNotFound { .. } => "RunNotFound",
             Error::RunEnded { .. } => "RunEnded",
@@ -183,6 +187,7 @@ fn raised_as(error: &Error) -> Failure {
         message: match error {
             Error::NonDeterminism(m)
             | Error::InvalidArgument(m)
+            | Error::NotCompressible(m)
             | Error::HistoryTooLarge(m)
             | Error::RolledBack(m) => m.clone(),
             _ => shown,
@@ -205,6 +210,7 @@ impl fmt::Display for Error {
             Error::WaitTimeout => write!(f, "WaitTimeout"),
             Error::NonDeterminism(m) => write!(f, "NonDeterminism: {m}"),
             Error::InvalidArgument(m) => write!(f, "InvalidArgument: {m}"),
+            Error::NotCompressible(m) => write!(f, "NotCompressible: {m}"),
             Error::ContinuedAsNew(_) => write!(f, "continued as new"),
             Error::RunNotFound { chain } => write!(f, "no chain {chain}"),
             Error::RunEnded { run, status } => write!(f, "run {run} has ended, {status}"),
@@ -339,21 +345,3 @@ impl From<Failure> for wit::Failure {
         }
     }
 }
-
-/// An error that fails a step at once, attempts left or not.
-#[derive(Debug)]
-pub struct Permanent(pub Box<dyn std::error::Error + Send + Sync>);
-
-impl Permanent {
-    pub fn new(e: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> Self {
-        Self(e.into())
-    }
-}
-
-impl fmt::Display for Permanent {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt(f)
-    }
-}
-
-impl std::error::Error for Permanent {}

@@ -1,8 +1,7 @@
 use proc_macro2::{Span, TokenStream};
 use quote::{format_ident, quote, quote_spanned};
-use syn::ext::IdentExt;
 use syn::spanned::Spanned;
-use syn::{Expr, FnArg, Ident, ItemFn, LitStr, ReturnType, Type};
+use syn::{Attribute, Expr, FnArg, Ident, ItemFn, LitStr, ReturnType, Type, Visibility};
 
 use crate::names;
 
@@ -41,7 +40,41 @@ fn options(args: TokenStream) -> syn::Result<Options> {
     Ok(o)
 }
 
-pub fn expand(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
+/// The parts of a step that its native and its Wasm expansions share.
+pub struct Step {
+    pub docs: Vec<Attribute>,
+    pub vis: Visibility,
+    pub ident: Ident,
+    pub name: LitStr,
+    pub types: Vec<Type>,
+    /// What each parameter refers to, for a reference.
+    pub borrowed: Vec<Option<Type>>,
+    pub output: TokenStream,
+    /// The calls that set the retry and the timeouts.
+    pub settings: TokenStream,
+    pub undo: Option<Expr>,
+    /// The function as written, private and renamed.
+    pub body: ItemFn,
+}
+
+impl Step {
+    pub fn names(&self, prefix: &str) -> Vec<Ident> {
+        (0..self.types.len())
+            .map(|i| format_ident!("{prefix}{i}"))
+            .collect()
+    }
+
+    /// The arguments of a call to the body: a reference is lent from its owned form.
+    pub fn passed(&self, names: &[Ident]) -> TokenStream {
+        let each = names.iter().zip(&self.borrowed).map(|(n, b)| match b {
+            Some(_) => quote!(&#n),
+            None => quote!(#n),
+        });
+        quote!(#(#each),*)
+    }
+}
+
+pub fn parse(args: TokenStream, item: TokenStream) -> syn::Result<Step> {
     let o = options(args)?;
     let mut f: ItemFn = syn::parse2(item)?;
     let sig = &f.sig;
@@ -79,50 +112,57 @@ pub fn expand(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                             "a step's reference has no lifetime",
                         ));
                     }
-                    Type::Reference(r) => Some(r.elem.clone()),
+                    Type::Reference(r) => Some((*r.elem).clone()),
                     _ => None,
                 };
-                types.push(t.ty.clone());
+                types.push((*t.ty).clone());
                 borrowed.push(owned);
             }
         }
     }
     let ident = sig.ident.clone();
-    let name = o
-        .name
-        .unwrap_or_else(|| LitStr::new(&ident.unraw().to_string(), ident.span()));
+    let name = o.name.unwrap_or_else(|| names::of(&ident));
     names::call(&name, "step")?;
     names::not_reserved(&name)?;
 
-    let args: Vec<Ident> = (0..types.len())
-        .map(|i| format_ident!("__arg{i}"))
-        .collect();
+    let retry = o.retry.map(|r| quote!(.retry(#r)));
+    let timeout = o.timeout.map(|t| quote!(.timeout(#t)));
+    let heartbeat_timeout = o.heartbeat_timeout.map(|t| quote!(.heartbeat_timeout(#t)));
+    let output = quote_spanned!(ret.span()=> <#ret as ::substantial::__macro::Returns>::Value);
+    let (docs, attrs) = f.attrs.drain(..).partition(|a| a.path().is_ident("doc"));
+    f.attrs = attrs;
+    f.sig.ident = Ident::new("__substantial_step", Span::mixed_site());
+    Ok(Step {
+        docs,
+        vis: std::mem::replace(&mut f.vis, Visibility::Inherited),
+        ident,
+        name,
+        types,
+        borrowed,
+        output,
+        settings: quote!(#retry #timeout #heartbeat_timeout),
+        undo: o.undo,
+        body: f,
+    })
+}
+
+pub fn expand(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
+    let step = parse(args, item)?;
+    let args = step.names("__arg");
+    let calls = step.passed(&args);
     // A reference is owned once at the call, so that the step future is 'static, then cloned for
     // each attempt and lent to the body.
-    let owned = args.iter().zip(&borrowed).filter_map(|(a, b)| {
+    let owned = args.iter().zip(&step.borrowed).filter_map(|(a, b)| {
         b.as_ref().map(|elem| {
             quote!(let #a: <#elem as ::std::borrow::ToOwned>::Owned = ::std::borrow::ToOwned::to_owned(#a);)
         })
     });
-    let passed = |names: &[Ident]| {
-        let each = names.iter().zip(&borrowed).map(|(n, b)| match b {
-            Some(_) => quote!(&#n),
-            None => quote!(#n),
-        });
-        quote!(#(#each),*)
-    };
-    let calls = passed(&args);
-    let retry = o.retry.map(|r| quote!(.retry(#r)));
-    let timeout = o.timeout.map(|t| quote!(.timeout(#t)));
-    let heartbeat_timeout = o.heartbeat_timeout.map(|t| quote!(.heartbeat_timeout(#t)));
     // The undo gets the arguments too: its closure keeps copies of its own.
-    let (undo_args, undo) = match o.undo {
+    let (undo_args, undo) = match &step.undo {
         Some(undo) => {
-            // § a5c1mfs8d@fgmnd
-            let copies: Vec<Ident> = (0..types.len())
-                .map(|i| format_ident!("__undo{i}"))
-                .collect();
-            let undo_calls = passed(&copies);
+            // § a5c1mfs8d@s05bh
+            let copies = step.names("__undo");
+            let undo_calls = step.passed(&copies);
             (
                 quote!(#(let #copies = ::core::clone::Clone::clone(&#args);)*),
                 quote!(.undo(move |__value| {
@@ -133,14 +173,18 @@ pub fn expand(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
         }
         None => (quote!(), quote!()),
     };
-
-    let (docs, attrs): (Vec<_>, Vec<_>) = f.attrs.drain(..).partition(|a| a.path().is_ident("doc"));
-    let vis = f.vis.clone();
-    let body = Ident::new("__substantial_step", Span::mixed_site());
-    f.attrs = attrs;
-    f.vis = syn::Visibility::Inherited;
-    f.sig.ident = body.clone();
-    let output = quote_spanned!(ret.span()=> <#ret as ::substantial::__macro::Returns>::Value);
+    let Step {
+        docs,
+        vis,
+        ident,
+        name,
+        types,
+        output,
+        settings,
+        body: f,
+        ..
+    } = &step;
+    let body = &f.sig.ident;
     Ok(quote! {
         #(#docs)*
         #vis fn #ident(#(#args: #types),*) -> impl ::core::future::Future<
@@ -155,9 +199,7 @@ pub fn expand(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                         #(let #args = ::core::clone::Clone::clone(&#args);)*
                         async move { #body(#calls).await }
                     })
-                    #retry
-                    #timeout
-                    #heartbeat_timeout
+                    #settings
                     #undo
                     .await
             }

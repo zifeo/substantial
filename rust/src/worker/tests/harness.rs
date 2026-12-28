@@ -144,7 +144,7 @@ impl Harness {
             host,
             input.run.clone(),
             self.workflow.clone(),
-            crate::time::minutes(5),
+            crate::shared::minutes(5),
             input,
             None,
             events.clone(),

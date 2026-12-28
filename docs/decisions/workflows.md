@@ -36,13 +36,13 @@ A run's end is recorded, so every replay must reach it the same way: an error of
 
 - (f) A bug of the code blocks the run once the steps that ended before it are recorded, undos included, so no try repeats them, and what the code did after them is not recorded, so a fix may change it.
 
-A fix keeps the steps that ended, as it keeps every recorded one. A saga that a bug left has run its undos, so the fixed code must still undo it: code that no longer does diverges, which tells that its effects are undone.
+A fix keeps the steps that ended, as it keeps every recorded one. A saga that a bug left has run its undos, so the fixed code must still undo it: code that no longer does diverges, which tells that its effects are undone. In a Lua script a bug undoes nothing: it stops the script where it stands, and the corrected one goes on inside its saga ([Luau scripts](luau-workflows.md)).
 
 An `UndoFailed` the code catches is no different from any error it catches. A result over the size cap blocks the run ([h8wg39cct.e](values.md#h8wg39cct)), and a `StepFailed` the code lets through keeps the core's details ([r3sd261h4](errors.md#r3sd261h4)).
 
 ## Cancellation
 
-A run can be cancelled by a client, by its parent or by itself ([Interfaces](../interfaces.md#i-13-cancellation)). An outside cancel is the message `substantial.cancel`: the run raises `Cancelled` at every call it is blocked on and ends cancelled whatever its code does after ([vmk2ydwta](core/lifecycle.md#vmk2ydwta)). "The code may catch it and still run steps or a rollback", and "Undos are never cancelled" ([Interfaces](../interfaces.md#i-13-cancellation)). A run that ends, cancelled, completed or failed, cancels its children still running but those started with `abandon` ([fca4h4ker](core/lifecycle.md#fca4h4ker)). A step attempt already running when the cancel lands is not interrupted ([vmk2ydwta.d](core/lifecycle.md#vmk2ydwta)).
+A run can be cancelled by a client, by its parent or by itself ([Interfaces](../interfaces.md#i-13-cancellation)). An outside cancel is the message `substantial.cancel`: the run raises `Cancelled` at every call it is blocked on and ends cancelled whatever its code does after ([vmk2ydwta](core/lifecycle.md#vmk2ydwta)). "The code may catch it and still run steps or a rollback", and "Undos are never cancelled" ([Interfaces](../interfaces.md#i-13-cancellation)). A run that ends, cancelled, completed or failed, cancels its children still running but those started with `abandon` ([fca4h4ker](core/lifecycle.md#fca4h4ker)). A step attempt already running when the cancel lands is interrupted, its outcome dropped ([vmk2ydwta.f](core/lifecycle.md#vmk2ydwta)).
 
 A parent's `child.cancel(reason)` cancels a child "as a client's `run.cancel` does", and "It is recorded like a workflow's send" ([Interfaces](../interfaces.md#i-11-starting-other-workflows)). A client's `run.cancel` is in [Clients](clients.md). A reason is a string in every host, and where a host refuses another is in the reference (I-13).
 

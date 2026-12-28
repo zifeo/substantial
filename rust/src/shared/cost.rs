@@ -1,4 +1,4 @@
-//! What a run cost and its limits, as in the Rust host.
+//! What a run cost, and the limits on it.
 
 use std::collections::BTreeMap;
 
@@ -38,7 +38,7 @@ pub struct Cost {
 
 /// Amounts as decimal strings, as they may pass 2^53.
 mod decimal {
-    // § .:hzh3dr6yh@nbpbe
+    // § hzh3dr6yh@g8n5p
     use std::collections::BTreeMap;
 
     use serde::{Deserialize, Deserializer, Serializer};
@@ -88,11 +88,7 @@ mod steps {
 
 /// Limits on a run's cost, by meter: `create`, `cas`, `get`, `list`, `delete`, `requests`, or a
 /// currency code (`USD`), each limit at most `i64::MAX`.
-///
-/// ```
-/// # extern crate substantial_wasm_sdk as substantial;
-/// let budget = substantial::Budget::from([("requests", 1000), ("USD", 2_000_000_000)]);
-/// ```
+/// `Budget::from([("requests", 1000), ("USD", 2_000_000_000)])`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Budget(pub(crate) BTreeMap<String, u64>);
 

@@ -65,9 +65,10 @@ impl From<Failure> for layout::Failure {
     }
 }
 
-// § rabbgjpb2@ry8t2
+// § rabbgjpb2@59g7y
 /// The errors of I-20 the host raises so far, and the host's own failures around the core.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum Error {
     /// A step had no attempt left, or failed with a permanent error: `error` names the step,
     /// `cause` is its last attempt's failure, such as `StepTimeout` or `ValueTooLarge`; boxed, so
@@ -90,7 +91,7 @@ pub enum Error {
     /// whatever the code does next.
     #[error("history too large: {0}")]
     HistoryTooLarge(String),
-    // § b7wsejcvb@j41hg
+    // § b7wsejcvb@nnjsk
     #[error("cancelled: {0}")]
     Cancelled(String),
     /// The undos of a rollback ran; the run ends failed with this reason.
@@ -102,7 +103,7 @@ pub enum Error {
     /// Control flow of `continue_as_new` and `iterate`: returned from the workflow, never handled.
     #[error("continued as new")]
     ContinuedAsNew(Continuation),
-    // § b7wsejcvb.c@bwxd6
+    // § b7wsejcvb.c@w45bx
     /// `s::heartbeat()` in a step attempt the worker abandoned: past its timeout or its
     /// worker's `shutdown_grace`, its call resolved by a cancel, or its replay dropped. Its outcome
     /// is dropped, so the step may as well return.

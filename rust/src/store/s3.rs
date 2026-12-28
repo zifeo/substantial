@@ -424,7 +424,7 @@ impl S3Store {
         max_keys: u32,
         wait: &ListWait,
     ) -> Result<Listing, Fault> {
-        // § gvqb04830.d@54kkm
+        // § gvqb04830.d@npakc
         self.fresh().await?;
         let send = |inline| async move {
             let page = self.page(prefix, start_after.map(|s| self.full(s)), max_keys);

@@ -40,7 +40,7 @@ pub struct PostgresLocation {
 
 impl PostgresLocation {
     pub fn parse(url: &str) -> Result<Self> {
-        // § e5qjazjc1.b@t7esw
+        // § e5qjazjc1.b@ryw9n
         let invalid = |why: &str| Error::ConfigError(format!("{url:?}: {why}"));
         let rest = url
             .strip_prefix("postgres://")
@@ -56,7 +56,7 @@ impl PostgresLocation {
         let (host, port) =
             server(netloc).ok_or_else(|| invalid(&format!("{netloc:?} is not host:port")))?;
         let (database, namespace) = path.split_once('/').unwrap_or((path, ""));
-        if database.contains('/') || !valid_namespace(database) {
+        if !valid_namespace(database) {
             return Err(invalid("names no database, or one outside [A-Za-z0-9._-]"));
         }
         if !valid_namespace(namespace) {

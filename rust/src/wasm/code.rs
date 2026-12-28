@@ -11,11 +11,12 @@ use chrono::SecondsFormat;
 use futures::future::BoxFuture;
 use serde_json::json;
 use wasmtime::component::{ComponentType, Lift, Linker, Lower, Resource, ResourceTable};
-use wasmtime::{AsContextMut, Engine, Store, StoreContextMut};
+use wasmtime::{Engine, Store, StoreContextMut, UpdateDeadline};
 
 use super::{ATTEMPT, CONTEXT, Module, PANICS, module_value, trapped};
-use crate::cost::Budget;
+use crate::code_time::{CodeTime, Timed};
 use crate::error::{Error, Failure, Result};
+use crate::shared::cost::Budget;
 use crate::workflow::schedule::Fires;
 use crate::workflow::{Context, Handlers, Retry, failure_of, message_decode};
 
@@ -208,8 +209,7 @@ pub(super) struct CodeState {
     raised: Vec<(WitFailure, Error)>,
     panic: Option<String>,
     memory: super::Held,
-    /// The code's time, in ticks.
-    code_ticks: u64,
+    time: Arc<CodeTime>,
     /// The messages handed to the code and not taken yet.
     delivered: Arc<Mutex<Vec<WitMessage>>>,
     /// How many times the code bound handlers.
@@ -295,10 +295,10 @@ impl CodeState {
             retryable: f.retryable,
             details,
         };
-        // § q2x1ma914.a@hk957
+        // § q2x1ma914.a@3nwwp
         if matches!(
             failure.kind.as_str(),
-            "Json" | "InvalidArgument" | "NonDeterminism"
+            "Json" | "InvalidArgument" | "NonDeterminism" | "NotCompressible"
         ) {
             return Error::Code(failure);
         }
@@ -309,13 +309,24 @@ impl CodeState {
 }
 
 impl Module {
-    // § c53nbqaa7@j7mhz
+    // § c53nbqaa7@5dgr3
     /// One replay of the module's workflow code within the run of `ctx`, given `input`: what the
     /// workflow of [`Module::workflow`] runs. A workflow of the embedder's own calls it to serve
     /// a Wasm workflow loaded after its worker started, such as the one its input names by digest: every
     /// replay of the run must find the same module under that name.
     pub async fn run(&self, ctx: Context, input: serde_json::Value) -> Result<serde_json::Value> {
-        // § c53nbqaa7.a@hbgy1
+        let time = Arc::new(CodeTime::default());
+        let code = Box::pin(self.replay(ctx, input, time.clone()));
+        Timed { code, time }.await
+    }
+
+    async fn replay(
+        &self,
+        ctx: Context,
+        input: serde_json::Value,
+        time: Arc<CodeTime>,
+    ) -> Result<serde_json::Value> {
+        // § c53nbqaa7.a@kh9ph
         // The run's history names no module: the one given replays its code against it.
         let state = CodeState {
             ctx,
@@ -324,24 +335,32 @@ impl Module {
             raised: Vec::new(),
             panic: None,
             memory: self.0.memory.clone(),
-            code_ticks: self.0.code_ticks,
+            time: time.clone(),
             delivered: Arc::default(),
             bound: 0,
             sagas: HashMap::new(),
         };
         let mut store = Store::new(&self.0.engine, state);
         store.limiter(|s| &mut s.memory);
-        store.epoch_deadline_trap();
-        new_time(&mut store.as_context_mut());
-        // § s3vk5gvsj@13811
+        let (code_time, every_tick) = (self.0.code_time, 1);
+        // § bjjzh59f9.b@aefnw
+        store.set_epoch_deadline(every_tick);
+        store.epoch_deadline_callback(move |_| {
+            Ok(match time.spent() > code_time {
+                true => UpdateDeadline::Interrupt,
+                false => UpdateDeadline::Continue(every_tick),
+            })
+        });
+        // § end bjjzh59f9.b
+        // § s3vk5gvsj@gmsqn
         let instance = self.0.code.instantiate_async(&mut store).await;
         // § end s3vk5gvsj
         let trap = |store: &mut Store<CodeState>, e: wasmtime::Error| {
-            // § jy9pjegjy.a@bwksr
+            // § jy9pjegjy.a@c5pmz
             Error::Code(trapped(store.data_mut().panic.take(), &e))
         };
         let instance = instance.map_err(|e| trap(&mut store, e))?;
-        // § one jf9zy7nf7.a@9j8db
+        // § one jf9zy7nf7.a@djre2
         let run = instance
             .get_typed_func::<(String,), (std::result::Result<String, End>,)>(
                 &mut store,
@@ -349,7 +368,7 @@ impl Module {
             )
             .map_err(|e| Error::ConfigError(format!("the module's run: {e:#}")))?;
         let input = serde_json::to_string(&input)?;
-        // § one gmrzmgpca@wkchg
+        // § one gmrzmgpca@snty5
         match run.call_async(&mut store, (input,)).await {
             Ok((Ok(output),)) => Ok(module_value(&output)?),
             Ok((Err(End::Failed(f)),)) => Err(store.data_mut().ended_with(f)),
@@ -371,7 +390,7 @@ async fn wait(
         wasmtime::bail!("a wait on no call, which nothing would end");
     }
     // § end gtezqzzdn.c
-    // § gtezqzzdn@41aza
+    // § gtezqzzdn@ptqa9
     let ended = std::future::poll_fn(|cx| {
         let table = &mut store.data_mut().table;
         let mut ended = Vec::new();
@@ -406,7 +425,7 @@ async fn wait(
     })
     .await?;
     // § end gtezqzzdn
-    new_time(store);
+    store.data().time.recorded();
     Ok((ended,))
 }
 
@@ -431,11 +450,11 @@ async fn start(
             holds: None,
         },
     };
-    // § byxbyrk1c.b@1egyz
+    // § bjjzh59f9.b@pcq62
     // From the return to the code: the runner's own time in the call is not the code's.
     // silcrow:follow
-    new_time(store);
-    // § end byxbyrk1c.b
+    CodeTime::recorded(&store.data().time);
+    // § end bjjzh59f9.b
     Ok((store.data_mut().table.push(pending)?,))
 }
 
@@ -460,7 +479,7 @@ async fn step(
         store.data().module.clone(),
     );
     // The arguments cross to the step's instance: checked here, as every value is.
-    // § ea0fw6qrw@4rtk4
+    // § ea0fw6qrw@cmz5g
     let given = match module_value(&args) {
         Ok(given) => given,
         Err(e) => {
@@ -508,13 +527,6 @@ fn state_value(json: &str) -> Result<serde_json::Value> {
     // § one ea0fw6qrw.b@qxfa1
     module_value(json)
         .map_err(|e| Error::InvalidArgument(format!("the state of iterate is not JSON: {e}")))
-}
-
-/// Gives the code its time anew, from now.
-fn new_time(store: &mut StoreContextMut<'_, CodeState>) {
-    // § byxbyrk1c.b@p3wbg
-    let ticks = store.data().code_ticks;
-    store.set_epoch_deadline(ticks);
 }
 
 fn as_text(value: &impl serde::Serialize) -> Result<String> {
@@ -744,7 +756,7 @@ pub(super) fn linker(
             let ctx = store.data().ctx.clone();
             Box::new(async move {
                 start(&mut store, async move {
-                    // § one ea0fw6qrw.b@0thxh
+                    // § one ea0fw6qrw.b@nm3nf
                     let value = module_value(&value).map_err(|e| {
                         Error::InvalidArgument(format!("the message is not JSON: {e}"))
                     })?;
@@ -780,9 +792,9 @@ pub(super) fn linker(
         Box::new(async move { start(&mut store, async move { as_text(&ctx.uuid().await?) }).await })
     })?;
     i.func_wrap("publish", |mut store, (key, value): (String, String)| {
-        new_time(&mut store);
+        store.data().time.recorded();
         let state = store.data_mut();
-        // § one ea0fw6qrw.b@kz9jq
+        // § one ea0fw6qrw.b@0g3m9
         let published = module_value(&value)
             .map_err(|e| Error::InvalidArgument(format!("the published value is not JSON: {e}")))
             .and_then(|value| state.ctx.publish(&key, value));
@@ -875,10 +887,16 @@ pub(super) fn linker(
         let text = first.and_then(|first| as_text(&first));
         Ok((text.map_err(|e| state.raise(e)),))
     })?;
-    i.func_wrap("boundary", |mut store, (given, upgrade): (String, bool)| {
+    i.func_wrap("compresses", |mut store, (upgrade,): (bool,)| {
         let state = store.data_mut();
-        let next = state_value(&given).and_then(|s| state.ctx.boundary(&s, upgrade));
-        Ok((next.map_err(|e| state.raise(e)),))
+        let compresses = state.ctx.compresses(upgrade);
+        Ok((compresses.map_err(|e| state.raise(e)),))
+    })?;
+    i.func_wrap("compress", |mut store, (given, upgrade): (String, bool)| {
+        let state = store.data_mut();
+        let end = state_value(&given).and_then(|s| state.ctx.compressed(&s, upgrade));
+        let end = end.unwrap_or_else(|refused| refused);
+        Ok((state.raise(end),))
     })?;
     i.func_wrap(
         "continue-as-new",
@@ -915,25 +933,13 @@ pub(super) fn linker(
             Ok(())
         },
     )?;
-    // § mry4d64zv.a@kcf45
-    linker.instance(&named(ATTEMPT))?.func_wrap(
-        "step-key",
-        |_, (): ()| -> wasmtime::Result<(String,)> {
-            wasmtime::bail!("the workflow code called step-key, which a step calls")
-        },
-    )?;
-    linker.instance(&named(ATTEMPT))?.func_wrap(
-        "charge",
-        |_, _: (String, u64)| -> wasmtime::Result<(std::result::Result<(), String>,)> {
-            wasmtime::bail!("the workflow code called charge, which a step calls")
-        },
-    )?;
-    linker.instance(&named(ATTEMPT))?.func_wrap(
-        "heartbeat",
-        |_, (): ()| -> wasmtime::Result<()> {
-            wasmtime::bail!("the workflow code called heartbeat, which a step calls")
-        },
-    )?;
+    // § mry4d64zv.a@b8gdw
+    let mut attempt = linker.instance(&named(ATTEMPT))?;
+    for name in ["step-key", "charge", "heartbeat"] {
+        attempt.func_new(name, move |_, _, _, _| {
+            wasmtime::bail!("the workflow code called {name}, which a step calls")
+        })?;
+    }
     // § end mry4d64zv.a
     Ok(linker)
 }

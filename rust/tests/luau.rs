@@ -602,6 +602,103 @@ async fn what_has_no_end_is_stopped_by_a_bound() {
     assert!(error.message.contains("than the memory"), "{error}");
 }
 
+/// A branch that lost, or that another's failure stopped, waits for nothing anymore: its receive would
+/// refuse the next one, as two that wait at once for one name.
+#[tokio::test]
+async fn a_branch_that_stopped_waits_for_nothing() {
+    // § one xvqmavert.e@52x6w
+    let forever = "function() return c:receive('x') end";
+    let nested = format!("function() return c:all({{ {forever}, function() c:sleep(9) end }}) end");
+    let saga = format!("function() return c:saga({forever}) end");
+    let raced = format!("function() return c:race({{ {saga}, {nested} }}) end");
+    for branch in [forever, &*nested, &*saga, &*raced] {
+        for beside in [
+            format!("c:race({{ {branch}, function() return 1 end }})"),
+            format!("pcall(c.all, c, {{ {branch}, function() fail('No', '') end }})"),
+        ] {
+            let body = format!(
+                "{beside}
+                local ok, e = pcall(function() c:receive('x', {{ timeout = 5 }}) end)
+                return e.kind"
+            );
+            let env = env().await;
+            let source = format!("return function(c) {body}\nend");
+            let run = started(&env, &kit(), &source, json!({})).await;
+            env.advance(Duration::from_secs(5)).await.unwrap();
+            let ended = run.result().raise_on_block().await.unwrap();
+            assert_eq!(ended, json!("WaitTimeout"), "{beside}");
+            env.close().await;
+        }
+    }
+}
+
+/// How a run ended comes from the code that ended it, which a trial replaces.
+#[tokio::test]
+async fn code_that_ends_another_way_is_told_the_same() {
+    let env = env().await;
+    let source = |end: &str| format!("return function(c) c:publish('k', 1) {end}\nend");
+    let run = started(&env, &kit(), &source("return 1"), json!({})).await;
+    assert_eq!(run.result().await.unwrap(), json!(1));
+    // § ct30ppb06@vy9qm
+    for end in ["return 2", "fail('Late', 'no')", "c:cancel('no')"] {
+        let script = kit().script("flow.luau", &source(end)).unwrap();
+        let tried = run.try_with(script.workflow("flow")).await.unwrap();
+        assert_eq!(tried, s::Trial::Same, "{end}");
+    }
+    let script = kit()
+        .script("flow.luau", "return function(c) return 1 end")
+        .unwrap();
+    let tried = run.try_with(script.workflow("flow")).await.unwrap();
+    assert!(
+        matches!(tried, s::Trial::Differs(_)),
+        "a call left out: {tried:?}"
+    );
+    // § end ct30ppb06
+    env.close().await;
+}
+
+/// `c:race` ends with the first of its branches, in every replay the same, and stops the others.
+#[tokio::test]
+async fn a_script_races_its_branches() {
+    // § one xvqmavert.e@8efra
+    let body = "
+        c:send(c:chain(), 'word', 'told')
+        local word = c:race({
+          function() return c:receive('word') end,
+          function() c:sleep(minutes(1)) return 'late' end,
+        })
+        local slow = c:race({
+          function() return c:receive('never') end,
+          function() c:sleep(1) return 'late' end,
+        })
+        c:sleep(1)
+        local ok, e = pcall(function()
+          c:race({ function() fail('Lost', 'first') end, function() c:sleep(minutes(1)) end })
+        end)
+        return { word = word, slow = slow, kind = e.kind, none = c:race({ function() end }) == nil }";
+    let env = env().await;
+    let source = format!("return function(c) {body}\nend");
+    let run = started(&env, &kit(), &source, json!({})).await;
+    env.advance(Duration::from_secs(1)).await.unwrap();
+    env.advance(Duration::from_secs(1)).await.unwrap();
+    let raced = run.result().raise_on_block().await.unwrap();
+    assert_eq!(
+        raced,
+        json!({ "word": "told", "slow": "late", "kind": "Lost", "none": true })
+    );
+    env.close().await;
+    for (body, told) in [
+        ("c:race({})", "c:race takes a function at least"),
+        (
+            "c:race({ 1 })",
+            "c:race takes functions, and item 1 is none",
+        ),
+    ] {
+        let error = blocks(&kit(), body).await;
+        assert!(error.message.contains(told), "{error}");
+    }
+}
+
 /// The branches of `c:all` go on together, and end as the calls of the host's `try_join!` do.
 #[tokio::test]
 async fn branches_run_side_by_side() {
@@ -734,6 +831,11 @@ async fn a_saga_undoes_its_steps_once_a_failure_leaves_it() {
     let error = fails(&kit, "c:book('inn', 2)\nc:rollback('enough')").await;
     assert_eq!(error.kind, "RolledBack");
     assert_eq!(error.message, "flow.luau:2: enough");
+    assert_eq!(took(), ["inn: inn for 2"]);
+
+    let left = "c:saga(function() c:book('inn', 2) c:cancel('no more') end)";
+    let error = ended(&kit, left, json!({})).await.unwrap_err();
+    assert!(error.to_string().contains("no more"), "{error}");
     assert_eq!(took(), ["inn: inn for 2"]);
 
     // A bug undoes nothing, even caught: the run waits for the script to be corrected.
@@ -944,6 +1046,14 @@ async fn polls_schedules_and_logs_check_what_they_are_given() {
         (
             "c:poll(function() end, { every = 1, timeout = -1 })",
             "-1 is not a duration",
+        ),
+        (
+            "c:poll(function() end, { every = 1, timeout = 0.0004 })",
+            "a duration is a whole number of milliseconds",
+        ),
+        (
+            "c:poll(function() return 1 end, { every = 0.0015, timeout = 1 })",
+            "a duration is a whole number of milliseconds",
         ),
         (
             "c:schedule(function() end, { every = 1 })",

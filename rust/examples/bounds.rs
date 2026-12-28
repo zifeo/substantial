@@ -20,6 +20,10 @@ enum Past {
         spins: u64,
         segments: u32,
     },
+    /// The code logs, which records nothing, then spins `spins` iterations.
+    Logged {
+        spins: u64,
+    },
     Within,
 }
 
@@ -77,6 +81,11 @@ async fn bounds(c: s::Context, past: Past) -> s::Result<String> {
                 c.random().await?;
             }
             Ok(format!("{segments} segments"))
+        }
+        Past::Logged { spins } => {
+            c.log.info("a line");
+            spin_for(spins);
+            Ok("logged".to_owned())
         }
         Past::Within => grow(1 << 20).await.map(|n| n.to_string()),
     };

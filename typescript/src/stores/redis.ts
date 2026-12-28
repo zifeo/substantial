@@ -1,7 +1,7 @@
 // Redis store URLs; the adapter is in `redis_store.ts`, which needs `@redis/client`.
 import { ConfigError } from "../errors.ts";
 
-export { ATTEMPT_MS, CONNECT_MS, MAX_WAIT_SECONDS } from "./waiting.ts";
+export { ATTEMPT_MS, CONNECT_MS } from "./waiting.ts";
 
 export type Topology = "standalone" | "sentinel" | "cluster";
 

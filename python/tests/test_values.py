@@ -188,6 +188,8 @@ NOT_JSON = [
     {"t": [(1, 2)]},
     [2**53],
     {"n": -(2**53)},
+    "cut \ud83d",
+    {"\ude00": 1},
 ]
 
 
@@ -215,7 +217,7 @@ async def test_a_value_json_cannot_hold_is_refused_never_written_as_another() ->
             await run.send("note", bad)
     async with script(sub, [holding]):
         for i in range(len(NOT_JSON)):
-            # § esrj9sk56.a@g6y6g
+            # § esrj9sk56.a@1w6hg
             error = await blocked_with(sub, await sub.start(holding, {"i": i}))
             assert error.type == "Json", error
             # § end esrj9sk56.a
@@ -260,7 +262,7 @@ async def test_a_double_comes_back_with_the_same_bits() -> None:
     sub = await Substantial.create("memory://values-doubles")
     run = await sub.start(echo, {"x": inputs})
     await run.send("doubles", given)
-    # § e1dc4dar4.b@2b2m7
+    # § e1dc4dar4.b@h3ck3
     async with script(sub, [echo, child_echo]):
         result = await run.result(timeout=LONG)
     _same("input", inputs, result["input"])

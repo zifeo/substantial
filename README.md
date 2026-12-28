@@ -234,7 +234,7 @@ shipping a-42 to 1 rue du Lac, Lausanne
 {"payment":"pay-a-42","tracking":"track-a-42"}
 ```
 
-The Rust version of the workflow also compiles to WebAssembly, once `ship` is a declared step as `charge` is. More on both in [Runners](#runners).
+The Rust version of the workflow also compiles to WebAssembly, once `ship` is declared and called as `charge` is. More on both in [Runners](#runners).
 
 </details>
 
@@ -388,6 +388,10 @@ local url = c:upload(archive, target)      -- a step of the program, with its re
 local pages = c:all({                      -- steps in parallel
   function() return c:fetch(url_a) end,
   function() return c:fetch(url_b) end,
+})
+local answer = c:race({                    -- the first to end, the others stop
+  function() return c:ask(question) end,
+  function() return c:receive("answer") end,
 })
 ```
 
@@ -746,7 +750,7 @@ A module loaded after its worker started runs within a workflow of the worker's 
 
 A Wasm workflow has no network, clock or filesystem. Its workflow code calls only Substantial's verbs, each recorded, and its steps only the interfaces the worker adds with the closure of `Module::new`, a wasmtime linker, whose functions may be async.
 
-Each replay and each step attempt runs in an instance of its own. A module that traps, or passes its memory or its code's time, fails what it ran with `WasmTrap` while the worker goes on. A step past its timeout fails with `StepTimeout` as any step, and an error of the worker's own interface traps its step, so a failure that may pass comes back as a value of that interface.
+Each replay and each step attempt runs in an instance of its own. A module that traps, or passes its memory or its code's processor time, gives `WasmTrap` while the worker goes on: a step fails with it, and the workflow's code blocks its run. A step past its timeout fails with `StepTimeout` as any step, and an error of the worker's own interface traps its step, so a failure that may pass comes back as a value of that interface.
 
 A step is one declared with `#[s::step]` and listed in `export!`: `c.step` and `c.poll`, which take a closure, exist only natively, and `c.poll_step` polls a declared step. Any language with a component toolchain can target the world in `wit/`; the SDK is in Rust. A value JSON cannot hold, such as a NaN, is refused before it leaves the module, as in every host. The decisions are in [the Wasm workflow notes](https://github.com/zifeo/substantial/blob/main/docs/decisions/wasm-workflows.md).
 
@@ -767,7 +771,7 @@ return function(c, input)
 end
 ```
 
-The program says what its scripts find beside Substantial's verbs, here a step `sh`, and the memory and the processor time they run within. `agent`, which the script starts, is any workflow, of the program or of another. It needs the `luau-runner` feature, and a C++ compiler to build it:
+The program says what its scripts find beside Substantial's verbs, here a step `sh`, and the memory and the processor time they run within. A step runs outside the sandbox, with the rights of the program: `sh` gives a script the whole machine, so give it only to scripts you trust. `agent`, which the script starts, is any workflow, of the program or of another. It needs the `luau-runner` feature, and a C++ compiler to build it:
 
 ```rust
 use substantial::luau::{Kit, Limits};
@@ -1241,9 +1245,13 @@ await run.retry({ keep: 3 });                // an ended run reset
 throw new s.Fail("NotEligible", `order ${order} is past its refund window`);
 ```
 
+```lua
+fail("NotEligible", "order " .. order .. " is past its refund window")   -- ends the run failed
+```
+
 </details>
 
-A bug of the code, an exception it lets out or a change its history does not match, blocks the run instead of failing it. Nothing is recorded, the worker logs a warning and tells its observer, `status` reads `blocked`, and `runs` lists the run with its error. The run is tried again with a backoff until a deploy fixes or rolls back the code, then goes on as if nothing happened.
+A bug of the code, an exception it lets out or a change its history does not match, blocks the run instead of failing it. The steps that ended before an exception are recorded, so they never run twice, and nothing of what the code did after them; a change that its history does not match records nothing. The worker logs a warning and tells its observer, `status` reads `blocked`, and `runs` lists the run with its error. The run is tried again with a backoff until a deploy fixes or rolls back the code, then goes on from those steps. One case asks more of the fix: a bug that left a saga has run its undos, so the fixed code must still leave that saga by a failure, or the run stays blocked with `NonDeterminism`. In a Lua script a bug undoes nothing, and the corrected script goes on inside its saga.
 
 A run fails only with an outcome Substantial recorded: a step out of attempts, a budget passed, a rollback, or `s.Fail`, which the code raises on purpose.
 

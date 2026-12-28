@@ -276,7 +276,7 @@ Every create is exclusive and every cas names the value it replaces, so doing an
 | a worker crashes after a commit's cas, before its effects | the head is left pending: the next wakeup does the effects again, a create that exists answering so, then clears the pending, 1 cas; due entries were not deleted yet, so that wakeup is at once | I-9, I-11 |
 | a worker crashes after the effects, before its deletes | leftover due entries: a wakeup that reads the head, finds nothing new or the run ended, and deletes them, 2 or 3 operations | I-26 |
 | two workers commit the same segment | one cas of the head wins; the other answers mismatch, drops its replay, and its steps ran once more than recorded | I-1, I-2 |
-| the workflow code raises an error that is no end, or diverges from its history | the replay is dropped, recording nothing; the head's cas holds the block, then a due entry after the blocked backoff and the queue's marker, `blocked_initial` doubling up to `blocked_max`: 1 s to 1 min in `script`, 10 s to 10 min in `service`, so a run blocked a day at the cap is tried 1,440 times in `script` and 144 in `service`, each about 5 operations (see [Measured runs](#measured-runs)) | I-20 |
+| the workflow code raises an error that is no end, or diverges from its history | the steps that ended before the error are recorded, 1 cas when there are any and none for a divergence, and the replay is dropped; the head's cas holds the block, then a due entry after the blocked backoff and the queue's marker, `blocked_initial` doubling up to `blocked_max`: 1 s to 1 min in `script`, 10 s to 10 min in `service`, so a run blocked a day at the cap is tried 1,440 times in `script` and 144 in `service`, each about 5 operations (see [Measured runs](#measured-runs)) | I-20 |
 | a step hangs | renewals keep the lease, 1 cas every 15 s, until its attempt times out: the step's `timeout`, else `step_timeout`, 5 min by default | I-18 |
 | shutdown | no new replay; steps in flight may commit within `shutdown_grace`; chains left keep their due entries | I-18 |
 
@@ -421,6 +421,15 @@ Measured with small values (an integer per step, an empty input):
 ## Redis
 
 A Redis store performs the operations of every table above, each answer waiting for fsyncs on the primary and its replicas: its commands, latency, memory and failovers are in [Redis stores](redis.md).
+
+## The runners as a library of their own
+
+The Rust host holds the runners. Each does two jobs: it runs a script in a sandbox, with a memory and a processor time, and it gives the script Substantial's verbs. The first job knows nothing of workflows, so it can leave the host as a crate of its own, under its own name, for any program that runs the code of others: an agent's tools, a rule engine, a plugin. This is the direction after 0.7.0, and Substantial then becomes its first user.
+
+- **What the crate holds.** The engines, the bounds, the values that cross, the functions the embedder gives, and the errors with the script's line. A script is a machine of turns: it starts with a source and an input, each turn gives back the calls it makes or its end, and the embedder answers them. The machine stops where it waits, so an embedder may drop it and replay it, or keep it.
+- **What stays in Substantial.** The verbs, the history, replays, sagas, and which calls are recorded.
+- **What it promises.** The same script with the same answers makes the same calls. A script reaches only what the embedder gives. No script passes its bounds, and none stops the program.
+- **What must hold before it is published.** Every engine runs in WebAssembly, or the crate says which one does not: Luau is linked natively today, so a memory bug of its C++ would reach the program. One suite of attacks runs on every engine, on Linux, macOS and Windows. An outside review reads the boundary, and there is an address for reporting a flaw.
 
 ## Keeping this document true
 

@@ -206,7 +206,7 @@ async def _drive(
         # An error of the code that is no end: the replay is blocked with it.
         blocked: Failure | None = None
         while True:
-            # § k3zma9hjs@n2mzg
+            # § k3zma9hjs@d7d04
             blocked = _fail_code(shared, blocked)
             if code is not None and blocked is None:
                 await executor.run()
@@ -219,6 +219,7 @@ async def _drive(
                     ):
                         blocked = _end_run(shared, code)
                     code = None
+                blocked = _fail_code(shared, blocked)
             if blocked is not None and shared.diverged is None and not shared.ended_by_core:
                 # What the steps did is recorded before the core blocks the run.
                 for call in [k for k, task in attempts.items() if task.done()]:
@@ -228,18 +229,17 @@ async def _drive(
                 if code is not None:
                     code.cancel()
                     code = None
-                # § v4n6ja42e.a@c1k4x
+                # § v4n6ja42e.a@0mmk2
                 for task in attempts.values():
                     task.cancel()
                 attempts.clear()
                 # § end v4n6ja42e.a
-            blocked = _fail_code(shared, blocked)
             if shared.fatal is not None:
                 raise ProtocolError(f"a call of the code failed: {shared.fatal}")
             if blocked is not None:
                 if clock.checks_only:
                     await _checked(clock, data.run, str(blocked))
-                # § one esrj9sk56.f@q6ypp
+                # § one esrj9sk56.f@26z8a
                 if shared.diverged is None and not shared.ended_by_core:
                     shared.stop(blocked)
                 blocked = None
@@ -247,7 +247,7 @@ async def _drive(
                 return dropped()
             if not channel.committed.empty():
                 raise ProtocolError("committed without a commit")
-            # § k3zma9hjs.a@nz1qr
+            # § k3zma9hjs.a@ebsrs
             shared.evaluate_waits()
             if shared.code_failure is not None:
                 continue
@@ -255,7 +255,7 @@ async def _drive(
             for call in [k for k, task in attempts.items() if task.done()]:
                 shared.step_ended(*attempts.pop(call).result())
             _hand_arrived(shared, channel)
-            # § awhhtbr5n.b@x9k3g
+            # § awhhtbr5n.b@kw57n
             try:
                 nxt = shared.next()
             except NonDeterminism as e:
@@ -272,7 +272,7 @@ async def _drive(
             # § end awhhtbr5n.b
             if which == "resolve":
                 shared.resolve(nxt.resolve)
-                # § v4n6ja42e.d@gmr1m
+                # § v4n6ja42e.d@c672n
                 resolved = attempts.pop(nxt.resolve.call, None)
                 if resolved is not None:
                     resolved.cancel()
@@ -315,7 +315,7 @@ async def _drive(
             elif which == "idle" and not report.lingers:
                 return agent.ReplayEnd(idle=nxt.idle)
             elif which == "idle":
-                # § nq3jsk76s@qng46
+                # § nq3jsk76s@2v06k
                 report.ended(agent.ReplayEnd(idle=nxt.idle), True)
                 await clock.wait({channel.resumed.signal(), channel.stop}, None)
                 if channel.stop.done():
@@ -328,11 +328,11 @@ async def _drive(
             else:
                 raise ProtocolError(f"empty next: {nxt}")
     finally:
-        # § one v4n6ja42e.a@1fs7v
+        # § one v4n6ja42e.a@vf19y
         for task in attempts.values():
             task.cancel()
         shared.closed = True
-        # § qj5m7n52w.a@yzwqn
+        # § qj5m7n52w.a@xahrf
         try:
             await executor.close()
         finally:

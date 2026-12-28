@@ -88,9 +88,9 @@ WebAssembly computes the same everywhere but for the bits of a NaN, relaxed SIMD
 
 ## Bounds
 
-A Wasm workflow that loops forever would hold its replay's task, and one that allocates without end the worker's memory. Fuel counts a module's instructions, so a bound by fuel traps at the same point on every worker, but every instruction pays for its count. Epochs interrupt a module once a clock thread ticks past its deadline, at a cost close to nothing, but by time: a replay near its bound may trap on a slow worker and not on a fast one. Epochs are taken, with the bound set well above what the code needs, so that a trap means a workflow stuck. The embedder gives the bounds rather than the runner choosing them, as the right ones depend on its Wasm workflows. An instance's memory is its linear memories and its tables together, a pointer for each table element, as a component may hold several of each.
+A Wasm workflow that loops forever would hold its replay's task, and one that allocates without end the worker's memory. Fuel counts a module's instructions, so a bound by fuel traps at the same point on every worker, but every instruction pays for its count. Epochs interrupt a module once a clock thread ticks past its deadline, at a cost close to nothing, but by time: a replay near its bound may trap on a slow worker and not on a fast one. Epochs are taken, with the bound set well above what the code needs, so that a trap means a workflow stuck, and each tick reads the time the processor gave to the code and not the clock's, so that a workflow does not trap because its machine is busy. The embedder gives the bounds rather than the runner choosing them, as the right ones depend on its Wasm workflows. An instance's memory is its linear memories and its tables together, a pointer for each table element, as a component may hold several of each. `patched` renews no time, as a loop may ask it for ever without recording anything.
 
-**§ <a id="byxbyrk1c">byxbyrk1c</a> A Wasm workflow runs within the bounds its embedder gives when it loads it: a memory for each of its instances, and a time for its workflow code between two verbs it calls.**
+**§ <a id="bjjzh59f9">bjjzh59f9</a><a id="byxbyrk1c"></a> A Wasm workflow runs within the bounds its embedder gives when it loads it: a memory for each of its instances, and a processor time for its workflow code between two verbs it calls.**
 
 - (a) An instance whose memory would grow past its bound traps.
 
@@ -98,7 +98,7 @@ A Wasm workflow that loops forever would hold its replay's task, and one that al
 
 - (c) A step attempt yields to its worker at each tick of the epoch clock, so that its timeout abandons it as it abandons any step.
 
-- (d) Bounds with no memory or a code time under a `TICK` are refused with `ConfigError`, and the code's time counts in ticks, so the code traps up to two ticks past it.
+- (d) Bounds with no memory or a code time under a `TICK` are refused with `ConfigError`, and the code's time is read at each tick, so the code traps at the first tick past it.
 
 ## Values and ends
 

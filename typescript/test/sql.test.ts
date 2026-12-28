@@ -778,6 +778,19 @@ test("a refusal counts only before the first subscription", async () => {
     await assert.rejects(refused.watch("k"), isConfigError(/a pooler/));
   }
   await refused.close();
+
+  let failed = false;
+  const listen = async (ready: () => void): Promise<never> => {
+    if (!failed) {
+      failed = true;
+      throw new ConfigError("no AOF");
+    }
+    ready();
+    return new Promise(() => {});
+  };
+  const checkedAtOpen = new Subscription("c", retry, listen, true);
+  await checkedAtOpen.watch("k");
+  await checkedAtOpen.close();
 });
 
 test("a server that may lose a write is refused", async () => {

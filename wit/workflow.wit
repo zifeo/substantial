@@ -1,4 +1,4 @@
-// § j67tqxstm@sn7sp
+// § j67tqxstm@cy9wq
 // § j67tqxstm.a@8bkr6
 package substantial:wasm@0.1.1;
 // § end j67tqxstm.a
@@ -55,7 +55,8 @@ interface context {
         timeout-ms: option<u64>,
     }
 
-    /// The step `name`, each attempt run by the export `step` with `args`.
+    /// The step `name`, each attempt run by the export `step` with `args`, as the modules built for
+    /// 0.1.0 call it: others call `step-with`.
     step: func(name: string, args: string, options: step-options) -> call;
     /// As `retry`, but no attempt starts once `deadline-ms` passed since the first did.
     record backoff {
@@ -159,10 +160,11 @@ interface context {
 
     /// The state a loop starts from: `first`, or the one an earlier run of the chain carried.
     iteration: func(first: string) -> result<string, raised>;
-    /// A loop between two turns, with the state it goes on with: an error, which the code returns as
-    /// its end, once the run is to continue as a new one with that state; with `upgrade`, also once
-    /// the worker serves a higher version of the workflow.
-    boundary: func(state: string, upgrade: bool) -> result<_, raised>;
+    /// Whether a loop between two turns is to continue as a new run: once the history passed the
+    /// worker's threshold, or with `upgrade`, once the worker serves a higher version of the workflow.
+    compresses: func(upgrade: bool) -> result<bool, raised>;
+    /// The end of a run whose loop continues as a new one with `state`, which the code returns.
+    compress: func(state: string, upgrade: bool) -> raised;
 
     /// The fires of a schedule.
     resource fires {
@@ -172,7 +174,7 @@ interface context {
     }
 
     /// The fires of the schedule that a client configures, the workflow's one loop; with `upgrade`, as
-    /// `boundary`.
+    /// `compresses`.
     schedule: func(upgrade: bool) -> result<fires, raised>;
 
     /// The workflow a run continues as, and its version if its runs have one.
@@ -221,8 +223,8 @@ interface workflow {
     /// How the code's run ends, when it does not return a value. A failure equal, field by field,
     /// its details read as JSON, to one a verb raised ends the run with the error the host raised,
     /// such as a `StepFailed` with its cause, or blocks it, as a `NonDeterminism`; any other failure
-    /// of type `Json`, `InvalidArgument` or `NonDeterminism`, a bug the code's own checks found,
-    /// blocks the run, recording nothing; any other is the code's own failure, `Fail`, which ends
+    /// of type `Json`, `InvalidArgument`, `NotCompressible` or `NonDeterminism`, a bug the code's own
+    /// checks found, blocks the run; any other is the code's own failure, `Fail`, which ends
     /// it failed with that failure.
     variant end {
         failed(failure),

@@ -81,6 +81,24 @@ async fn edges(c: s::Context, input: Input) -> s::Result<String> {
             let step: Vec<f64> = give(given).await?;
             Ok([message, bits(&step)].concat().join(" "))
         }
+        // The step of the world's first version, which modules built with it call.
+        "first-step" => {
+            let options = wit::StepOptions {
+                retry: Some(wit::Retry {
+                    max_attempts: 2,
+                    initial_ms: 1,
+                    max_ms: 1,
+                    multiplier: 1.0,
+                }),
+                timeout_ms: Some(60_000),
+            };
+            let call = wit::step("give", "[[1.5]]", options);
+            wit::wait(&[&call]);
+            Ok(match call.take() {
+                Some(Ok(value)) => value,
+                _ => "no value".to_owned(),
+            })
+        }
         "wait-none" => {
             wit::wait(&[]);
             Ok("woken".to_owned())

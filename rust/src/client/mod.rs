@@ -25,7 +25,6 @@ pub use runs::{RunInfo, WaitingOn};
 
 use crate::clock::Clock;
 use crate::core::Core;
-use crate::cost::Budget;
 use crate::error::{Error, Result};
 use crate::names::{check_key, check_sent_name};
 use crate::observe::Metering;
@@ -33,6 +32,7 @@ use crate::plan;
 use crate::proto::boundary::v1::{self as b, plan_input::Plan, plan_step::Step, started};
 use crate::proto::layout::v1::{self as layout, Time};
 use crate::settings::{self, Preset, Settings};
+use crate::shared::cost::Budget;
 use crate::store::{Object, Store};
 use crate::worker::trial::trial;
 use crate::worker::{Ends, OnDeath, Wakes, Worker};
@@ -288,7 +288,7 @@ impl<O: 'static> IntoFuture for StartRun<O> {
                 check_key("run id", id)?;
             }
             let budget = self.budget.as_ref().map(Budget::to_proto).transpose()?;
-            // § cq034wpjp@5fd22
+            // § cq034wpjp@barn9
             let now = self.sub.now();
             let id = self.id.unwrap_or_else(|| self.sub.ulid(now.ms));
             // § end cq034wpjp
@@ -312,7 +312,7 @@ impl<O: 'static> IntoFuture for StartRun<O> {
             let input = json(input)?;
             let (name, version) = (self.workflow.name(), self.workflow.version());
             let reserved = self.sub.reserve(&id, name, version, now)?;
-            // § h8wg39cct.a@725y3
+            // § h8wg39cct.a@wxcv5
             let start = b::StartPlan {
                 prefix: String::new(),
                 workflow: self.workflow.name().to_owned(),
@@ -344,7 +344,7 @@ impl<O: 'static> IntoFuture for StartRun<O> {
                     head: _,
                 }) => match outcome {
                     started::Started::Created(_) | started::Started::Existing(_) => sent,
-                    // § sfzkmddwj@t67tn
+                    // § sfzkmddwj@w8yyy
                     started::Started::Versioned(v) => {
                         let running = v.version.map_or("none".into(), |v| v.to_string());
                         let new = self

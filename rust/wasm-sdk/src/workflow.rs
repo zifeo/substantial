@@ -7,8 +7,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::context::Context;
-use crate::cost::Budget;
 use crate::error::Result;
+use crate::shared::cost::Budget;
 
 /// A workflow to start or to continue as: its name, its version and its budget. Its code never runs
 /// here, as the worker that serves it runs its own.

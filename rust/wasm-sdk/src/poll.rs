@@ -9,6 +9,7 @@ use std::time::Duration;
 use crate::context::Context;
 use crate::error::{Error, Result};
 use crate::saga::within;
+use crate::shared::call_millis;
 
 type LocalFuture<T> = Pin<Box<dyn Future<Output = T>>>;
 
@@ -69,8 +70,11 @@ impl<T: 'static> IntoFuture for Poll<T> {
             let timeout = self.timeout.ok_or_else(|| {
                 Error::InvalidArgument("timeout is a duration, not missing".into())
             })?;
+            // Before the first call, so that nothing is recorded of a poll refused.
+            call_millis(every)?;
+            call_millis(timeout)?;
             let c = self.ctx;
-            // § one .:c5kkpjdz5.a@6nws9, .:c5kkpjdz5.b@8j7z1
+            // § one .:c5kkpjdz5.a@wet13, .:c5kkpjdz5.b@8g5j4
             let deadline = c.now().await? + timeout;
             loop {
                 if let Some(value) = within(c.saga, (self.attempt)()).await? {

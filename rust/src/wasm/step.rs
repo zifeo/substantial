@@ -74,7 +74,8 @@ const VERBS: &[&str] = &[
     "result",
     "cost",
     "iteration",
-    "boundary",
+    "compress",
+    "compresses",
     "continue-as-new",
     "log",
 ];
@@ -108,7 +109,7 @@ pub(super) fn linker(engine: &Engine) -> wasmtime::Result<Linker<StepState>> {
     // Neither resource of the context is ever made in a step.
     context.resource("call", ResourceType::host::<()>(), |_, _| Ok(()))?;
     context.resource("fires", ResourceType::host::<()>(), |_, _| Ok(()))?;
-    // § mry4d64zv.a@qq46f
+    // § mry4d64zv.a@r6jkr
     for verb in VERBS {
         context.func_new(verb, move |_, _, _, _| {
             wasmtime::bail!("a step called {verb}, a verb of the workflow code")
@@ -139,11 +140,11 @@ impl Module {
         let mut store = Store::new(&self.0.engine, state);
         // § end ztt9a58wy.b
         store.limiter(|s| &mut s.memory);
-        // § byxbyrk1c.c@j5rjx
+        // § bjjzh59f9.c@q1av7
         let every_tick = 1;
         store.set_epoch_deadline(every_tick);
         store.epoch_deadline_async_yield_and_update(every_tick);
-        // § end byxbyrk1c.c
+        // § end bjjzh59f9.c
         // § s3vk5gvsj@swe6z
         let instance = self.0.steps.instantiate_async(&mut store).await;
         // § end s3vk5gvsj

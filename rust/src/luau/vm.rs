@@ -1,13 +1,12 @@
 //! The instance of a replay, which runs a script's code: made anew for each, and dropped with it.
 
 use std::collections::HashMap;
-use std::pin::Pin;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::task::Poll;
 use std::time::Duration;
 
-use cpu_time::ThreadTime;
+use futures::future::BoxFuture;
 use mlua::chunk::{ChunkMode, Compiler};
 use mlua::{
     Function, IntoLuaMulti, Lua, MultiValue, Table, Thread, UserData, UserDataFields,
@@ -17,6 +16,7 @@ use serde_json::Value;
 
 use super::value::{NULL, kind, to_json, to_lua};
 use super::{GLOBALS, Limits, Loaded, Script, order, verbs};
+use crate::code_time::{CodeTime, Timed};
 use crate::error::{Error, Failure, Result};
 use crate::workflow::{Context, failure_of};
 
@@ -96,59 +96,6 @@ fn uncaught(e: &mlua::Error) -> bool {
     }
 }
 
-/// The time the code of the script ran since the run last recorded something for it: a loop of verbs
-/// that record nothing never ends. It is the processor's, read only while the code runs, as its
-/// thread does the work of others in between, and changes.
-#[derive(Default)]
-pub(super) struct CodeTime {
-    since: AtomicU64,
-    spent: AtomicU64,
-}
-
-impl CodeTime {
-    fn now() -> u64 {
-        let now = ThreadTime::now().as_duration();
-        u64::try_from(now.as_nanos()).unwrap_or(u64::MAX)
-    }
-
-    fn enter(&self) {
-        self.since.store(Self::now(), Ordering::Relaxed);
-    }
-
-    fn leave(&self) {
-        let spent = self.spent().as_nanos() as u64;
-        self.spent.store(spent, Ordering::Relaxed);
-    }
-
-    /// The run recorded something: what the code does next is counted anew.
-    pub(super) fn recorded(&self) {
-        self.spent.store(0, Ordering::Relaxed);
-        self.enter();
-    }
-
-    fn spent(&self) -> Duration {
-        let now = Self::now().saturating_sub(self.since.load(Ordering::Relaxed));
-        Duration::from_nanos(now + self.spent.load(Ordering::Relaxed))
-    }
-}
-
-/// The code of a script, its time read at each poll.
-struct Timed<F> {
-    code: F,
-    time: Arc<CodeTime>,
-}
-
-impl<F: Future + Unpin> Future for Timed<F> {
-    type Output = F::Output;
-
-    fn poll(mut self: Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> Poll<F::Output> {
-        self.time.enter();
-        let polled = Pin::new(&mut self.code).poll(cx);
-        self.time.leave();
-        polled
-    }
-}
-
 /// What the functions an instance gives its script share.
 #[derive(Clone)]
 pub(super) struct Host {
@@ -165,6 +112,24 @@ pub(super) struct Host {
     heard: Arc<AtomicU64>,
     /// The context of each thread that runs in a saga, by the thread's address.
     sagas: Arc<Mutex<HashMap<usize, Context>>>,
+    /// The verb each thread waits in, by the thread's address.
+    waiting: Arc<Mutex<HashMap<usize, Weak<dyn Stop>>>>,
+}
+
+/// A verb that waits, which its branch stops. The instance drops one that nothing awaits anymore only
+/// once it collects its garbage: until then a `receive` that lost a race would still be pending.
+trait Stop: Send + Sync {
+    fn stop(&self);
+}
+
+struct Verb<T>(Mutex<Option<BoxFuture<'static, T>>>);
+
+impl<T> Stop for Verb<T> {
+    fn stop(&self) {
+        let verb = self.0.lock().expect("never poisoned").take();
+        // Unlocked: it may hold branches of its own, which stop here too.
+        drop(verb);
+    }
 }
 
 /// What asks a function of the script to run between two of its verbs.
@@ -174,15 +139,20 @@ pub(super) enum Aside {
     Handle,
 }
 
-/// A thread of the script in a saga, until dropped: another may take its address then.
-pub(super) struct InSaga {
-    sagas: Arc<Mutex<HashMap<usize, Context>>>,
+/// A thread of the script beside its own, until dropped, which stops the verb it waits in: another
+/// may take its address then.
+pub(super) struct Branch {
+    host: Host,
     thread: usize,
 }
 
-impl Drop for InSaga {
+impl Drop for Branch {
     fn drop(&mut self) {
-        (self.sagas.lock().expect("never poisoned")).remove(&self.thread);
+        (self.host.sagas.lock().expect("never poisoned")).remove(&self.thread);
+        let waiting = (self.host.waiting.lock().expect("never poisoned")).remove(&self.thread);
+        if let Some(verb) = waiting.and_then(|verb| verb.upgrade()) {
+            verb.stop();
+        }
     }
 }
 
@@ -209,13 +179,29 @@ impl Host {
     }
 
     /// Has the steps of `thread` called through `ctx`.
-    pub(super) fn scope(&self, thread: &Thread, ctx: Context) -> InSaga {
+    pub(super) fn scope(&self, thread: &Thread, ctx: Context) -> Branch {
         let thread = thread.to_pointer() as usize;
         (self.sagas.lock().expect("never poisoned")).insert(thread, ctx);
-        InSaga {
-            sagas: self.sagas.clone(),
+        Branch {
+            host: self.clone(),
             thread,
         }
+    }
+
+    /// `verb`, which the thread that runs waits in, until its branch stops it.
+    pub(super) fn waits<T: 'static>(
+        &self,
+        lua: &Lua,
+        verb: impl Future<Output = T> + Send + 'static,
+    ) -> BoxFuture<'static, T> {
+        let verb = Arc::new(Verb(Mutex::new(Some(Box::pin(verb) as BoxFuture<_>))));
+        let thread = lua.current_thread().to_pointer() as usize;
+        let stopped: Weak<Verb<T>> = Arc::downgrade(&verb);
+        (self.waiting.lock().expect("never poisoned")).insert(thread, stopped);
+        Box::pin(std::future::poll_fn(move |cx| {
+            let mut verb = verb.0.lock().expect("never poisoned");
+            verb.as_mut().map_or(Poll::Pending, |v| v.as_mut().poll(cx))
+        }))
     }
 
     /// `e`, which stopped `branch`, as one of the host, a bug of the script naming its line.
@@ -570,7 +556,7 @@ impl Vm {
         let time = Arc::new(CodeTime::default());
         time.enter();
         let (told, interrupts) = (time.clone(), AtomicU32::new(0));
-        // § ewmweve2j@3f08r
+        // § ewmweve2j@6mt2x
         lua.set_interrupt(move |_| {
             let seen = interrupts.fetch_add(1, Ordering::Relaxed);
             if seen.is_multiple_of(INTERRUPTS) && told.spent() > code_time {
@@ -597,6 +583,7 @@ impl Vm {
             left: Arc::default(),
             heard: Arc::default(),
             sagas: Arc::default(),
+            waiting: Arc::default(),
         });
 
         globals.set("null", Lua_::LightUserData(NULL))?;
@@ -783,7 +770,7 @@ impl Script {
     }
 
     pub(super) async fn replay(&self, ctx: Context, input: Value) -> Result<Value> {
-        // § one d0cbwysgx@rg6yy
+        // § one d0cbwysgx@x0tpx
         let made = Vm::new(&self.0, Some(ctx));
         let (vm, given) = made.map_err(|e| broken(&self.0.name, &e, None))?;
         let (host, context) = given.expect("a context gives a host");

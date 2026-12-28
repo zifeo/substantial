@@ -10,12 +10,12 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::__bindings::substantial::wasm::{attempt, context as wit};
-use crate::cost::Cost;
-use crate::durations::whole_millis;
 use crate::error::{Error, Result};
 use crate::executor::Calling;
 use crate::json::to_text;
 use crate::saga::current_saga;
+use crate::shared::call_millis;
+use crate::shared::cost::Cost;
 
 type LocalFuture<T> = Pin<Box<dyn Future<Output = T>>>;
 
@@ -54,7 +54,7 @@ impl Context {
     }
 
     pub async fn sleep(&self, d: Duration) -> Result<()> {
-        let ms = whole_millis(d);
+        let ms = call_millis(d)?;
         answer(Calling::new(move || wit::sleep(ms)).await)
     }
 
@@ -79,7 +79,7 @@ impl Context {
         SendFromWorkflow {
             run: run.to_owned(),
             name: name.to_owned(),
-            // § one .:ea0fw6qrw.b@a02zj
+            // § one .:ea0fw6qrw.b@q42wn
             value: to_text(&value)
                 .map_err(|e| Error::InvalidArgument(format!("the message is not JSON: {e}"))),
             id: None,
@@ -88,7 +88,7 @@ impl Context {
 
     /// Makes `value` the last one published under `key` by the chain.
     pub fn publish(&self, key: &str, value: impl Serialize) -> Result<()> {
-        // § one .:ea0fw6qrw.b@bdb55
+        // § one .:ea0fw6qrw.b@zaeex
         let value = to_text(&value)
             .map_err(|e| Error::InvalidArgument(format!("the published value is not JSON: {e}")))?;
         wit::publish(key, &value).map_err(Error::from)
@@ -224,8 +224,10 @@ impl<T: DeserializeOwned + 'static> IntoFuture for Receive<T> {
 
     fn into_future(self) -> Self::IntoFuture {
         let Receive { name, timeout, .. } = self;
-        let timeout = timeout.map(whole_millis);
-        Box::pin(async move { answer(Calling::new(move || wit::receive(&name, timeout)).await) })
+        Box::pin(async move {
+            let timeout = timeout.map(call_millis).transpose()?;
+            answer(Calling::new(move || wit::receive(&name, timeout)).await)
+        })
     }
 }
 
@@ -249,9 +251,10 @@ impl IntoFuture for WaitUntil {
     type IntoFuture = LocalFuture<Result<bool>>;
 
     fn into_future(self) -> Self::IntoFuture {
-        let timeout = self.timeout.map(whole_millis);
-        let wait = Calling::until(move || wit::wait_until(timeout), self.predicate);
-        Box::pin(async move { answer(wait.await) })
+        Box::pin(async move {
+            let timeout = self.timeout.map(call_millis).transpose()?;
+            answer(Calling::until(move || wit::wait_until(timeout), self.predicate).await)
+        })
     }
 }
 
@@ -340,22 +343,24 @@ impl<T: DeserializeOwned + 'static> IntoFuture for Step<T> {
     type IntoFuture = LocalFuture<Result<T>>;
 
     fn into_future(self) -> Self::IntoFuture {
-        let settings = wit::StepSettings {
-            retry: self.retry.map(|r| wit::Backoff {
-                max_attempts: r.max_attempts,
-                initial_ms: whole_millis(r.initial),
-                max_ms: whole_millis(r.max),
-                multiplier: r.multiplier,
-                deadline_ms: r.deadline.map(whole_millis),
-            }),
-            timeout_ms: self.timeout.map(whole_millis),
-            heartbeat_timeout_ms: self.heartbeat_timeout.map(whole_millis),
-            undo: self.undo,
-            saga: self.saga,
-        };
-        let (name, args) = (self.name, self.args);
         Box::pin(async move {
-            let args = args?;
+            let backoff = |r: crate::Retry| {
+                Ok::<_, Error>(wit::Backoff {
+                    max_attempts: r.max_attempts,
+                    initial_ms: call_millis(r.initial)?,
+                    max_ms: call_millis(r.max)?,
+                    multiplier: r.multiplier,
+                    deadline_ms: r.deadline.map(call_millis).transpose()?,
+                })
+            };
+            let settings = wit::StepSettings {
+                retry: self.retry.map(backoff).transpose()?,
+                timeout_ms: self.timeout.map(call_millis).transpose()?,
+                heartbeat_timeout_ms: self.heartbeat_timeout.map(call_millis).transpose()?,
+                undo: self.undo,
+                saga: self.saga,
+            };
+            let (name, args) = (self.name, self.args?);
             answer(Calling::new(move || wit::step_with(name, &args, &settings)).await)
         })
     }

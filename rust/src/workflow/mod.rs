@@ -42,10 +42,10 @@ pub use step::{Step, charge, heartbeat, step_key};
 pub(crate) use step::{failure, outcome, refusing};
 pub use var::Var;
 
-use crate::cost::Budget;
 use crate::error::{Error, Failure, Result};
 use crate::proto::layout::v1::{self as layout, value};
 use crate::settings::check_retention;
+use crate::shared::cost::Budget;
 
 type Run = dyn Fn(Context, Vec<u8>) -> BoxFuture<'static, Result<Vec<u8>>> + Send + Sync;
 
@@ -111,7 +111,7 @@ impl<O: Serialize + Send + 'static> Workflow<O> {
         F: Fn(Context, I) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<O>> + Send + 'static,
     {
-        // § px8dv58y7.a@s7skb
+        // § px8dv58y7.a@4hsj9
         if let Err(e) = crate::names::check_key("workflow name", name) {
             panic!("{e}");
         }
@@ -120,7 +120,7 @@ impl<O: Serialize + Send + 'static> Workflow<O> {
             let f = f.clone();
             Box::pin(async move {
                 let input: I = serde_json::from_slice(&input)?;
-                // § one esrj9sk56.a@xsrq0
+                // § one esrj9sk56.a@anwyp
                 Ok(to_json(&f(c, input).await?)?)
             })
         };
@@ -169,7 +169,7 @@ impl<O> Workflow<O> {
             "workflow {:?}: step_timeout must be positive",
             self.name
         );
-        if let Err(e) = crate::time::call_millis(timeout) {
+        if let Err(e) = crate::shared::call_millis(timeout) {
             panic!("workflow {:?}: step_timeout: {e}", self.name);
         }
         self.step_timeout = Some(timeout);
@@ -187,7 +187,7 @@ impl<O> Workflow<O> {
             "workflow {:?}: heartbeat_timeout must be positive",
             self.name
         );
-        if let Err(e) = crate::time::call_millis(timeout) {
+        if let Err(e) = crate::shared::call_millis(timeout) {
             panic!("workflow {:?}: heartbeat_timeout: {e}", self.name);
         }
         self.heartbeat_timeout = Some(timeout);
@@ -386,24 +386,6 @@ impl Retry {
         Ok(())
     }
 }
-
-/// An error that fails a step at once, attempts left or not.
-#[derive(Debug)]
-pub struct Permanent(pub Box<dyn std::error::Error + Send + Sync>);
-
-impl Permanent {
-    pub fn new(e: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> Self {
-        Self(e.into())
-    }
-}
-
-impl std::fmt::Display for Permanent {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.0.fmt(f)
-    }
-}
-
-impl std::error::Error for Permanent {}
 
 /// The largest JSON encoding of a value the host hands to the core, above which it refuses it
 /// with `ValueTooLarge`: much larger values trap the core.

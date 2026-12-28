@@ -62,12 +62,6 @@ fn continuation(input: impl Serialize, to: Option<wit::Target>) -> Error {
     }
 }
 
-fn state_text(state: &impl Serialize) -> Result<String> {
-    // § one .:ea0fw6qrw.b@j3mdf
-    to_text(state)
-        .map_err(|e| Error::InvalidArgument(format!("the state of iterate is not JSON: {e}")))
-}
-
 /// A loop of `Context::iterate`, run when awaited.
 #[must_use = "a loop does nothing until awaited"]
 pub struct Iterate<'a, S, F> {
@@ -103,14 +97,27 @@ where
             upgrade,
         } = self;
         Box::pin(async move {
-            let first = wit::iteration(&state_text(&init)?).map_err(Error::from)?;
+            // § one .:ea0fw6qrw.b@fv158
+            let first = to_text(&init).map_err(|e| {
+                Error::InvalidArgument(format!("the state of iterate is not JSON: {e}"))
+            })?;
+            let first = wit::iteration(&first).map_err(Error::from)?;
             let mut state: S = serde_json::from_str(&first)?;
             loop {
                 state = match body(c.clone(), state).await? {
                     ControlFlow::Break(last) => return Ok(last),
                     ControlFlow::Continue(next) => next,
                 };
-                wit::boundary(&state_text(&state)?, upgrade).map_err(Error::from)?;
+                if wit::compresses(upgrade).map_err(Error::from)? {
+                    // § .:hy3f1z5jj.c@n95nf
+                    let state = to_text(&state).map_err(|e| {
+                        Error::NotCompressible(format!(
+                            "the state of iterate does not serialize to JSON: {e}"
+                        ))
+                    })?;
+                    // § end .:hy3f1z5jj.c
+                    return Err(wit::compress(&state, upgrade).into());
+                }
             }
         })
     }

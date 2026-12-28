@@ -12,7 +12,7 @@ use serde::de::DeserializeOwned;
 use super::context::Context;
 use super::{Retry, with_context};
 use crate::error::{Error, Result};
-use crate::time::call_millis;
+use crate::shared::call_millis;
 
 type Try<T> =
     Arc<dyn Fn(&Context, Option<Retry>) -> BoxFuture<'static, Result<Option<T>>> + Send + Sync>;

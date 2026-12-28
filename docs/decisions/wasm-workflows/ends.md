@@ -24,4 +24,4 @@ The errors the verbs raise carry more than a failure: a `StepFailed` its cause, 
 
 **§ <a id="q2x1ma914">q2x1ma914</a> A Wasm workflow that returns an error a verb gave it ends its run as the host's own code returning that error would, and one that returns a failure of its own fails its run with it.**
 
-- (a) A failure of its own of type `Json`, `InvalidArgument` or `NonDeterminism`, which the module's own checks raise without the runner, blocks its run, as that error of the host's own code does.
+- (a) A failure of its own of type `Json`, `InvalidArgument`, `NotCompressible` or `NonDeterminism`, which the module's own checks raise without the runner, blocks its run, as that error of the host's own code does.

@@ -72,14 +72,7 @@ const GLOBALS: [&str; 36] = [
     "xpcall",
 ];
 
-/// The bounds every replay of a script runs within.
-#[derive(Clone, Copy, Debug)]
-pub struct Limits {
-    /// The memory its instance may hold, in bytes.
-    pub memory: usize,
-    /// How long its code may compute between two verbs, in processor time.
-    pub code_time: Duration,
-}
+pub use crate::code_time::Limits;
 
 /// The settings of a step of a [`Kit`]: where `None`, those of its workflow or of the worker.
 #[derive(Clone, Copy, Debug, Default)]
@@ -237,7 +230,7 @@ impl Kit {
     /// `name` is what its errors call it, such as `flow.luau`. `ConfigError`, naming the line,
     /// for a source that does not compile, fails as it loads or returns no function.
     pub fn script(&self, name: &str, source: &str) -> Result<Script> {
-        // § cx659q59m@g1tgw
+        // § cx659q59m@9rdg8
         let mut kit = self.clone();
         let positive = self.limits.memory > 0 && !self.limits.code_time.is_zero();
         kit.check(positive, || {

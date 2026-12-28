@@ -12,12 +12,12 @@ use serde::de::DeserializeOwned;
 use super::log::Log;
 use super::scheduler::{Answer, CallFuture, Receives, Shared};
 use super::{decode, json};
-use crate::cost::Cost;
 use crate::error::{Error, Result};
 use crate::names::{check_key, check_name};
 use crate::proto::boundary::v1::{self as b, call::Call, called::Called};
 use crate::proto::layout::v1::{self as layout, Time, Value};
-use crate::time::call_millis;
+use crate::shared::call_millis;
+use crate::shared::cost::Cost;
 
 /// What workflow code calls; one per replay, cheap to clone.
 #[derive(Clone)]
@@ -123,7 +123,7 @@ impl Context {
     pub fn publish(&self, key: &str, value: impl Serialize) -> Result<()> {
         // § one px8dv58y7.a@1pveq
         check_key("published key", key)?;
-        // § h8wg39cct.c@ds29r
+        // § h8wg39cct.c@yjyzt
         let published = layout::Published {
             key: key.to_owned(),
             value: Some(json(super::argument_json(&value, "the value")?)?),
@@ -230,7 +230,7 @@ impl<T: DeserializeOwned + 'static> IntoFuture for Receive<T> {
                 })?;
                 counts.lock().expect(POISONED).bound = true;
             }
-            // § p6tzbmjaq@znfhc
+            // § p6tzbmjaq@47xwe
             let claimed = Arc::new(AtomicBool::new(false));
             // Claiming in the predicate keeps two receives woken by one message from both taking
             // it.
@@ -249,7 +249,7 @@ impl<T: DeserializeOwned + 'static> IntoFuture for Receive<T> {
             if !claim() {
                 ctx.wait_until(claim).timeout(timeout).await?;
             }
-            // § p6tzbmjaq@e8hqf
+            // § p6tzbmjaq@k0d73
             if !claimed.load(Ordering::Relaxed) {
                 return Err(Error::WaitTimeout { blocked: None });
             }

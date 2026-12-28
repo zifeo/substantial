@@ -13,13 +13,13 @@ use serde::de::DeserializeOwned;
 use super::context::{Context, value};
 use super::schedule::RESERVED_STEP;
 use super::scheduler::{CallFuture, StepBody, StepSpec, Undo};
-use super::{Permanent, Retry, decode};
+use super::{Retry, decode};
 use crate::clock::Clock;
 use crate::error::{Error, Failure, Result};
 use crate::names::check_step_name;
 use crate::proto::boundary::v1::{self as b, call::Call};
-use crate::proto::layout::v1::Amount;
-use crate::time::call_millis;
+use crate::proto::layout::v1::{Amount, Value};
+use crate::shared::{call_millis, failed};
 
 /// The step attempt running: its step key, what it charged so far, its last heartbeat, and
 /// whether the worker abandoned it.
@@ -180,18 +180,13 @@ where
     T: Serialize,
     E: Into<Box<dyn std::error::Error + Send + Sync>> + 'static,
 {
-    // § epxcjcz4s@hdg64
+    // § epxcjcz4s@esar6
     match attempt.await {
         Ok(value) => super::to_json(&value).map_err(|e| failure("Json", e.to_string(), false)),
         Err(e) => {
-            // § epxcjcz4s.a@yafjf
-            // An `anyhow::Error` turned into a box hides the error it wraps from `downcast_ref`.
-            let wrapped = (&e as &dyn std::any::Any)
-                .downcast_ref::<anyhow::Error>()
-                .is_some_and(|e| e.is::<Permanent>());
-            let e = e.into();
-            let permanent = wrapped || e.downcast_ref::<Permanent>().is_some();
-            Err(failure("Error", e.to_string(), !permanent))
+            let (message, permanent) = failed(e);
+            // § one epxcjcz4s.a@nk7jc
+            Err(failure("Error", message, !permanent))
         }
     }
 }
@@ -238,7 +233,7 @@ impl Context {
         self.step(name, move || {
             let f = f.clone();
             async move {
-                // § v4n6ja42e.b@pvbvc
+                // § v4n6ja42e.b@hkdme
                 #[cfg(feature = "testing")]
                 crate::testing::threaded();
                 // The thread runs outside the attempt's task: it takes the attempt along, for
@@ -358,29 +353,21 @@ impl<T: DeserializeOwned + Send + 'static> Step<T> {
     }
 }
 
-impl<T: DeserializeOwned + Send + 'static> IntoFuture for Step<T> {
-    type Output = Result<T>;
-    type IntoFuture = BoxFuture<'static, Result<T>>;
+/// What a step runs with: its arguments, its retry policy, its timeout and its heartbeat's.
+type Options = (Option<Value>, Option<b::RetryPolicy>, u64, Option<Duration>);
 
-    fn into_future(self) -> Self::IntoFuture {
-        // § vnykycs34.b@zvm72
+impl<T> Step<T> {
+    fn options(&mut self) -> Result<Options> {
+        // § vnykycs34.b@zmppv
         if self.name == RESERVED_STEP && !self.reserved {
-            return Box::pin(async {
-                Err(Error::InvalidArgument(format!(
-                    "the step name {RESERVED_STEP:?} is reserved for c.schedule()"
-                )))
-            });
+            return Err(Error::InvalidArgument(format!(
+                "the step name {RESERVED_STEP:?} is reserved for c.schedule()"
+            )));
         }
         // § end vnykycs34.b
-        if let Err(e) = check_step_name(&self.name) {
-            return Box::pin(async { Err(e) });
-        }
-        if let Some(r) = &self.retry
-            && let Err(e) = r.check()
-        {
-            return Box::pin(async { Err(e) });
-        }
-        let retry = self.retry.map(|r| {
+        check_step_name(&self.name)?;
+        let policy = |r: &Retry| {
+            r.check()?;
             Ok::<_, Error>(b::RetryPolicy {
                 max_attempts: r.max_attempts,
                 initial_ms: call_millis(r.initial)?,
@@ -388,35 +375,34 @@ impl<T: DeserializeOwned + Send + 'static> IntoFuture for Step<T> {
                 multiplier: r.multiplier,
                 deadline_ms: r.deadline.map(call_millis).transpose()?,
             })
-        });
-        let retry = match retry.transpose() {
-            Ok(retry) => retry,
-            Err(e) => return Box::pin(async { Err(e) }),
         };
-        // § aym52h8ch@f1p81
-        let timeout = call_millis(self.timeout.unwrap_or(self.ctx.shared.step_timeout()));
+        let retry = self.retry.as_ref().map(policy).transpose()?;
+        // § aym52h8ch@9h1dt
+        let timeout = call_millis(self.timeout.unwrap_or(self.ctx.shared.step_timeout()))?;
         // § end aym52h8ch
-        let timeout = match timeout {
-            Ok(timeout) => timeout,
-            Err(e) => return Box::pin(async { Err(e) }),
-        };
-        // § vvp37rp40@btzwb
+        // § vvp37rp40@2s43s
         let heartbeat = self
             .heartbeat_timeout
             .or(self.ctx.shared.heartbeat_timeout());
         // § end vvp37rp40
-        if let Some(Err(e)) = heartbeat.map(call_millis) {
-            return Box::pin(async { Err(e) });
-        }
+        heartbeat.map(call_millis).transpose()?;
         if heartbeat.is_some_and(|h| h.is_zero()) {
-            return Box::pin(async {
-                Err(Error::InvalidArgument(
-                    "a step's heartbeat_timeout must be positive".into(),
-                ))
-            });
+            return Err(Error::InvalidArgument(
+                "a step's heartbeat_timeout must be positive".into(),
+            ));
         }
-        let args = match self.args.map(super::json).transpose() {
-            Ok(args) => args,
+        let args = self.args.take().map(super::json).transpose()?;
+        Ok((args, retry, timeout, heartbeat))
+    }
+}
+
+impl<T: DeserializeOwned + Send + 'static> IntoFuture for Step<T> {
+    type Output = Result<T>;
+    type IntoFuture = BoxFuture<'static, Result<T>>;
+
+    fn into_future(mut self) -> Self::IntoFuture {
+        let (args, retry, timeout, heartbeat) = match self.options() {
+            Ok(options) => options,
             Err(e) => return Box::pin(async { Err(e) }),
         };
         let options = b::StepOptions {
@@ -434,10 +420,10 @@ impl<T: DeserializeOwned + Send + 'static> IntoFuture for Step<T> {
         let spec = StepSpec {
             body: self.body,
             heartbeat,
-            // § one vvp37rp40.b@70wck
+            // § one vvp37rp40.b@sn41a
             undo: self.undo.map(|u| (u, retry, timeout, heartbeat)),
         };
-        // § vjy5p3exq@23395
+        // § vjy5p3exq@m83b4
         let future = CallFuture::new(self.ctx.shared.clone(), call, Some(spec));
         Box::pin(async move { decode(value(future.await?)?) })
         // § end vjy5p3exq

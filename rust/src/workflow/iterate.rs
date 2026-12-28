@@ -45,29 +45,34 @@ impl Context {
     /// A loop's boundary: past the threshold, or with `upgrade` once the worker serves a higher
     /// version, the error that continues the run as new with the chain's input and `state`.
     pub(crate) fn boundary<S: Serialize>(&self, state: &S, upgrade: bool) -> Result<()> {
-        // § hy3f1z5jj@4anjy
-        if self.past_threshold(upgrade)? {
-            // § hy3f1z5jj.b@dmrhc
-            return Err(Error::ContinuedAsNew(Continuation {
-                workflow: None,
-                version: None,
-                input: self.shared.input(),
-                // § hy3f1z5jj.c@1y3rh
-                state: Some(super::to_json(state).map_err(|e| {
-                    Error::NotCompressible(format!(
-                        "the state of iterate does not serialize to JSON: {e}"
-                    ))
-                })?),
-                // § end hy3f1z5jj.c
-                highest: upgrade,
-            }));
+        // § one hy3f1z5jj@f46c7
+        match self.compresses(upgrade)? {
+            true => Err(self.compressed(state, upgrade)?),
+            false => Ok(()),
         }
-        Ok(())
+    }
+
+    /// The end of a run whose loop continues as a new one with `state`.
+    pub(crate) fn compressed<S: Serialize>(&self, state: &S, upgrade: bool) -> Result<Error> {
+        // § hy3f1z5jj.b@fd9sp
+        Ok(Error::ContinuedAsNew(Continuation {
+            workflow: None,
+            version: None,
+            input: self.shared.input(),
+            // § hy3f1z5jj.c@y4p90
+            state: Some(super::to_json(state).map_err(|e| {
+                Error::NotCompressible(format!(
+                    "the state of iterate does not serialize to JSON: {e}"
+                ))
+            })?),
+            // § end hy3f1z5jj.c
+            highest: upgrade,
+        }))
     }
 
     /// Whether the history passed the worker's `continue_as_new_after`, or with `upgrade` the
     /// worker serves a higher version of the workflow than the run's.
-    fn past_threshold(&self, upgrade: bool) -> Result<bool> {
+    pub(crate) fn compresses(&self, upgrade: bool) -> Result<bool> {
         let call = Call::ShouldContinueAsNew(b::call::ShouldContinue { highest: upgrade });
         match self.shared.call(call)? {
             Called::Value(v) => decode(Some(v)),

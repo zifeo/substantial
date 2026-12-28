@@ -71,7 +71,7 @@ impl Handlers {
     }
 
     /// Adds `f` as the handler of `name`; a message whose value does not decode as a `T`, or a
-    /// panic of `f`, fails the run with `MessageDecode`.
+    /// panic of `f`, blocks the run with `MessageDecode`.
     pub fn on<T, F>(mut self, name: &str, f: F) -> Self
     where
         T: DeserializeOwned,
@@ -84,7 +84,7 @@ impl Handlers {
 
 impl Context {
     /// Binds `f` to the messages of `name`: every one consumed so far, in order, then each new one.
-    /// A message whose value does not decode as a `T`, or a panic of `f`, fails the run with
+    /// A message whose value does not decode as a `T`, or a panic of `f`, blocks the run with
     /// `MessageDecode`.
     pub fn handle<T, F>(&self, name: &str, f: F) -> Result<()>
     where

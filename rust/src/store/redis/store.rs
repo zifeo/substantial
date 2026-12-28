@@ -24,14 +24,12 @@ use crate::store::kept::{Kept, ranges};
 use crate::store::retry::{self, Failed, Fault};
 use crate::store::waiting::page_etag;
 use crate::store::{
-    Capabilities, Cas, Create, DAY_MS, ListWait, Listing, Object, Store, StoreFailure, StoreFuture,
-    check_days,
+    Capabilities, Cas, Create, DAY_MS, ListWait, Listing, MAX_WAIT_SECONDS, Object, Store,
+    StoreFailure, StoreFuture, check_days,
 };
 
 /// What `cas.lua` answers when it wrote nothing and needs the whole value.
 const SEND_WHOLE: i64 = 2;
-/// The longest a waiting listing waits.
-const MAX_WAIT_SECONDS: u32 = 20;
 
 /// `redis://`, `redis+sentinel://` and `redis+cluster://`: the namespace `<ns>` is the hash tag
 /// of its keys, so they live on one slot. A key is the string `{<ns>}:o:<key>` and a member of
@@ -639,7 +637,7 @@ impl RedisStore {
             };
             let listed = keys.iter().zip(&etags);
             let etag = page_etag(listed.map(|(k, e)| (k.as_str(), e.as_deref())), more);
-            // § h66mjjpt2@264aq
+            // § h66mjjpt2@mcst2
             let listing = Listing {
                 keys,
                 etag: Some(etag),
