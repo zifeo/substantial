@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 Release notes are also published on [GitHub Releases](https://github.com/zifeo/substantial/releases).
 
-## [0.7.0] - 2026-12-27
+## [0.7.0] - 2026-12-28
 
 Substantial 0.7.0 stores runs in SQLite and Postgres in every host, makes fewer and smaller store requests, tells a client why a run is blocked, and makes a Rust program almost half as large.
 
@@ -49,7 +49,7 @@ Substantial 0.7.0 stores runs in SQLite and Postgres in every host, makes fewer 
 
 - In a Wasm workflow, a `Permanent` error returned through `anyhow` is final, as in the Rust host. The step was tried again.
 - In a Wasm workflow, a duration that is not a whole number of milliseconds, once taken to the microsecond, raises `InvalidArgument`, as in every host. It was cut to the millisecond below.
-- A message no longer goes to a `receive` that the code gave up, dropped by `select!` in Rust or cancelled in Python: it was lost, in the loop the documentation gave as an example. In TypeScript, where a promise cannot be dropped, the reference says how to write that loop. A run in progress that lost a message so is blocked with `NonDeterminism`: reset it before the message.
+- A message no longer goes to a `receive` that the code gave up, dropped by `select!` in Rust or cancelled in Python: it was lost, in the loop the documentation gave as an example. In TypeScript, where a promise cannot be dropped, the reference says how to write that loop. A run in progress that lost a message so is blocked with `NonDeterminism`: cancel it, then reset it to the event before the message with `retry(keep=n)`.
 - A saga that goes on after the one around it failed, as beside a step that failed in `Promise.all` or `gather`, ends as any other. Its run was tried again without end, its steps repeated and no block told.
 - A saga that fails undoes the steps ended in the sagas still open inside it. They were left done.
 - `sleep_until` a time before 1970 fires at once, as any time that has passed, and a sleep past the year 9999 ends then. The run was tried again without end.

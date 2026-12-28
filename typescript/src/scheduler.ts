@@ -377,7 +377,7 @@ export class Shared {
    * `counts`, they stay unread: a compression carries those no `receive` took. */
   bind(names: string[], handler: Handler, counts = false): void {
     const past = this.expect(makeCall({ case: "bind", value: { names, counts } }), "messages");
-    // § aeby9bgqd@dnmtk
+    // § aeby9bgqd@tdnrv
     try {
       for (const m of past.messages) handler(m);
     } catch (e) {

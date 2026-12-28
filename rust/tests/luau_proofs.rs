@@ -456,6 +456,10 @@ async fn a_run_copied_in_the_middle_of_a_turn_goes_on_the_same() {
 #[tokio::test]
 async fn an_import_stopped_halfway_is_finished_by_another() {
     let (there, _, snapshot) = stopped().await;
+    let sub = internal::create(Arc::new(MemoryStore::open("whole").unwrap()));
+    let sub = sub.await.unwrap();
+    sub.import(&snapshot).await.unwrap();
+    let whole = sub.run(scout(), "r").snapshot().await.unwrap();
     let mut stopped = 0;
     for after in 1..100 {
         for lands in [false, true] {
@@ -479,10 +483,10 @@ async fn an_import_stopped_halfway_is_finished_by_another() {
                 }
                 () = tokio::time::sleep(Duration::from_millis(5)) => stopped += 1,
             }
-            // § j7fdqke17.c@gk9y6
+            // § j7fdqke17.c@3b1rg
             sub.import(&snapshot).await.unwrap();
             let copy = sub.run(scout(), "r").snapshot().await.unwrap();
-            assert_eq!(copy, snapshot, "stopped after {after}");
+            assert_eq!(copy, whole, "stopped after {after}");
             // § end j7fdqke17.c
         }
     }

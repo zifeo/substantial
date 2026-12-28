@@ -228,7 +228,7 @@ export class Run<O = unknown> {
 
   static {
     endedOf = (run, last) => run.#ended(last);
-    raiseBlockOf = (run) => run.#raiseIfBlocked();
+    raiseBlockOf = async (run) => run.#raiseBlocked(await run.#state());
     timedOutOf = async (run, timeout) => run.#timedOut(timeout, await run.#blocked());
   }
 
@@ -252,7 +252,7 @@ export class Run<O = unknown> {
       prefix: "",
       chain,
       name: checkSentName(name),
-      // § one h8wg39cct.a@z9dyj
+      // § one h8wg39cct.a@smy7v
       value: jsonValue(encodeMessage(value)),
       // § one wtwx1e769.a@0hx4r
       id: id ?? ord,
@@ -306,10 +306,10 @@ export class Run<O = unknown> {
     return state.value;
   }
 
-  async #raiseIfBlocked(signal?: AbortSignal): Promise<void> {
-    const { run, blocked } = await this.#state(signal);
+  /** Throws `RunBlocked` if a bug of its code blocks the run that `state` reads. */
+  #raiseBlocked({ run, blocked }: { run: string; blocked?: layout.Blocked | undefined }): void {
     if (blocked === undefined) return;
-    // § hzew2nw4v.a@84ffr
+    // § hzew2nw4v.a@amjj0
     if (blocked.error === undefined || blocked.retryAt === undefined) {
       throw new ProtocolError(`run ${run} blocked without its error`);
     }
@@ -458,7 +458,7 @@ export class Run<O = unknown> {
     const timedOut = () => this.#timedOut(timeout, blocked);
     // Cuts the whole wait at the deadline: the read or listing in flight is abandoned, and no
     // other starts.
-    // § hnjtggsx7@ra7jk
+    // § hnjtggsx7@ezq0r
     const cut = new AbortController();
     const expired = new Promise<never>((_, reject) => {
       cut.signal.addEventListener("abort", () => reject(cut.signal.reason), { once: true });
@@ -522,17 +522,17 @@ export class Run<O = unknown> {
     let unwatch: (() => void) | undefined;
     try {
       for (;;) {
-        // § y025f8qen@rmyhq
+        // § y025f8qen@gnywp
         if (!same || ended === undefined) {
-          // § y025f8qen.b@xx89w
+          // § y025f8qen.b@ztcw8
           const read = await this.#ended(last, head, signal);
           head = undefined;
           if (read.done) return read.value as O;
           // § end y025f8qen.b
           ended = read;
           last = ended.run;
-          // § one y025f8qen.j@qdrcr
-          if (raises) await this.#raiseIfBlocked(signal);
+          // § one y025f8qen.j@0n271
+          if (raises) this.#raiseBlocked(ended);
         }
         same = false;
         const { resultKey } = ended;
@@ -546,7 +546,7 @@ export class Run<O = unknown> {
           deadline === undefined ? Number.POSITIVE_INFINITY : deadline - performance.now();
         if (left <= 0) throw timedOut();
         const { store } = this.#ns;
-        // § y025f8qen.h@77982
+        // § y025f8qen.h@1e4t8
         const pause = delay(store.capabilities.wait ? left : Math.min(wait, left));
         // Ends the waiting listings once the race is settled, as Python cancels them.
         const settled = new AbortController();
@@ -558,14 +558,14 @@ export class Run<O = unknown> {
         if (store.capabilities.wait) {
           // The first listing waits for nothing: it takes the etag the next one waits on, and the
           // read after it sees any commit that landed before it.
-          // § one hnjtggsx7.a@x0ncg
+          // § one hnjtggsx7.a@qwb91
           const over = AbortSignal.any([settled.signal, signal]);
           const listed = changed(store, resultKey, etag, !raises, over);
           ends.push(
             listed.then((next) => {
               same = next.etag === etag;
               etag = next.etag;
-              // § y025f8qen.f@g21rf
+              // § y025f8qen.f@spaev
               // A head from a listing that saw no change could reach a read the deadline forces.
               head = same || next.value === undefined ? undefined : [resultKey, next.value];
             }),
@@ -579,7 +579,7 @@ export class Run<O = unknown> {
           settled.abort();
         }
         if (written) {
-          // § y025f8qen.i@bghvn
+          // § y025f8qen.i@b14y6
           written = false;
           same = false;
           // The listing may have answered with the head before the end.
@@ -604,8 +604,8 @@ export class Run<O = unknown> {
     const result = outcomeOf("result", await this.#ns.plan(input, read, signal), "result").result;
     switch (result.case) {
       case "notEnded":
-        return { done: false, run: result.value.run, resultKey: result.value.resultKey };
-      // § one hnjtggsx7.a@968g9
+        return { done: false, ...result.value };
+      // § one hnjtggsx7.a@et9gz
       case "noChain":
         throw this.#notFound();
       case "failed":

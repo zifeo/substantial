@@ -99,7 +99,7 @@ What every verb does to the store, how many round trips it waits for, what happe
 | `retry`, a failure that ran undos: `InvalidArgument` | 0 | 1 | 0 | 0 | 1 | get the head, whose last segment holds an undo |
 
 - **Reading by id.** Every verb reads one key, `runs/<id>`: the chain's head for a chain's id; for a later run's id, its pointer then the chain's head, 1 GET more, or its archive once the chain went past it. No listing follows a chain.
-- **`result` polls.** Each poll gets the head, one key. The interval doubles from 10 ms up to 30 s, in every host: polls at 0, 10, 30, 70, 150, 310, 630, 1,270, 2,550, 5,110, 10,230, 20,470 and 40,950 ms, then every 30 s, `13 + floor((T - 40.95) / 30)` polls in `T` seconds past 41 s (measured: 10 in 6 s). A chain removed by its expiry ends the wait with `RunNotFound` at the next poll. **Waiting an hour costs 131 GET, $0.000052 on S3; a day 2,891 GET, $0.0012.** On a store whose listings wait, `result` does not poll (see [Stores whose listings wait](#stores-whose-listings-wait)).
+- **`result` polls.** Each poll gets the head, one key. The interval doubles from 10 ms up to 30 s, in every host: polls at 0, 10, 30, 70, 150, 310, 630, 1,270, 2,550, 5,110, 10,230, 20,470 and 40,950 ms, then every 30 s, `13 + floor((T - 40.95) / 30)` polls in `T` seconds past 41 s (measured: 10 in 6 s). A chain removed by its expiry ends the wait with `RunNotFound` at the next poll. **Waiting an hour costs 131 GET, $0.000052 on S3; a day 2,891 GET, $0.0012.** On a store whose listings wait, `result` does not poll (see [Stores whose listings wait](#stores-whose-listings-wait)). With a timeout, one more get just before it tells what blocks the run. `raise_on_block` adds none where listings do not wait; where they do, it reads the head at each of its commits.
 - **`result(max_interval=)`** caps the interval at `max_interval` instead of 30 s: a longer cap costs fewer GET on a long wait, and sees the end up to `max_interval` after it is written:
 
   | `max_interval` | GET in an hour | GET in a day | A day on S3 |
@@ -192,12 +192,13 @@ What each call adds, at `commit_every` 0, on top of the open and the commit of i
 | `send` from a workflow | 1 + 1 | 1 | 0 | 0 | before the commit, get the chain's head; after it, the message's due entry and the cas that clears the pending. To a chain that ended or does not exist, `RunEnded` or `RunNotFound` at the call, 1 GET, and nothing created |
 | `publish` | 0 | 0 | 0 | 0 | the value rides in the head's cas of the commit |
 | `poll`, a try not ready | 3 | 0 | 0 | 1 | a step and a sleep: each try is a wakeup of its own, the lease, the timer's due entry and the suspension's cas, the served entry deleted, measured; the try that is ready ends it as a step does |
-| `schedule`, a fire | 3 | 0 | 0 to 3 | 0 | the plan's step, the fire and the body's step, each landing in a progress commit, the published value in the head; measured from the fire's timer to the next suspension, the body running one step: PUT 6 (5 cas), LIST 0, DELETE 1, a wakeup, the lease, 3 progress commits (the plan's step, the fire, the body's step), the next timer's due entry, the suspension's cas |
+| `schedule`, a fire | 3 | 0 | 0 to 3 | 0 | the plan's step, the fire and the body's step, each landing in a progress commit, the published value in the head; measured from the fire's timer to the next suspension, the body running one step: PUT 6 (5 cas), LIST 1, DELETE 1, a wakeup, the lease, 3 progress commits (the plan's step, the fire, the body's step), the next timer's due entry, the suspension's cas |
 | `iterate` | 0 | 0 | 0 | 0 | no operation per iteration; a continuation when the history passes `continue_as_new_after` |
 | `continue_as_new` | 4 | 0 | 0 | 1 | 4 writes: the next run's wakeup, the head with the next run (a cas), the archive, the pointer; the next run is replayed in the same wakeup, its first write clearing the pending, and its wakeup deleted with the served one; its end, two-phase, writes the pointer's expiry too, 2 cas more |
 | `c.result(chain)` | 1 | 2 | 0 | 0 | before the commit: get the chain's head, create `watch/<chain>/<own chain>`, get the head again, which catches an end written meanwhile. A chain that ended answers at once, 1 GET; no chain or a removed one raises `RunNotFound`, 1 GET. The end's message then wakes the run, as a child's does. The same chain again in the run costs nothing |
 | `child.cancel` | 1 + 1 | 1 | 0 | 0 | as a `send` from a workflow to the child: before the commit, get the child's head; after it, the `substantial.cancel` message and the cas that clears the pending. A child that ended raises `RunEnded` at the call, 1 GET. Then the child pays a cancelled end |
 | an end that cancels children: `cancel`, from inside or a client, or a completed or failed end whose chain started a child it left running | 1 per running child not abandoned | 1 per child | 0 | 0 | the end writes its head pending, reads each child's head and sends each running child not started with `abandon` `substantial.cancel`, then clears the pending with its expiry. Each child pays a cancelled end, PUT 3 (2 cas), GET 1, LIST 1, DELETE 2, whose notice wakes the ended parent: it reads its head, lists its watchers again and deletes the notice and its entry, GET 1, LIST 1, DELETE 2, writing nothing. Measured the same for a completed, a failed and a cancelled end, with 1 and 3 children |
+| `c.child(chain)` | 0 | 0 or 1 | 0 | 0 | nothing for a child whose end this chain did not consume; for one whose end an earlier run consumed, its head |
 | `rollback`, saga, undo | 0 | 0 | 0 | 0 | an undo is a step; the undos of a rollback ride in its end commit |
 
 ## Retention and expiry
@@ -220,7 +221,7 @@ Each line is one wakeup, a worker serving 1 workflow. PUT counts creates and cas
 | 1 step | start to end | 2 | 2 | 1 | 1 | 1 | 5 | 5 |
 | 3 steps | start to end | 4 | 4 | 1 | 1 | 1 | 7 | 7 |
 | 3 steps of 1.1 s | start to end | 4 | 4 | 1 | 3 | 1 | 9 | 9 |
-| 3 steps, sleep, end | start: 3 steps, suspend | 5 | 4 | 1 | 0 | 1 | 7 | 7 |
+| 3 steps, sleep, end | start: 3 steps, suspend | 5 | 4 | 1 | 1 | 1 | 8 | 8 |
 | | timer: end | 1 | 1 | 0 | 1 | 1 | 3 | 3 |
 | receive, 2 steps, end | start: an empty segment, the rest marker | 2 | 1 | 1 | 0 | 1 | 4 | 4 |
 | | message: 2 steps, end | 3 | 3 | 1 | 1 | 2 | 7 | 7 |
@@ -254,8 +255,8 @@ Each line is one wakeup, a worker serving 1 workflow. PUT counts creates and cas
 | | a chain already ended: register, end | 1 | 1 | 2 | 1 | 1 | 5 | 5 |
 | a watched run continues as new | continue, carry the watcher | 5 | 2 | 1 | 0 | 2 | 8 | 7 |
 | | next run: end, tell the watcher | 4 | 3 | 2 | 1 | 3 | 10 | 10 |
-| a step, then a bug of the code, fixed | start: blocked, nothing recorded, the head's block, the due entry of the backoff, the marker | 4 | 2 | 1 | 0 | 1 | 6 | 5 |
-| | after the fix: end, delete the marker | 2 | 2 | 0 | 1 | 2 | 5 | 4 |
+| a step, then a bug of the code, fixed | start: the step recorded, the head's block, the due entry of the backoff, the marker | 5 | 3 | 1 | 0 | 1 | 7 | 6 |
+| | after the fix: end, delete the marker | 1 | 1 | 0 | 1 | 2 | 4 | 3 |
 
 A wakeup on the worker that served the chain's last one gets nothing it holds: the head's GET appears only at a chain's first wakeup there, and not even then for a child whose head that worker created. A polling loop, one step then a sleep per iteration, one segment per iteration: the wakeup of each iteration costs PUT 3 (2 cas: the lease and the suspension; the timer's due entry), DELETE 1, 4 round trips; on a worker that does not hold the head, also GET 1. When the history reaches `continue_as_new_after` segments, the next wakeup continues before its step and runs the next run's first iteration in place: PUT 7 (3 cas), DELETE 2, 8 round trips. The test runs it with a threshold of 8 segments, and checks every wakeup against this formula.
 
@@ -341,9 +342,9 @@ Start, 3 steps, a 1-day sleep, complete; 10,000 runs a month, each kept 30 days 
 | Per run | PUT | GET | LIST | DELETE |
 |---|---|---|---|---|
 | client `start` | 2 | 0 | 0 | 0 |
-| wakeup 1: 3 steps, suspend (4 cas) | 5 | 1 | 0 | 1 |
+| wakeup 1: 3 steps, suspend (4 cas) | 5 | 1 | 1 | 1 |
 | wakeup 2: timer, end (1 cas) | 1 | 0 | 1 | 1 |
-| scans, 3, one per wakeup and one for the messages the commits did not list | 0 | 0 | 3 | 0 |
+| scans, 2, one per wakeup | 0 | 0 | 2 | 0 |
 | **total** | **8** | **1** | **4** | **2** |
 
 10,000 runs: 120,000 PUT and LIST, $0.60; 10,000 GET, $0.004. **$0.60 a month**, plus the fleet. With 3 workers serving the workflow, its timer's wakeup runs no step, so each of the two others that read the head before the first commit replays it and its cas answers mismatch (see [Several workers](#several-workers)), plus the fleet of 3. If another worker serves the second wakeup, it gets the head: 1 GET more per run, $0.004 a month. A client waiting on `result()` through the day would add 2,891 GET, about $0.0012 per run, $12 a month.
@@ -402,7 +403,7 @@ Measured with small values (an integer per step, an empty input):
 | polling loop | the archive of each continued run, about 110 bytes per segment, and the head of the current one | |
 
 - A value is stored once, in the segment that records it, and the latest value published under each key once more in the head; a run's input in its start, in the head and in its archive.
-- **Each commit uploads the head whole.** A head is bounded by `continue_as_new_after`, 8 MiB: on S3 a commit is one PUT whatever its size, so the request cost does not change, but a head near the bound uploads about 8 MiB per commit.
+- **Each commit uploads the head whole.** A head is bounded by `continue_as_new_after`, 8 MiB: on S3 a commit is one PUT whatever its size, so the request cost does not change, but a head near the bound uploads about 8 MiB per commit. It also holds what the chain carries from its earlier runs: the messages their code did not read, up to 1,000 within 4 MiB, and what tells an import a copy it goes on from, about 12 KB at most.
 - **Versioned buckets.** Each cas leaves the head before it as a noncurrent version, which the lifecycle rules of I-16 remove: a bucket with versioning on keeps up to a few of them per chain for about a day.
 - The examples above, at S3 Standard: 10,000 simple runs add 3.6 MB a month; the cron, about 110 KB per 1,000 iterations, 1 MB a month, plus `V` per poll for a poll value of `V` bytes (1 KiB a poll adds about 8.4 MiB a month); 100,000 orders add 39 MB a month. Each GB kept costs $0.023 a month, so storage stays below a cent a month for these examples. With the default `retention` a namespace holds about the runs of the last 30 days and stops growing after the first month.
 

@@ -547,6 +547,14 @@ def _open_plan() -> plan.PlanInput:
     return plan.PlanInput(open=plan.OpenPlan(prefix="", probe=_probe()))
 
 
+def _raise_blocked(state: plan.RunState.Of | plan.RunResult.NotEnded) -> None:
+    """Raises `RunBlocked` if a bug of its code blocks the run that `state` reads."""
+    if state.HasField("blocked"):
+        # § hzew2nw4v.a@t9akz
+        error, retry_at = state.blocked.error, state.blocked.retry_at
+        raise RunBlocked(state.run, Failure.from_proto(error), _datetime(retry_at))
+
+
 class Run[R]:
     """A handle on a chain: `send`, `result`, `status`, `cancel`, `history` and `retry` act on its
     last run."""
@@ -747,11 +755,7 @@ class Run[R]:
         return decode_json(value)
 
     async def _raise_if_blocked(self) -> None:
-        state = await self._state()
-        if state.HasField("blocked"):
-            # § hzew2nw4v.a@509kt
-            error, retry_at = state.blocked.error, state.blocked.retry_at
-            raise RunBlocked(state.run, Failure.from_proto(error), _datetime(retry_at))
+        _raise_blocked(await self._state())
 
     async def _blocked(self) -> Failure | None:
         state = await self._state()
@@ -807,32 +811,32 @@ class Run[R]:
                         if ended:
                             return value
                         last = value.run
-                        # § one y025f8qen.j@sd0xc
+                        # § one y025f8qen.j@2yyw1
                         if raise_on_block:
-                            await self._raise_if_blocked()
+                            _raise_blocked(value)
                     if written is None:
                         # An end written since the read above is seen by the next one, which the
                         # first wait is too short to hold back.
                         written = value.result_key, await ends.watch(value.result_key)
-                    # § one y025f8qen.h@k8v67
+                    # § one y025f8qen.h@rfvrn
                     if self._sub._store.capabilities.wait:
                         # The first listing waits for nothing: it takes the etag the next one
                         # waits on, and the read after it sees any commit that landed before it.
-                        # § one hnjtggsx7.a@66v0v
+                        # § one hnjtggsx7.a@c5x2j
                         listed, inlined = await self._listing_changed(
                             value.result_key, etag, died, written[1], ending=not raise_on_block
                         )
                         same, etag = listed == etag, listed
-                        # § y025f8qen.f@pfmn1
+                        # § y025f8qen.f@ewpr5
                         head = None if same or inlined is None else (value.result_key, inlined)
                     else:
                         await self._first(died, written[1], timeout=delay)
-                        # § y025f8qen@0yvnk
+                        # § y025f8qen@8gs88
                         delay = min(delay * 2, cap)
                     if died.done():
                         raise died.result()
                     if written[1].is_set():
-                        # § y025f8qen.i@xee5q
+                        # § y025f8qen.i@tsmyx
                         written[1].clear()
                         # The listing may have answered with the head before the end.
                         same, head = False, None

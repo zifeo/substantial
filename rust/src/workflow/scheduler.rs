@@ -315,16 +315,21 @@ impl Shared {
             Err(Error::NonDeterminism(message)) => {
                 let message = format!("{message}; {NEW_VERSION}");
                 state.diverged = Some(message.clone());
-                state.waits.clear();
+                let waits = std::mem::take(&mut state.waits);
+                // Dropped unlocked, as in `release`.
+                drop(state);
+                drop(waits);
                 Err(Error::NonDeterminism(message))
             }
             Err(Error::Core {
                 kind: ErrorKind::Ended,
                 ..
             }) => {
-                // § vkpvtd54g.a@ht36g
+                // § vkpvtd54g.a@hej8w
                 state.core_ended = true;
-                state.waits.clear();
+                let waits = std::mem::take(&mut state.waits);
+                drop(state);
+                drop(waits);
                 Err(history_too_large())
             }
             Err(e) => {
