@@ -193,11 +193,6 @@ impl<O> Run<O> {
         }
     }
 
-    async fn raise_if_blocked(&self) -> Result<()> {
-        let state = self.state().await?;
-        raise_blocked(state.run, state.blocked)
-    }
-
     /// The error that blocks the run, `None` when none does or the store does not tell.
     async fn blocked(&self) -> Option<Box<Failure>> {
         let error = self.state().await.ok()?.blocked?.error?;
@@ -306,7 +301,7 @@ impl<O> Run<O> {
                         .ok_or_else(|| Error::Protocol("ended without a result".into()))?;
                     (e.run, result)
                 }
-                run_result::Result::NotEnded(live) => return Ok(Ended::Live(live)),
+                run_result::Result::NotEnded(live) => return Ok(Ended::Live(Box::new(live))),
                 // § one hnjtggsx7.a@wb53e
                 run_result::Result::NoChain(_) => return Err(self.not_found()),
                 run_result::Result::Failed(f) => return Err(Error::StoreError(f.message)),
@@ -368,7 +363,7 @@ fn raise_blocked(run: String, blocked: Option<layout::Blocked>) -> Result<()> {
 enum Ended<O> {
     Value(O),
     /// The run to poll next, and its chain's head to wait on.
-    Live(run_result::NotEnded),
+    Live(Box<run_result::NotEnded>),
 }
 
 pub(super) fn not_found(chain: &str) -> Error {
@@ -684,7 +679,7 @@ async fn settled<T: DeserializeOwned>(
         Ok(Ended::Value(value)) => Ok(value),
         Ok(Ended::Live(live)) => {
             if raise_on_block {
-                run.raise_if_blocked().await?;
+                raise_blocked(live.run.clone(), live.blocked.clone())?;
             }
             match timeout {
                 Some(_) => Err(Error::WaitTimeout {
