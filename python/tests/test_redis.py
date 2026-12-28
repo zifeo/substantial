@@ -419,7 +419,7 @@ async def test_a_waiting_listing_on_a_closed_store_fails_at_once() -> None:
 
 
 async def test_no_cap_on_connections() -> None:
-    # § x2qrbh9jk.c@j7tnz
+    # § x2qrbh9jk.c@nj2xw
     store = open_store(require_redis("redis"), None)
 
     async def attempts_of_a_get(key: str) -> int:
@@ -430,20 +430,19 @@ async def test_no_cap_on_connections() -> None:
     first = await store.list("held/", start_after=None, max_keys=1, wait=ListWait(0))
     held = [
         asyncio.create_task(
-            store.list(f"held/{i}/", start_after=None, max_keys=1, wait=ListWait(5, first.etag))
+            store.list(f"held/{i}/", start_after=None, max_keys=1, wait=ListWait(20, first.etag))
         )
         for i in range(110)
     ]
     await asyncio.sleep(0.5)
-    started = time.monotonic()
-    async with asyncio.timeout(1):
+    # Far within the listings held, however slow the machine is to open the connections.
+    async with asyncio.timeout(10):
         assert await store.get("held/k") is None
         assert isinstance(await store.create("held/k", b"k", expiry=None), Created)
         # More commands in flight at once than redis-py's pool holds unless given a size, each
         # answered at its first attempt.
         gets = await asyncio.gather(*(attempts_of_a_get(f"other/{i}") for i in range(150)))
         assert gets == [1] * 150
-    assert time.monotonic() - started < 1
     assert not any(task.done() for task in held)
     for task in held:
         task.cancel()
