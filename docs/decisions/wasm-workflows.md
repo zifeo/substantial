@@ -94,7 +94,7 @@ A Wasm workflow that loops forever would hold its replay's task, and one that al
 
 - (a) An instance whose memory would grow past its bound traps.
 
-- (b) The workflow code traps once it runs past its time without calling a verb, its time counted anew as each verb that its history records, or wait, returns to it, so the runner's own time in such a call, and a replay's calls of its history, count nothing of it, and a loop of calls that record nothing ends.
+- (b) The workflow code traps once it runs past its time without calling a verb, its time counted anew as each verb that its history records returns to it, a wait that heard something among them, so the runner's own time in such a call, and a replay's calls of its history, count nothing of it, and a loop of calls that record nothing ends.
 
 - (c) A step attempt yields to its worker at each tick of the epoch clock, so that its timeout abandons it as it abandons any step.
 

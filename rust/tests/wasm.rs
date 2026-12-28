@@ -721,7 +721,7 @@ async fn a_wasm_workflow_past_its_bounds_traps_and_its_worker_goes_on() {
     let refused = start("refused").await.unwrap();
     let held = start("held").await.unwrap();
     let within = start("within").await.unwrap();
-    // § bjjzh59f9.b@gwafx
+    // § bjjzh59f9.b@1qeqv
     for past in [&code_time, &refused, &held] {
         let error = blocked(&sub, &workflow, past.chain()).await;
         assert_eq!(error.kind, "WasmTrap", "{}: {error:?}", ns.name);
@@ -1081,7 +1081,7 @@ async fn the_time_of_the_code_counts_anew_from_each_verb_it_calls() {
     let sub = internal::create(ns.store).await.unwrap();
     let workflow = module.workflow("bounds");
     let worker = script(&sub, workflow.clone()).start().unwrap();
-    // § bjjzh59f9.b@522tt
+    // § bjjzh59f9.b@98vd7
     let segments = serde_json::json!({"past": "segments", "spins": 50_000, "segments": 600});
     let segments = sub.start(&workflow, segments).id("segments").await.unwrap();
     let whole = serde_json::json!({"past": "segments", "spins": 30_000_000, "segments": 1});
@@ -1166,7 +1166,7 @@ async fn the_time_of_the_code_is_the_processors_and_not_the_clocks() {
     let worker = script(&sub, workflow.clone()).start().unwrap();
     let input = serde_json::json!({"past": "logged", "spins": 100_000});
     let run = sub.start(&workflow, input).id("logged").await.unwrap();
-    // § bjjzh59f9.b@thka8
+    // § bjjzh59f9.b@re8wt
     let ended = run.result().raise_on_block().timeout(LONG).await.unwrap();
     assert_eq!(ended, "logged");
     // § end bjjzh59f9.b

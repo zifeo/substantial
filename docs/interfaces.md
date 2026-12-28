@@ -1098,14 +1098,12 @@ In Rust a failure's type is the field `kind` of `Failure`, `type` being a keywor
 | Variant | Meaning |
 |---|---|
 | `Failed` | a call resolved with an error other than a step's |
-| `Code` | an error of the code that is no `substantial::Error`, such as an `anyhow::Error` of its own: it blocks the run |
+| `Code` | an error of the code that is no `substantial::Error`, such as an `anyhow::Error` of its own: it blocks the run. Its kind is `LuauError` for a bug of a Lua script, that is an error it raises itself, a mistake of its code or a bound it passes, and `WasmTrap` for a Wasm module that traps, or passes its memory or its code's time |
 | `Core` | a core error other than non-determinism and layout: `INVALID`, `ENDED`, `CORRUPT` |
 | `Trap` | the core trapped, a bug of the core; its instance is dropped |
 | `Module` | the core module could not be loaded: checksum, compilation, missing export |
 | `Protocol` | the core answered what the host does not expect at that point |
 | `Json` | a value that does not serialize or deserialize |
-| `LuauError` | a bug of a Lua script: an error it raises itself, a mistake of its code, a bound it passes |
-| `WasmTrap` | a Wasm module that traps, or passes its memory or its code's time |
 | `Io` | the host's own I/O outside a store, such as listening for signals |
 
 A worker leaves a run of a version it does not serve, or without a version when it serves only versions of its name, to other workers.

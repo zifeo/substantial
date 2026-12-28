@@ -190,12 +190,11 @@ pub(super) enum End {
 }
 
 /// A verb that may answer with nothing recorded.
-#[derive(Clone, Copy)]
 enum Reads {
     /// Of a condition of the code.
     Condition,
-    /// Of a chain, for the first time or not: only the first answer is recorded.
-    Chain { first: bool },
+    /// Of the chain of this name: only the first answer is recorded.
+    Chain(String),
 }
 
 /// A call of the code: its future until it ends, then its outcome until the code takes it.
@@ -226,8 +225,10 @@ pub(super) struct CodeState {
     delivered: Arc<Mutex<Vec<WitMessage>>>,
     /// How many times the code bound handlers.
     bound: u32,
-    /// The chains the code asked for, whose first answer is recorded.
-    asked: HashSet<String>,
+    /// The chains that answered the code.
+    answered: HashSet<String>,
+    /// The patches it asked for that its run has.
+    patches: HashSet<String>,
     /// What the run had consumed when a verb last answered.
     heard: u64,
     /// The sagas the code opened and did not end.
@@ -276,14 +277,16 @@ fn details_of(e: &Error) -> Option<serde_json::Value> {
 }
 
 impl CodeState {
-    // § bjjzh59f9.b@ywy2j
+    // § bjjzh59f9.b@w2e5j
     /// Whether the run recorded something for a call that answered `answer`.
     fn records(&mut self, reads: Option<Reads>, answer: &Result<String>) -> bool {
         let heard = self.ctx.heard();
         let consumed = std::mem::replace(&mut self.heard, heard) != heard;
         let news = match reads {
             None => true,
-            Some(Reads::Chain { first }) => first || consumed,
+            // A timeout is recorded by itself: the chain has not answered yet.
+            Some(Reads::Chain(_)) if matches!(answer, Err(Error::WaitTimeout { .. })) => true,
+            Some(Reads::Chain(chain)) => self.answered.insert(chain) || consumed,
             // One that did not hold saw its timeout pass.
             Some(Reads::Condition) => consumed || matches!(answer, Ok(held) if held == "false"),
         };
@@ -357,7 +360,7 @@ impl Module {
         input: serde_json::Value,
         time: Arc<CodeTime>,
     ) -> Result<serde_json::Value> {
-        // § c53nbqaa7.a@8658h
+        // § c53nbqaa7.a@2snps
         // The run's history names no module: the one given replays its code against it.
         let state = CodeState {
             ctx,
@@ -369,14 +372,15 @@ impl Module {
             time: time.clone(),
             delivered: Arc::default(),
             bound: 0,
-            asked: HashSet::new(),
+            answered: HashSet::new(),
+            patches: HashSet::new(),
             heard: 0,
             sagas: HashMap::new(),
         };
         let mut store = Store::new(&self.0.engine, state);
         store.limiter(|s| &mut s.memory);
         let (code_time, every_tick) = (self.0.code_time, 1);
-        // § bjjzh59f9.b@e84an
+        // § bjjzh59f9.b@0jdcj
         store.set_epoch_deadline(every_tick);
         store.epoch_deadline_callback(move |_| {
             Ok(match time.spent() > code_time {
@@ -385,15 +389,15 @@ impl Module {
             })
         });
         // § end bjjzh59f9.b
-        // § s3vk5gvsj@2kctw
+        // § s3vk5gvsj@5nypy
         let instance = self.0.code.instantiate_async(&mut store).await;
         // § end s3vk5gvsj
         let trap = |store: &mut Store<CodeState>, e: wasmtime::Error| {
-            // § jy9pjegjy.a@rh24t
+            // § jy9pjegjy.a@1y60r
             Error::Code(trapped(store.data_mut().panic.take(), &e))
         };
         let instance = instance.map_err(|e| trap(&mut store, e))?;
-        // § one jf9zy7nf7.a@jghbe
+        // § one jf9zy7nf7.a@k64qm
         let run = instance
             .get_typed_func::<(String,), (std::result::Result<String, End>,)>(
                 &mut store,
@@ -401,7 +405,7 @@ impl Module {
             )
             .map_err(|e| Error::ConfigError(format!("the module's run: {e:#}")))?;
         let input = serde_json::to_string(&input)?;
-        // § one gmrzmgpca@3qqez
+        // § one gmrzmgpca@6ngvv
         match run.call_async(&mut store, (input,)).await {
             Ok((Ok(output),)) => Ok(module_value(&output)?),
             Ok((Err(End::Failed(f)),)) => Err(store.data_mut().ended_with(f)),
@@ -424,7 +428,7 @@ async fn wait(
         wasmtime::bail!("a wait on no call, which nothing would end");
     }
     // § end gtezqzzdn.c
-    // § gtezqzzdn@05wkg
+    // § gtezqzzdn@dsg8b
     let ended = std::future::poll_fn(|cx| {
         let mut ended = Vec::new();
         for (i, call) in calls.iter().enumerate() {
@@ -433,7 +437,7 @@ async fn wait(
                 Ok(pending) => pending,
                 Err(e) => return Poll::Ready(Err(wasmtime::Error::from(e))),
             };
-            // § gtezqzzdn.c@bykex
+            // § gtezqzzdn.c@a7mn0
             if pending.future.is_none() && pending.ended.is_none() {
                 return Poll::Ready(Err(wasmtime::format_err!(
                     "a wait on a call already taken, which nothing would end"
@@ -443,19 +447,19 @@ async fn wait(
             if let Some(future) = pending.future.as_mut()
                 && let Poll::Ready(outcome) = future.as_mut().poll(cx)
             {
-                let reads = pending.reads;
+                let reads = pending.reads.take();
                 pending.future = None;
                 news |= state.records(reads, &outcome);
                 let pending = state.table.get_mut(call).expect("found above");
                 pending.ended = Some(outcome);
             }
             let pending = store.data().table.get(call).expect("found above");
-            // § one gtezqzzdn.b@62dpy
+            // § one gtezqzzdn.b@tgk56
             if pending.ended.is_some() {
                 ended.push(u32::try_from(i).expect("a wait names fewer than 2^32 calls"));
             }
         }
-        // § one mnzvwcyf2@ywbr0
+        // § one mnzvwcyf2@s765r
         match ended.is_empty() && !(heard && store.data().ctx.heard() != before) {
             true => Poll::Pending,
             false => Poll::Ready(Ok(ended)),
@@ -463,7 +467,7 @@ async fn wait(
     })
     .await?;
     // § end gtezqzzdn
-    // § one bjjzh59f9.b@p0020
+    // § one bjjzh59f9.b@27krm
     // A wait that ended tells nothing by itself: one on a condition that holds ends at once.
     if news || store.data().ctx.heard() != before {
         store.data().time.recorded();
@@ -485,8 +489,7 @@ async fn read(
     chain: String,
     future: impl Future<Output = Result<String>> + Send + 'static,
 ) -> wasmtime::Result<(Resource<ModuleCall>,)> {
-    let first = store.data_mut().asked.insert(chain);
-    made(store, Some(Reads::Chain { first }), future).await
+    made(store, Some(Reads::Chain(chain)), future).await
 }
 
 async fn made(
@@ -498,12 +501,12 @@ async fn made(
     // § gtezqzzdn.a@y6a9s
     let first = std::future::poll_fn(|cx| Poll::Ready(future.as_mut().poll(cx))).await;
     // § end gtezqzzdn.a
-    // § bjjzh59f9.b@3fs10
+    // § bjjzh59f9.b@a9shy
     // From the return to the code: the runner's own time in the call is not the code's. What a verb
     // refuses, or answers with nothing recorded, is, or a loop of it would never end.
-    let recorded = match &first {
-        Poll::Ready(answer) => store.data_mut().records(reads, answer),
-        Poll::Pending => reads.is_none(),
+    let (recorded, reads) = match &first {
+        Poll::Ready(answer) => (store.data_mut().records(reads, answer), None),
+        Poll::Pending => (reads.is_none(), reads),
     };
     if recorded {
         store.data().time.recorded();
@@ -544,7 +547,7 @@ async fn step(
         store.data().module.clone(),
     );
     // The arguments cross to the step's instance: checked here, as every value is.
-    // § ea0fw6qrw@gzs6s
+    // § ea0fw6qrw@n9p0q
     let given = match module_value(&args) {
         Ok(given) => given,
         Err(e) => {
@@ -883,6 +886,9 @@ pub(super) fn linker(
     i.func_wrap("patched", |mut store, (id,): (String,)| {
         let state = store.data_mut();
         let patched = state.ctx.patched(&id);
+        if matches!(patched, Ok(true)) && state.patches.insert(id) {
+            state.time.recorded();
+        }
         Ok((patched.map_err(|e| state.raise(e)),))
     })?;
     i.func_wrap_async(
@@ -1018,7 +1024,7 @@ pub(super) fn linker(
             Ok(())
         },
     )?;
-    // § mry4d64zv.a@03ek1
+    // § mry4d64zv.a@je1gy
     let mut attempt = linker.instance(&named(ATTEMPT))?;
     for name in ["step-key", "charge", "heartbeat"] {
         attempt.func_new(name, move |_, _, _, _| {

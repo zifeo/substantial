@@ -58,11 +58,26 @@ pub(super) const NAMES: [&str; 28] = [
 /// The verbs that may answer with nothing recorded.
 const READS: [&str; 3] = ["child", "result", "wait_until"];
 
-/// Whether what `verb` answered is news to the run: the others of `READS` may have recorded nothing.
-fn news(host: &Host, verb: &str, first: bool, answer: &Result<Value>) -> bool {
-    // A `wait_until` that did not hold saw its timeout pass.
-    let passed = verb == "wait_until" && matches!(answer, Ok(Value::Bool(false)));
-    !READS.contains(&verb) || first || passed || host.heard()
+/// The names a verb answered for: only its first answer of one is recorded.
+type Answered = Mutex<HashSet<String>>;
+
+/// Whether what `verb` answered is news to the run: those of `READS` may have recorded nothing.
+fn news(
+    host: &Host,
+    verb: &str,
+    chain: Option<String>,
+    answered: &Answered,
+    answer: &Result<Value>,
+) -> bool {
+    let heard = host.heard();
+    let new = match (verb, answer) {
+        // One that did not hold saw its timeout pass.
+        ("wait_until", answer) => matches!(answer, Ok(Value::Bool(false))),
+        // Recorded by itself: the chain has not answered yet.
+        (_, Err(Error::WaitTimeout { .. })) => false,
+        _ => chain.is_some_and(|c| answered.lock().expect("never poisoned").insert(c)),
+    };
+    !READS.contains(&verb) || new || heard
 }
 
 type Answer = BoxFuture<'static, Result<Value>>;
@@ -140,18 +155,13 @@ impl Verbs<'_> {
         F: Fn(&Host, A) -> mlua::Result<Answer> + Send + Sync + 'static,
     {
         let (host, verb) = (self.host.clone(), name.to_owned());
-        // The chains asked for, whose first answer is recorded.
-        let asked: Arc<Mutex<HashSet<String>>> = Arc::default();
+        let answered: Arc<Answered> = Arc::default();
         let function = self
             .lua
             .create_async_function(move |lua: Lua, args: MultiValue| {
                 let host = host.within(&lua);
                 let chain = args.front().and_then(|a| a.as_string()?.to_str().ok());
-                let first = (READS.contains(&&*verb) && verb != "wait_until")
-                    && chain.is_some_and(|c| {
-                        let mut asked = asked.lock().expect("never poisoned");
-                        asked.insert(c.to_owned())
-                    });
+                let (chain, answered) = (chain.map(|c| c.to_owned()), answered.clone());
                 let args = A::from_lua_multi(args, &lua);
                 let started = (host.check(&lua, &verb)).and_then(|()| start(&host, args?));
                 // The instance holds the futures of its verbs: one holding the instance would keep
@@ -159,7 +169,7 @@ impl Verbs<'_> {
                 let (weak, verb, waiting) = (lua.weak(), verb.clone(), host.clone());
                 waiting.waits(&lua, async move {
                     let answer = started?.await;
-                    if recorded(&answer, news(&host, &verb, first, &answer)) {
+                    if recorded(&answer, news(&host, &verb, chain, &answered, &answer)) {
                         host.time.recorded();
                     }
                     to_lua(&weak.upgrade(), &host.objects, &answer.map_err(raise)?)
@@ -190,7 +200,7 @@ fn done(what: Result<()>) -> Result<Value> {
 
 /// Adds the verbs of the context to `context`, with the steps of `script`, and those of a child,
 /// which take its chain first, to `child`; to `prelude`, what it alone calls.
-// § one xvqmavert@dy8kd
+// § one xvqmavert@02m4h
 pub(super) fn add(
     lua: &Lua,
     host: &Host,
@@ -212,8 +222,13 @@ pub(super) fn add(
         host.time.recorded();
         Ok(())
     })?;
-    c.at_once("patched", |_, host, id: String| {
-        host.ctx.patched(&id).map_err(raise)
+    let patches = Answered::default();
+    c.at_once("patched", move |_, host, id: String| {
+        let patched = host.ctx.patched(&id).map_err(raise)?;
+        if patched && patches.lock().expect("never poisoned").insert(id) {
+            host.time.recorded();
+        }
+        Ok(patched)
     })?;
     c.at_once("iterate", iterate)?;
     context.raw_set("all", side_by_side(lua, host, Until::All)?)?;
@@ -236,7 +251,7 @@ pub(super) fn add(
     // The prelude's `poll` and `schedule` run the loop, and these answer what it needs.
     c.at_once("poll", |_, _, options: Option<Table>| {
         let options = Options::new(options, &["every", "timeout"])?;
-        // § one c5kkpjdz5@eh4ca
+        // § one c5kkpjdz5@q0zk1
         let duration = |name: &str| {
             let given = options.get::<f64>(name, "number")?;
             given.ok_or_else(|| invalid(format!("c:poll needs the option {name}, in seconds")))
@@ -400,13 +415,13 @@ pub(super) fn add(
         c.waits(name, move |host, args: MultiValue| {
             let args = arguments(&host.objects, &args)?;
             let given = serde_json::to_vec(&args).map_err(|e| invalid(e.to_string()))?;
-            // § one xvqmavert.b@j6ypg
+            // § one xvqmavert.b@ewmex
             let body =
                 (step.body)(args.clone()).map_err(|e| invalid(format!("c:{called}: {e}")))?;
             let mut attempts = host.ctx.step_of::<Value>(&called, given, body);
             if let Some((takes, undo)) = step.undo.clone() {
                 attempts = attempts.undo_of(move |value| {
-                    // § one a5c1mfs8d@rbedn
+                    // § one a5c1mfs8d@85q3b
                     let given = [value].into_iter().chain(args.iter().cloned());
                     let body = undo(given.take(takes).collect());
                     body.unwrap_or_else(|e| refusing(failure("Json", e, false)))
