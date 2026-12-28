@@ -1,0 +1,55 @@
+[workspace]
+members = ["substantial"]
+exclude = ["guests/shell"]
+
+[package]
+name = "guestbox"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+license = "MPL-2.0"
+repository = "https://github.com/zifeo/substantial"
+publish = false
+description = "Runs a script of an unknown author as a machine of turns, within bounds"
+
+[features]
+# Compiles a guest for this machine, with Cranelift. Without it the crate runs guests compiled before.
+compile = ["wasmtime/cranelift", "wasmtime/parallel-compilation"]
+# Compiles it for the machines of other architectures too.
+cross = ["compile", "wasmtime/all-arch"]
+# The tool that snapshots a guest once started.
+prepare = ["compile", "dep:wasmtime-wasi", "dep:wasmtime-wizer", "dep:tokio"]
+
+[dependencies]
+cpu-time = "1"
+rand_chacha = { version = "0.9", default-features = false }
+serde = { version = "1", features = ["derive"] }
+# Without `float_roundtrip`, a double may be read as its neighbor.
+serde_json = { version = "1", features = ["float_roundtrip"] }
+thiserror = "2"
+wasmtime = { version = "52.0.1", default-features = false, features = ["runtime", "std", "async", "gc", "gc-drc"] }
+
+[dependencies.tokio]
+version = "1"
+features = ["rt", "macros"]
+optional = true
+
+[dependencies.wasmtime-wasi]
+version = "52.0.1"
+default-features = false
+features = ["p1"]
+optional = true
+
+[dependencies.wasmtime-wizer]
+version = "52.0.0"
+default-features = false
+features = ["wasmtime"]
+optional = true
+
+[[bin]]
+name = "guestbox-prepare"
+path = "src/bin/prepare.rs"
+required-features = ["prepare"]
+
+[profile.dev.package."*"]
+opt-level = 2

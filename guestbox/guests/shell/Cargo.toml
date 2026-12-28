@@ -1,0 +1,27 @@
+[package]
+name = "guestbox-shell"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+async-trait = "0.1"
+base64 = { version = "0.22", default-features = false, features = ["alloc"] }
+bashkit = { version = "=0.25.0", default-features = false, features = ["http_client", "jq"] }
+getrandom-old = { package = "getrandom", version = "0.3", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", default-features = false, features = ["sync"] }
+
+# Its own: a guest is built for another target, with another profile.
+[workspace]
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

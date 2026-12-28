@@ -1,0 +1,48 @@
+--- a/sqlite3.c
++++ b/sqlite3.c
+@@ -26374,6 +26374,7 @@
+     clearYMD_HMS_TZ(p);
+     return 0;
+   }else{
++    sqlite3_result_error(context, "the embedder gives no time", -1);
+     return 1;
+   }
+ }
+@@ -137614,6 +137615,16 @@
+ /*
+ ** Implementation of random().  Return a random integer.
+ */
++#include <unistd.h>
++static int guestChance(sqlite3_context *context, char *p, sqlite3_int64 n){
++  for(; n>0; p += 256, n -= 256){
++    if( getentropy(p, n<256 ? n : 256) ){
++      sqlite3_result_error(context, "the embedder gives no chance", -1);
++      return 1;
++    }
++  }
++  return 0;
++}
+ static void randomFunc(
+   sqlite3_context *context,
+   int NotUsed,
+@@ -137621,7 +137632,7 @@
+ ){
+   sqlite_int64 r;
+   UNUSED_PARAMETER2(NotUsed, NotUsed2);
+-  sqlite3_randomness(sizeof(r), &r);
++  if( guestChance(context, (char*)&r, sizeof(r)) ) return;
+   if( r<0 ){
+     /* We need to prevent a random number of 0x8000000000000000
+     ** (or -9223372036854775808) since when you do abs() of that
+@@ -137655,7 +137666,10 @@
+   }
+   p = contextMalloc(context, n);
+   if( p ){
+-    sqlite3_randomness(n, p);
++    if( guestChance(context, (char*)p, n) ){
++      sqlite3_free(p);
++      return;
++    }
+     sqlite3_result_blob(context, (char*)p, n, sqlite3_free);
+   }
+ }

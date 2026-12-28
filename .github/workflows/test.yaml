@@ -109,6 +109,42 @@ jobs:
       - *sccache-stats
       - *sccache-save
 
+  # Guestbox, a project of its own: its guests, built from their sources and compared with their
+  # recorded digests, then its tests with them.
+  guestbox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      <<: *rust-env
+      JOBS: 4
+      GUESTBOX_SOURCES: ${{ github.workspace }}/guestbox/guests/dist/sources
+    defaults:
+      run:
+        working-directory: guestbox
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: rust uv aqua:mozilla/sccache
+      - *sccache-restore
+      - uses: actions/cache@v6
+        with:
+          path: |
+            guestbox/guests/dist/sources/*.tar.gz
+            guestbox/guests/dist/sources/*.tgz
+            guestbox/guests/dist/sources/*.zip
+          key: guestbox-sources-${{ hashFiles('guestbox/guests/sources', 'guestbox/guests/*/sources') }}
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-features --all-targets --locked -- -D warnings
+      - run: uvx ruff@0.17.6 check guests/python
+      - run: uvx ruff@0.17.6 format --check guests/python
+      - run: guests/build.sh
+      - run: substantial/prepare.sh
+      - run: cargo test --locked --workspace --features cross
+      - *sccache-stats
+      - *sccache-save
+
   # Rust and every direct dependency at the floors the Cargo.toml files declare, so a floor cannot
   # silently become wrong. Cargo resolves them with an unstable flag, which the bootstrap variable
   # allows on that toolchain, for this command alone.

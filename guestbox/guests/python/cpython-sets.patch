@@ -1,0 +1,297 @@
+--- a/Include/cpython/setobject.h
++++ b/Include/cpython/setobject.h
+@@ -22,2 +22,3 @@
+     Py_hash_t hash;             /* Cached hash code of the key */
++    uint32_t next, prev;        /* The entries around, by insertion: index + 1, 0 for none */
+ } setentry;
+@@ -54,3 +55,3 @@
+     Py_hash_t hash;             /* Only used by frozenset objects */
+-    Py_ssize_t finger;          /* Search finger for pop() */
++    uint32_t first, last;       /* The ends of the list of entries: index + 1, 0 for none */
+ 
+--- a/Objects/setobject.c
++++ b/Objects/setobject.c
+@@ -250,3 +250,32 @@
+ static int set_table_resize(PySetObject *, Py_ssize_t);
++
++/* A set is walked in the order of its insertions, as a dict is, so that no order rests on the
++   addresses its keys are hashed by. A dead entry keeps its `next` and is not used again before a
++   resize, for a walk that may stand on it. */
++static inline void
++set_link(PySetObject *so, setentry *table, setentry *entry)
++{
++    uint32_t at = (uint32_t)(entry - table) + 1;
++    entry->next = 0;
++    entry->prev = so->last;
++    if (so->last)
++        table[so->last - 1].next = at;
++    else
++        so->first = at;
++    so->last = at;
++}
+ 
++static inline void
++set_unlink(PySetObject *so, setentry *entry)
++{
++    if (entry->prev)
++        so->table[entry->prev - 1].next = entry->next;
++    else
++        so->first = entry->next;
++    if (entry->next)
++        so->table[entry->next - 1].prev = entry->prev;
++    else
++        so->last = entry->prev;
++}
++
+ static int
+@@ -255,3 +284,2 @@
+     setentry *table;
+-    setentry *freeslot;
+     setentry *entry;
+@@ -267,3 +295,2 @@
+     i = (size_t)hash & mask;
+-    freeslot = NULL;
+     perturb = hash;
+@@ -275,3 +302,3 @@
+             if (entry->hash == 0 && entry->key == NULL)
+-                goto found_unused_or_dummy;
++                goto found_unused;
+             if (entry->hash == hash) {
+@@ -297,6 +324,2 @@
+             }
+-            else if (entry->hash == -1) {
+-                assert (entry->key == dummy);
+-                freeslot = entry;
+-            }
+             entry++;
+@@ -307,13 +330,2 @@
+ 
+-  found_unused_or_dummy:
+-    if (freeslot == NULL)
+-        goto found_unused;
+-    if (freeslot->hash != -1) {
+-        goto restart;
+-    }
+-    FT_ATOMIC_STORE_SSIZE_RELAXED(so->used, so->used + 1);
+-    FT_ATOMIC_STORE_SSIZE_RELAXED(freeslot->hash, hash);
+-    FT_ATOMIC_STORE_PTR_RELEASE(freeslot->key, key);
+-    return 0;
+-
+   found_unused:
+@@ -323,2 +335,3 @@
+     FT_ATOMIC_STORE_PTR_RELEASE(entry->key, key);
++    set_link(so, so->table, entry);
+     if ((size_t)so->fill*5 < mask*3)
+@@ -383,3 +396,3 @@
+ static void
+-set_insert_clean(setentry *table, size_t mask, PyObject *key, Py_hash_t hash)
++set_insert_clean(PySetObject *so, setentry *table, size_t mask, PyObject *key, Py_hash_t hash)
+ {
+@@ -407,2 +420,3 @@
+     FT_ATOMIC_STORE_PTR_RELEASE(entry->key, key);
++    set_link(so, table, entry);
+ }
+@@ -542,15 +556,8 @@
+     newmask = (size_t)so->mask;
+-    if (so->fill == so->used) {
+-        for (entry = oldtable; entry <= oldtable + oldmask; entry++) {
+-            if (entry->key != NULL) {
+-                set_insert_clean(newtable, newmask, entry->key, entry->hash);
+-            }
+-        }
+-    } else {
+-        so->fill = so->used;
+-        for (entry = oldtable; entry <= oldtable + oldmask; entry++) {
+-            if (entry->key != NULL && entry->key != dummy) {
+-                set_insert_clean(newtable, newmask, entry->key, entry->hash);
+-            }
+-        }
++    so->fill = so->used;
++    uint32_t at = so->first;
++    so->first = so->last = 0;
++    for (; at; at = entry->next) {
++        entry = &oldtable[at - 1];
++        set_insert_clean(so, newtable, newmask, entry->key, entry->hash);
+     }
+@@ -592,2 +599,3 @@
+     old_key = entry->key;
++    set_unlink(so, entry);
+     FT_ATOMIC_STORE_SSIZE_RELAXED(entry->hash, -1);
+@@ -638,2 +646,3 @@
+     so->fill = 0;
++    so->first = so->last = 0;
+     FT_ATOMIC_STORE_SSIZE_RELAXED(so->used, 0);
+@@ -651,3 +660,3 @@
+     Py_ssize_t fill = so->fill;
+-    Py_ssize_t used = so->used;
++    uint32_t at = so->first;
+     Py_ssize_t oldsize = (size_t)so->mask + 1;
+@@ -683,7 +692,5 @@
+      */
+-    for (entry = table; used > 0; entry++) {
+-        if (entry->key && entry->key != dummy) {
+-            used--;
+-            Py_DECREF(entry->key);
+-        }
++    for (; at; at = entry->next) {
++        entry = &table[at - 1];
++        Py_DECREF(entry->key);
+     }
+@@ -711,20 +718,17 @@
+ {
+-    Py_ssize_t i;
+-    Py_ssize_t mask;
+-    setentry *entry;
+-
+-    assert (PyAnySet_Check(so));
+-    i = *pos_ptr;
+-    assert(i >= 0);
+-    mask = so->mask;
+-    entry = &so->table[i];
+-    while (i <= mask && (entry->key == NULL || entry->key == dummy)) {
+-        i++;
+-        entry++;
+-    }
+-    *pos_ptr = i+1;
+-    if (i > mask)
++    /* `pos` is the entry given last, index + 1, and 0 before the first. */
++    assert (PyAnySet_Check(so));
++    size_t at = (size_t)*pos_ptr;
++    if (at == 0)
++        at = so->first;
++    else if (at > (size_t)so->mask + 1)
++        at = 0;
++    else
++        at = so->table[at - 1].next;
++    while (at && so->table[at - 1].key == dummy)
++        at = so->table[at - 1].next;
++    if (at == 0 || so->table[at - 1].key == NULL)
+         return 0;
+-    assert(entry != NULL);
+-    *entry_ptr = entry;
++    *pos_ptr = (Py_ssize_t)at;
++    *entry_ptr = &so->table[at - 1];
+     return 1;
+@@ -737,3 +741,2 @@
+     setentry *entry;
+-    Py_ssize_t used = so->used;
+     Py_ssize_t oldsize = (size_t)so->mask + 1;
+@@ -744,7 +747,5 @@
+ 
+-    for (entry = so->table; used > 0; entry++) {
+-        if (entry->key && entry->key != dummy) {
+-                used--;
+-                Py_DECREF(entry->key);
+-        }
++    for (uint32_t at = so->first; at; at = entry->next) {
++        entry = &so->table[at - 1];
++        Py_DECREF(entry->key);
+     }
+@@ -833,3 +834,2 @@
+     Py_ssize_t i;
+-    setentry *so_entry;
+     setentry *other_entry;
+@@ -852,4 +852,2 @@
+     }
+-    so_entry = so->table;
+-    other_entry = other->table;
+ 
+@@ -858,10 +856,7 @@
+     if (so->fill == 0 && so->mask == other->mask && other->fill == other->used) {
+-        for (i = 0; i <= other->mask; i++, so_entry++, other_entry++) {
+-            key = other_entry->key;
+-            if (key != NULL) {
+-                assert(so_entry->key == NULL);
+-                FT_ATOMIC_STORE_SSIZE_RELAXED(so_entry->hash, other_entry->hash);
+-                FT_ATOMIC_STORE_PTR_RELEASE(so_entry->key, Py_NewRef(key));
+-            }
+-        }
++        memcpy(so->table, other->table, sizeof(setentry) * (size_t)(other->mask + 1));
++        for (i = 0; i <= other->mask; i++)
++            Py_XINCREF(so->table[i].key);
++        so->first = other->first;
++        so->last = other->last;
+         so->fill = other->fill;
+@@ -877,8 +872,5 @@
+         FT_ATOMIC_STORE_SSIZE_RELAXED(so->used, other->used);
+-        for (i = other->mask + 1; i > 0 ; i--, other_entry++) {
+-            key = other_entry->key;
+-            if (key != NULL && key != dummy) {
+-                set_insert_clean(newtable, newmask, Py_NewRef(key),
+-                                 other_entry->hash);
+-            }
++        for (i = 0; set_next(other, &i, &other_entry); ) {
++            set_insert_clean(so, newtable, newmask, Py_NewRef(other_entry->key),
++                             other_entry->hash);
+         }
+@@ -888,9 +880,6 @@
+     /* We can't assure there are no duplicates, so do normal insertions */
+-    for (i = 0; i <= other->mask; i++) {
+-        other_entry = &other->table[i];
++    for (i = 0; set_next(other, &i, &other_entry); ) {
+         key = other_entry->key;
+-        if (key != NULL && key != dummy) {
+-            if (set_add_entry(so, key, other_entry->hash))
+-                return -1;
+-        }
++        if (set_add_entry(so, key, other_entry->hash))
++            return -1;
+     }
+@@ -913,5 +902,2 @@
+ {
+-    /* Make sure the search finger is in bounds */
+-    setentry *entry = so->table + (so->finger & so->mask);
+-    setentry *limit = so->table + so->mask;
+     PyObject *key;
+@@ -922,7 +908,4 @@
+     }
+-    while (entry->key == NULL || entry->key==dummy) {
+-        entry++;
+-        if (entry > limit)
+-            entry = so->table;
+-    }
++    setentry *entry = &so->table[so->first - 1];
++    set_unlink(so, entry);
+     FT_ATOMIC_STORE_SSIZE_RELAXED(entry->hash, -1);
+@@ -931,3 +914,2 @@
+     FT_ATOMIC_STORE_PTR_RELEASE(entry->key, dummy);
+-    so->finger = entry - so->table + 1;   /* next place to start */
+     return key;
+@@ -1098,3 +1080,2 @@
+     PyObject *key = NULL;
+-    Py_ssize_t i, mask;
+     setentry *entry;
+@@ -1116,14 +1097,12 @@
+     Py_BEGIN_CRITICAL_SECTION(so);
+-    i = si->si_pos;
+-    assert(i>=0);
+-    entry = so->table;
+-    mask = so->mask;
+-    while (i <= mask && (entry[i].key == NULL || entry[i].key == dummy)) {
+-        i++;
++    /* `len` ends a loop that takes each element away and puts it back, at the end. */
++    if (si->len > 0 && set_next(so, &si->si_pos, &entry)) {
++        key = Py_NewRef(entry->key);
+     }
+-    if (i <= mask) {
+-        key = Py_NewRef(entry[i].key);
+-    }
+     Py_END_CRITICAL_SECTION();
+-    si->si_pos = i+1;
++    if (key == NULL && si->len > 0) {
++        PyErr_SetString(PyExc_RuntimeError, "Set elements changed during iteration");
++        si->si_used = -1;
++        return NULL;
++    }
+     if (key == NULL) {
+@@ -1364,3 +1343,3 @@
+     so->hash = -1;
+-    so->finger = 0;
++    so->first = so->last = 0;
+     so->weakreflist = NULL;
+@@ -1524,2 +1503,5 @@
+     t = a->fill;     a->fill   = b->fill;        b->fill  = t;
++    uint32_t end;
++    end = a->first;  a->first  = b->first;       b->first = end;
++    end = a->last;   a->last   = b->last;        b->last  = end;
+     t = a->used;

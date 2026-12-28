@@ -1,0 +1,8 @@
+target-version = "py314"
+
+[lint]
+select = ["E4", "E7", "E9", "F"]
+
+# The entry runs these in one namespace, with names of its own, after Python's library is loaded.
+[lint.per-file-ignores]
+"guests/python/{fetch,prelude,world}.py" = ["E401", "E402", "F401", "F811", "F821"]

@@ -1,0 +1,72 @@
+--- a/Include/internal/pycore_ceval.h
++++ b/Include/internal/pycore_ceval.h
+@@ -210,3 +210,3 @@
+ 
+-static inline int _Py_MakeRecCheck(PyThreadState *tstate)  {
++static inline Py_ALWAYS_INLINE int _Py_MakeRecCheck(PyThreadState *tstate)  {
+     uintptr_t here_addr = _Py_get_machine_stack_pointer();
+@@ -232,3 +232,3 @@
+ 
+-static inline int _Py_EnterRecursiveCallTstate(PyThreadState *tstate,
++static inline Py_ALWAYS_INLINE int _Py_EnterRecursiveCallTstate(PyThreadState *tstate,
+                                                const char *where) {
+@@ -237,3 +237,3 @@
+ 
+-static inline int _Py_EnterRecursiveCall(const char *where) {
++static inline Py_ALWAYS_INLINE int _Py_EnterRecursiveCall(const char *where) {
+     PyThreadState *tstate = _PyThreadState_GET();
+--- a/Include/internal/pycore_pystate.h
++++ b/Include/internal/pycore_pystate.h
+@@ -333,5 +333,12 @@
+ 
+-static inline uintptr_t
++static inline Py_ALWAYS_INLINE uintptr_t
+ _Py_get_machine_stack_pointer(void) {
+-#if _Py__has_builtin(__builtin_frame_address) || defined(__GNUC__)
++#if defined(__wasm__)
++    /* This stack holds no return address and few of the locals: a recursion could pass by it and
++       end the stack of the engine, which no one can read. So each function that checks weighs here,
++       which is why the check is always inlined. */
++    char weight[128];
++    __asm__("" : : "r"(weight));
++    return (uintptr_t)weight;
++#elif _Py__has_builtin(__builtin_frame_address) || defined(__GNUC__)
+     return (uintptr_t)__builtin_frame_address(0);
+@@ -346,3 +353,3 @@
+ 
+-static inline intptr_t
++static inline Py_ALWAYS_INLINE intptr_t
+ _Py_RecursionLimit_GetMargin(PyThreadState *tstate)
+--- a/Python/ast.c
++++ b/Python/ast.c
+@@ -5,2 +5,3 @@
+ #include "Python.h"
++#include "pycore_ceval.h"         // _Py_EnterRecursiveCall()
+ #include "pycore_ast.h"           // asdl_stmt_seq
+@@ -13,3 +14,3 @@
+ #define ENTER_RECURSIVE() \
+-if (Py_EnterRecursiveCall(" during compilation")) { \
++if (_Py_EnterRecursiveCall(" during compilation")) { \
+     return 0; \
+--- a/Python/ast_preprocess.c
++++ b/Python/ast_preprocess.c
+@@ -2,2 +2,3 @@
+ #include "Python.h"
++#include "pycore_ceval.h"         // _Py_EnterRecursiveCall()
+ #include "pycore_ast.h"           // _PyAST_GetDocString()
+@@ -29,3 +30,3 @@
+ #define ENTER_RECURSIVE() \
+-if (Py_EnterRecursiveCall(" during compilation")) { \
++if (_Py_EnterRecursiveCall(" during compilation")) { \
+     return 0; \
+--- a/Python/symtable.c
++++ b/Python/symtable.c
+@@ -1,2 +1,3 @@
+ #include "Python.h"
++#include "pycore_ceval.h"         // _Py_EnterRecursiveCall()
+ #include "pycore_ast.h"           // stmt_ty
+@@ -1811,3 +1812,3 @@
+ #define ENTER_RECURSIVE() \
+-if (Py_EnterRecursiveCall(" during compilation")) { \
++if (_Py_EnterRecursiveCall(" during compilation")) { \
+     return 0; \
