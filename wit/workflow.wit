@@ -1,4 +1,4 @@
-// § j67tqxstm@cy9wq
+// § j67tqxstm@vh340
 // § j67tqxstm.a@8bkr6
 package substantial:wasm@0.1.1;
 // § end j67tqxstm.a
@@ -81,8 +81,9 @@ interface context {
 
     /// As `step`, with every setting of a step.
     step-with: func(name: string, args: string, settings: step-settings) -> call;
-    /// Opens a saga, whose steps are those that name it.
-    saga: func() -> result<u64, raised>;
+    /// Opens a saga within `parent` if any, whose undos reach its steps while it is open. Its steps are
+    /// those that name it.
+    saga: func(parent: option<u64>) -> result<u64, raised>;
     /// Ends the saga `saga`, opened within `parent` if any: once `failed`, ends after the undos of
     /// its steps ran, the most recent first, or with the `UndoFailed` of one. A saga that is not open
     /// traps.

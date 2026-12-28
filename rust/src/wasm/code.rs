@@ -360,7 +360,7 @@ impl Module {
         input: serde_json::Value,
         time: Arc<CodeTime>,
     ) -> Result<serde_json::Value> {
-        // § c53nbqaa7.a@2snps
+        // § c53nbqaa7.a@350a1
         // The run's history names no module: the one given replays its code against it.
         let state = CodeState {
             ctx,
@@ -428,7 +428,7 @@ async fn wait(
         wasmtime::bail!("a wait on no call, which nothing would end");
     }
     // § end gtezqzzdn.c
-    // § gtezqzzdn@dsg8b
+    // § gtezqzzdn@ve8kj
     let ended = std::future::poll_fn(|cx| {
         let mut ended = Vec::new();
         for (i, call) in calls.iter().enumerate() {
@@ -467,9 +467,11 @@ async fn wait(
     })
     .await?;
     // § end gtezqzzdn
-    // § one bjjzh59f9.b@6cenc
+    // § one bjjzh59f9.b@s4ypx
     // A wait that ended tells nothing by itself: one on a condition that holds ends at once.
-    if news || store.data().ctx.heard() != before {
+    let now = store.data().ctx.heard();
+    if news || now != before {
+        store.data_mut().heard = now;
         store.data().time.recorded();
     }
     Ok((ended,))
@@ -688,9 +690,9 @@ pub(super) fn linker(
             Box::new(async move { step(&mut store, name, args, settings).await })
         },
     )?;
-    i.func_wrap("saga", |mut store, (): ()| {
+    i.func_wrap("saga", |mut store, (parent,): (Option<u64>,)| {
         let state = store.data_mut();
-        let saga = state.ctx.begin_saga().map(|scoped| {
+        let saga = context_of(state, parent)?.begin_saga().map(|scoped| {
             let id = scoped.saga_id().expect("a saga just opened");
             state.sagas.insert(id, scoped);
             id
@@ -837,7 +839,7 @@ pub(super) fn linker(
             let ctx = store.data().ctx.clone();
             Box::new(async move {
                 start(&mut store, async move {
-                    // § one ea0fw6qrw.b@e069g
+                    // § one ea0fw6qrw.b@prnnr
                     let value = module_value(&value).map_err(|e| {
                         Error::InvalidArgument(format!("the message is not JSON: {e}"))
                     })?;
@@ -874,7 +876,7 @@ pub(super) fn linker(
     })?;
     i.func_wrap("publish", |mut store, (key, value): (String, String)| {
         let state = store.data_mut();
-        // § one ea0fw6qrw.b@qp5ms
+        // § one ea0fw6qrw.b@8rzsv
         let published = module_value(&value)
             .map_err(|e| Error::InvalidArgument(format!("the published value is not JSON: {e}")))
             .and_then(|value| state.ctx.publish(&key, value));
@@ -1024,7 +1026,7 @@ pub(super) fn linker(
             Ok(())
         },
     )?;
-    // § mry4d64zv.a@je1gy
+    // § mry4d64zv.a@43fdp
     let mut attempt = linker.instance(&named(ATTEMPT))?;
     for name in ["step-key", "charge", "heartbeat"] {
         attempt.func_new(name, move |_, _, _, _| {

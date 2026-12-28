@@ -789,6 +789,29 @@ async fn a_wasm_workflow_awaits_its_calls_through_any_combinator() {
     worker.shutdown().await.unwrap();
 }
 
+/// The undos of a saga reach the steps of one still open inside it, as in the Rust host.
+#[tokio::test]
+async fn a_saga_of_a_wasm_workflow_undoes_the_steps_of_one_open_inside_it() {
+    let module = Module::new(&component("edges"), BOUNDS, |_| Ok(())).unwrap();
+    let sub = internal::create(on_memory().store).await.unwrap();
+    let workflow = module.workflow("edges");
+    let worker = script(&sub, workflow.clone()).start().unwrap();
+    let input = serde_json::json!({ "edge": "nested-saga" });
+    let run = sub.start(&workflow, input).await.unwrap();
+    let marked = async || {
+        let history = run.history().await.unwrap();
+        history.iter().filter(|e| e.kind == "step").count() == 2
+    };
+    eventually("both steps ended", marked).await;
+    run.send("fail", true).await.unwrap();
+    assert_eq!(run.result().timeout(LONG).await.unwrap(), "true");
+    let history = run.history().await.unwrap();
+    let steps = history.iter().filter(|e| e.kind == "step");
+    let steps: Vec<_> = steps.map(|e| e.data["name"].as_str().unwrap()).collect();
+    assert_eq!(steps, ["mark", "mark", "mark.undo", "mark.undo"]);
+    worker.shutdown().await.unwrap();
+}
+
 /// The SDK reads JSON in the module, with a parser of its own build.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_wasm_workflow_reads_a_double_with_the_same_bits() {

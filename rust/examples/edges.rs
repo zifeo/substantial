@@ -33,6 +33,15 @@ async fn give(value: Vec<f64>) -> Result<Vec<f64>, std::io::Error> {
     Ok(value)
 }
 
+#[s::step(undo = unmark)]
+async fn mark(what: String) -> Result<String, std::io::Error> {
+    Ok(what)
+}
+
+async fn unmark(_: String, _: String) -> Result<(), std::io::Error> {
+    Ok(())
+}
+
 #[s::step]
 async fn verb_in_step() -> Result<f64, std::io::Error> {
     let call = wit::random();
@@ -116,6 +125,23 @@ async fn edges(c: s::Context, input: Input) -> s::Result<String> {
                 _ => "no value".to_owned(),
             })
         }
+        // The branch that failed leaves the saga around both while the inner one is open.
+        "nested-saga" => {
+            let ended = c.saga(|c| async move {
+                mark("outer".into()).await?;
+                let inner = c.saga(|c| async move {
+                    mark("early".into()).await?;
+                    c.sleep(s::minutes(1)).await
+                });
+                let fails = async {
+                    c.receive::<bool>("fail").await?;
+                    Err::<(), _>(s::Error::fail("Full", "no room"))
+                };
+                futures::future::try_join(inner, fails).await?;
+                Ok(())
+            });
+            Ok(ended.await.is_err().to_string())
+        }
         "wait-none" => {
             wit::wait(&[]);
             Ok("woken".to_owned())
@@ -155,4 +181,4 @@ async fn edges(c: s::Context, input: Input) -> s::Result<String> {
     }
 }
 
-s::export!(edges, steps = [count, give, verb_in_step]);
+s::export!(edges, steps = [count, give, mark, verb_in_step]);

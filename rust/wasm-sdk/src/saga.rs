@@ -39,14 +39,14 @@ impl Context {
         F: FnOnce(Context) -> Fut,
         Fut: Future<Output = Result<T>>,
     {
-        let saga = wit::saga().map_err(Error::from)?;
+        let parent = self.saga;
+        let saga = wit::saga(parent).map_err(Error::from)?;
         let mut scoped = self.clone();
         scoped.saga = Some(saga);
         let result = within(Some(saga), f(scoped)).await;
         // Continuing as new is no failure: nothing is undone.
-        // § one .:ctp0q370t.a@x6j26, .:ctp0q370t.b@bs9e8
+        // § one .:ctp0q370t.a@n8v0b, .:ctp0q370t.b@5tjwv
         let failed = matches!(&result, Err(e) if !matches!(e, Error::ContinuedAsNew(_)));
-        let parent = self.saga;
         answer::<()>(Calling::new(move || wit::saga_end(saga, failed, parent)).await)?;
         result
     }

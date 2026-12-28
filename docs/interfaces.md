@@ -1098,7 +1098,7 @@ In Rust a failure's type is the field `kind` of `Failure`, `type` being a keywor
 | Variant | Meaning |
 |---|---|
 | `Failed` | a call resolved with an error other than a step's |
-| `Code` | an error of the code that is no `substantial::Error`, such as an `anyhow::Error` of its own: it blocks the run. Its kind is `LuauError` for a bug of a Lua script, that is an error it raises itself, a mistake of its code or a bound it passes, and `WasmTrap` for a Wasm module that traps, or passes its memory or its code's time |
+| `Code` | an error of the code that is no `substantial::Error`, such as an `anyhow::Error` of its own: it blocks the run. Its kind is `LuauError` for a bug of a Lua script, that is an error it raises itself, a mistake of its code or a bound it passes, and `WasmTrap` for the workflow code of a Wasm module that traps, or passes its memory or its time. A step of one that traps fails as any step, with that kind as its cause |
 | `Core` | a core error other than non-determinism and layout: `INVALID`, `ENDED`, `CORRUPT` |
 | `Trap` | the core trapped, a bug of the core; its instance is dropped |
 | `Module` | the core module could not be loaded: checksum, compilation, missing export |
