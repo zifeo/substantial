@@ -5,13 +5,14 @@ quiescence on its own loop (`executor.py`) before it asks the run machine for `n
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from substantial._proto import layout, run
+from substantial._proto import layout, run, unicode
 from substantial.clock import Clock
 from substantial.errors import (
     NEW_VERSION,
@@ -157,7 +158,8 @@ class Shared:
 
     def call(self, call: run.Call) -> run.Called:
         """Makes a call of the code. `INVALID` for a call carrying the code's own names is the
-        code's argument and goes back to it; any other core error is fatal to the replay."""
+        code's argument and goes back to it; one for any other call blocks the run with it, as
+        trying again gives the same; any other core error is fatal to the replay."""
         if self.closed:
             raise ProtocolError("a call of the code after its replay ended")
         if self.diverged is not None:
@@ -169,9 +171,11 @@ class Shared:
             self.waits = []
             raise NonDeterminism(self.diverged) from None
         except CoreError as e:
-            if e.kind == "INVALID" and call.WhichOneof("call") in _NAMED:
+            if e.kind == "INVALID":
+                if call.WhichOneof("call") not in _NAMED:
+                    self.fail_code(Failure("InvalidArgument", e.message))
                 raise InvalidArgument(e.message) from None
-            # § vkpvtd54g.a@00cyx
+            # § vkpvtd54g.a@4v41c
             if e.kind == "ENDED":
                 self.ended_by_core = True
                 self.waits = []
@@ -238,8 +242,33 @@ class Shared:
             raise self.protocol(f"unexpected answer {which} to {call.WhichOneof('call')}")
         return fut
 
+    def receive(self, name: str, decode: Decode) -> asyncio.Future:
+        """The next message of `name`. Cancelled, as the branch of a race that lost, it takes none
+        anymore, and one it was given goes to the next."""
+        received = self.future(run.Call(receive=name), decode)
+        call = next(reversed(self.slots))
+
+        # § p6tzbmjaq.b@1t56g
+        def given_up(fut: asyncio.Future) -> None:
+            if fut.cancelled() and not self.closed:
+                self.slots.pop(call, None)
+                # Of a run that diverged or ended meanwhile, nothing is given anymore.
+                with contextlib.suppress(CoreError, NonDeterminism):
+                    self.machine.call(run.Call(forget=call), self.clock.now())
+
+        # § end p6tzbmjaq.b
+        received.add_done_callback(given_up)
+        return received
+
     def step_body(self, call: int) -> PendingStep | None:
         return self.steps.get(call)
+
+    def stop(self, failure: Failure) -> None:
+        """Tells the core that the code stopped on a bug: nothing of it runs any more."""
+        self.waits = []
+        message = unicode(failure.message)
+        error = layout.Failure(type=failure.type, message=message, retryable=False)
+        self.call(run.Call(block=error))
 
     def fail_code(self, failure: Failure) -> None:
         self.code_failure = self.code_failure or failure
@@ -248,7 +277,7 @@ class Shared:
         """Binds `handler` to `names`: the messages consumed so far first, then each new one. With
         `counts`, they stay unread: a compression carries those no `receive` took."""
         past = self.expect(run.Call(bind=run.Call.Bind(names=names, counts=counts)), "messages")
-        # § aeby9bgqd@61073
+        # § aeby9bgqd@zsa55
         try:
             for m in past.messages:
                 handler(m)

@@ -544,102 +544,136 @@ impl Context {
         F: FnMut(Context, DateTime<Utc>) -> Fut,
         Fut: Future<Output = Result<ControlFlow<()>>>,
     {
-        let configs = Configs::default();
-        let pushed = configs.clone();
-        self.handle(MESSAGE, move |v: Value| lock(&pushed).push(v))?;
-        let mut st = self.iteration(initial())?;
+        let mut fires = self.fires(upgrade)?;
         loop {
-            while st.pending.is_empty() {
-                if !lock(&configs).is_empty() {
-                    self.apply(&mut st, &configs).await?;
-                    continue;
-                }
-                let any = |configs: &Configs| {
-                    let c = configs.clone();
-                    move || !lock(&c).is_empty()
-                };
-                let Some(cron) = st.cron.clone() else {
-                    // § vnykycs34.c@19fq8
-                    self.wait_until(any(&configs)).await?;
-                    continue;
-                };
-                let (Some(tz), Some(after), Some(backfill)) =
-                    (st.tz.clone(), st.after.clone(), st.backfill)
-                else {
-                    return Err(Error::Protocol(
-                        "a schedule state with a cron and without its tz, after or backfill".into(),
-                    ));
-                };
-                // § vnykycs34.a@6sz3t
-                let now = self.now().await?.timestamp_millis();
-                let fires: Plan = self
-                    .step(RESERVED_STEP, move || {
-                        let (cron, tz, after) = (cron.clone(), tz.clone(), after.clone());
-                        async move { plan(&cron, &tz, &after, &iso(now), backfill) }
-                    })
-                    .reserved()
-                    .await?;
-                // § end vnykycs34.a
-                if let Some(last) = fires.due.last() {
-                    st.after = Some(last.clone());
-                    st.pending = fires.due.clone();
-                }
-                let skipped = fires.skipped;
-                if skipped.count > 0 {
-                    st.skipped = Skipped {
-                        count: st.skipped.count + skipped.count,
-                        oldest: st.skipped.oldest.take().or(skipped.oldest),
-                        newest: skipped.newest,
-                    };
-                }
-                let next = parse(&fires.next)?;
-                let changed = st.next.as_ref() != Some(&fires.next);
-                st.next = Some(fires.next);
-                if st.pending.is_empty() {
-                    // § ey8zhz0kq.d@amwmx
-                    if changed {
-                        self.publish(MESSAGE, published(&st))?;
-                    }
-                    let wait = u64::try_from(next - now).map_err(|_| {
-                        Error::Protocol(format!("a next fire at {next} ms, before now, {now} ms"))
-                    })?;
-                    let wait = Duration::from_millis(wait);
-                    self.wait_until(any(&configs)).timeout(wait).await?;
-                }
-            }
-            // § vnykycs34@ght3z
-            let at = st.pending.remove(0);
-            st.last = Some(at.clone());
-            // § ey8zhz0kq.d@1b6j2
-            st.recent.push(at.clone());
-            let over = st.recent.len().saturating_sub(RECENT);
-            st.recent.drain(..over);
-            self.publish(MESSAGE, published(&st))?;
-            // § end ey8zhz0kq.d
-            if body(self.clone(), instant(parse(&at)?)).await?.is_break() {
+            let at = fires.next().await?;
+            if body(self.clone(), at).await?.is_break() {
                 return Ok(());
             }
-            // Before the loop's boundary: only its state crosses a compression.
-            if !lock(&configs).is_empty() {
-                self.apply(&mut st, &configs).await?;
-            }
-            self.boundary(&st, upgrade)?;
         }
     }
 
+    /// The fires of the loop of `schedule`, for a caller that runs its turns itself.
+    pub(crate) fn fires(&self, upgrade: bool) -> Result<Fires> {
+        let configs = Configs::default();
+        let pushed = configs.clone();
+        self.handle(MESSAGE, move |v: Value| lock(&pushed).push(v))?;
+        Ok(Fires {
+            c: self.clone(),
+            st: self.iteration(initial())?,
+            configs,
+            upgrade,
+            turning: false,
+        })
+    }
+}
+
+/// The fire times of a schedule, one after the other.
+pub(crate) struct Fires {
+    c: Context,
+    configs: Configs,
+    st: State,
+    upgrade: bool,
+    /// Whether a fire was given, whose turn the next one ends.
+    turning: bool,
+}
+
+impl Fires {
+    /// The next fire time, once the turn of the one before ended.
+    pub(crate) async fn next(&mut self) -> Result<DateTime<Utc>> {
+        if self.turning {
+            // Before the loop's boundary: only its state crosses a compression.
+            if !lock(&self.configs).is_empty() {
+                self.apply().await?;
+            }
+            self.c.boundary(&self.st, self.upgrade)?;
+        }
+        self.turning = true;
+        while self.st.pending.is_empty() {
+            if !lock(&self.configs).is_empty() {
+                self.apply().await?;
+                continue;
+            }
+            let any = |configs: &Configs| {
+                let c = configs.clone();
+                move || !lock(&c).is_empty()
+            };
+            let Some(cron) = self.st.cron.clone() else {
+                // § vnykycs34.c@578fa
+                self.c.wait_until(any(&self.configs)).await?;
+                continue;
+            };
+            let (Some(tz), Some(after), Some(backfill)) =
+                (self.st.tz.clone(), self.st.after.clone(), self.st.backfill)
+            else {
+                return Err(Error::Protocol(
+                    "a schedule state with a cron and without its tz, after or backfill".into(),
+                ));
+            };
+            // § vnykycs34.a@zg81q
+            let now = self.c.now().await?.timestamp_millis();
+            let fires: Plan = self
+                .c
+                .step(RESERVED_STEP, move || {
+                    let (cron, tz, after) = (cron.clone(), tz.clone(), after.clone());
+                    async move { plan(&cron, &tz, &after, &iso(now), backfill) }
+                })
+                .reserved()
+                .await?;
+            // § end vnykycs34.a
+            if let Some(last) = fires.due.last() {
+                self.st.after = Some(last.clone());
+                self.st.pending = fires.due.clone();
+            }
+            let skipped = fires.skipped;
+            if skipped.count > 0 {
+                self.st.skipped = Skipped {
+                    count: self.st.skipped.count + skipped.count,
+                    oldest: self.st.skipped.oldest.take().or(skipped.oldest),
+                    newest: skipped.newest,
+                };
+            }
+            let next = parse(&fires.next)?;
+            let changed = self.st.next.as_ref() != Some(&fires.next);
+            self.st.next = Some(fires.next);
+            if self.st.pending.is_empty() {
+                // § ey8zhz0kq.d@cm6kp
+                if changed {
+                    self.c.publish(MESSAGE, published(&self.st))?;
+                }
+                let wait = u64::try_from(next - now).map_err(|_| {
+                    Error::Protocol(format!("a next fire at {next} ms, before now, {now} ms"))
+                })?;
+                let wait = Duration::from_millis(wait);
+                self.c.wait_until(any(&self.configs)).timeout(wait).await?;
+            }
+        }
+        // § vnykycs34@t7c6x
+        let at = self.st.pending.remove(0);
+        self.st.last = Some(at.clone());
+        // § ey8zhz0kq.d@xa8n3
+        self.st.recent.push(at.clone());
+        let over = self.st.recent.len().saturating_sub(RECENT);
+        self.st.recent.drain(..over);
+        self.c.publish(MESSAGE, published(&self.st))?;
+        // § end ey8zhz0kq.d
+        Ok(instant(parse(&at)?))
+    }
+
     /// Applies the config of the highest revision received, if higher than the state's.
-    async fn apply(&self, st: &mut State, configs: &Configs) -> Result<()> {
-        let values = std::mem::take(&mut *lock(configs));
+    async fn apply(&mut self) -> Result<()> {
+        let st = &mut self.st;
+        let values = std::mem::take(&mut *lock(&self.configs));
         let all = values.iter().map(received).collect::<Result<Vec<_>>>()?;
         let mut highest: Option<&(u64, Option<Cron>, u64)> = None;
-        // § ey8zhz0kq.e@t7q9q
+        // § ey8zhz0kq.e@w79jg
         for r in &all {
             if highest.is_none_or(|h| r.0 > h.0) {
                 highest = Some(r);
             }
         }
         // § end ey8zhz0kq.e
-        // § ey8zhz0kq.h@ge4c8
+        // § ey8zhz0kq.h@wc8ac
         let mut known = std::collections::HashMap::new();
         if st.revision > 0 {
             known.insert(
@@ -667,7 +701,7 @@ impl Context {
         let Some((revision, cron, backfill)) = highest.cloned() else {
             return Ok(());
         };
-        // § ey8zhz0kq@y47qz
+        // § ey8zhz0kq@4sq5r
         if revision <= st.revision {
             return Ok(());
         }
@@ -677,12 +711,12 @@ impl Context {
         st.revision = revision;
         st.backfill = Some(backfill);
         if (&expr, &tz) != (&st.cron, &st.tz) {
-            // § vnykycs34.c@rwr54
+            // § vnykycs34.c@ph9y7
             // Another cron starts from now: it fires nothing it would have fired before.
             (st.cron, st.tz, st.next) = (expr, tz, None);
             st.pending.clear();
             st.after = match cron {
-                Some(_) => Some(iso(self.now().await?.timestamp_millis())),
+                Some(_) => Some(iso(self.c.now().await?.timestamp_millis())),
                 None => None,
             };
             if st.cron.is_some() {
@@ -690,7 +724,7 @@ impl Context {
                 return Ok(());
             }
         }
-        self.publish(MESSAGE, published(st))
+        self.c.publish(MESSAGE, published(st))
     }
 }
 

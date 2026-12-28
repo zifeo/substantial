@@ -10,7 +10,7 @@ async function runUndos(shared: Shared, undos: run.Called_Undos): Promise<void> 
   for (const u of undos.undos) {
     const found = shared.undos.get(u.call);
     if (found === undefined) throw shared.protocol(`undo of call ${u.call} without an undo`);
-    // § a5c1mfs8d.a@ypx6f
+    // § a5c1mfs8d.a@28drb
     const options = create(run.StepOptionsSchema, {
       occurrence: u.occurrence,
       timeoutMs: found.timeoutMs,
@@ -18,7 +18,7 @@ async function runUndos(shared: Shared, undos: run.Called_Undos): Promise<void> 
     });
     // § end a5c1mfs8d.a
     const call = makeCall({ case: "step", value: { name: u.name, options } });
-    // § one j5gf2r47g@4kd2g
+    // § one j5gf2r47g@4h9fh
     try {
       const body = found.body(decodeValue(u.value));
       await shared.future(call, decodeValue, { body, heartbeatMs: found.heartbeatMs });
@@ -30,10 +30,10 @@ async function runUndos(shared: Shared, undos: run.Called_Undos): Promise<void> 
 }
 
 export async function rollback(shared: Shared, reason: string): Promise<never> {
-  // § zjw5cess8@c20wv
+  // § zjw5cess8@3z5hd
   const undos = shared.expect(makeCall({ case: "rollback", value: {} }), "undos");
   await runUndos(shared, undos);
-  // § one dxgjekysz.c@4fazn
+  // § one esrj9sk56.c@x19mj
   throw new RolledBack(reason);
 }
 
@@ -42,7 +42,7 @@ type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };
 export async function saga<T>(shared: Shared, fn: () => T | PromiseLike<T>): Promise<T> {
   // An inner saga ending without error hands its steps to the enclosing one.
   const parent = sagaScope.getStore();
-  const id = shared.expect(makeCall({ case: "sagaBegin", value: {} }), "saga");
+  const id = shared.expect(makeCall({ case: "sagaBegin", value: { parent } }), "saga");
   let settled: Settled<T>;
   try {
     settled = { ok: true, value: await sagaScope.run(id, fn) };
@@ -50,10 +50,10 @@ export async function saga<T>(shared: Shared, fn: () => T | PromiseLike<T>): Pro
     settled = { ok: false, error };
   }
   // Continuing as new is no failure: nothing is undone.
-  // § one ctp0q370t.a@4kw2q, ctp0q370t.b@zhjn8
+  // § one ctp0q370t.a@ww3fs, ctp0q370t.b@j4tp0
   const failed = !settled.ok && !(settled.error instanceof ContinuedAsNew);
   const end = makeCall({ case: "sagaEnd", value: { saga: id, failed, parent } });
-  // § ctp0q370t@1gbwb
+  // § ctp0q370t@shnyp
   if (failed) await runUndos(shared, shared.expect(end, "undos"));
   else shared.expect(end, "done");
   if (!settled.ok) throw settled.error;

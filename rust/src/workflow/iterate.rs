@@ -12,6 +12,22 @@ use super::{AsWorkflow, argument_json, decode, input_object, json};
 use crate::error::{Continuation, Error, Result};
 use crate::proto::boundary::v1::{self as b, call::Call, called::Called};
 
+/// The state a compression carries, an object as the first one is.
+fn state_json(state: &impl Serialize) -> Result<Vec<u8>> {
+    let json = super::to_json(state).map_err(|e| {
+        Error::NotCompressible(format!(
+            "the state of iterate does not serialize to JSON: {e}"
+        ))
+    })?;
+    match json.first() {
+        Some(b'{') => Ok(json),
+        _ => Err(Error::NotCompressible(format!(
+            "the state of iterate is a JSON object, not {}",
+            String::from_utf8_lossy(&json)
+        ))),
+    }
+}
+
 impl Context {
     /// Runs `body` from `init`, or from the state a previous run of the chain carried, until it
     /// breaks with the last state. At each boundary past the threshold, the run continues as new
@@ -45,29 +61,30 @@ impl Context {
     /// A loop's boundary: past the threshold, or with `upgrade` once the worker serves a higher
     /// version, the error that continues the run as new with the chain's input and `state`.
     pub(crate) fn boundary<S: Serialize>(&self, state: &S, upgrade: bool) -> Result<()> {
-        // § hy3f1z5jj@4anjy
-        if self.past_threshold(upgrade)? {
-            // § hy3f1z5jj.b@dmrhc
-            return Err(Error::ContinuedAsNew(Continuation {
-                workflow: None,
-                version: None,
-                input: self.shared.input(),
-                // § hy3f1z5jj.c@1y3rh
-                state: Some(super::to_json(state).map_err(|e| {
-                    Error::NotCompressible(format!(
-                        "the state of iterate does not serialize to JSON: {e}"
-                    ))
-                })?),
-                // § end hy3f1z5jj.c
-                highest: upgrade,
-            }));
+        // § one hy3f1z5jj@f46c7
+        match self.compresses(upgrade)? {
+            true => Err(self.compressed(state, upgrade)?),
+            false => Ok(()),
         }
-        Ok(())
+    }
+
+    /// The end of a run whose loop continues as a new one with `state`.
+    pub(crate) fn compressed<S: Serialize>(&self, state: &S, upgrade: bool) -> Result<Error> {
+        // § hy3f1z5jj.b@fd9sp
+        Ok(Error::ContinuedAsNew(Continuation {
+            workflow: None,
+            version: None,
+            input: self.shared.input(),
+            // § hy3f1z5jj.c@4s2pg
+            state: Some(state_json(state)?),
+            // § end hy3f1z5jj.c
+            highest: upgrade,
+        }))
     }
 
     /// Whether the history passed the worker's `continue_as_new_after`, or with `upgrade` the
     /// worker serves a higher version of the workflow than the run's.
-    fn past_threshold(&self, upgrade: bool) -> Result<bool> {
+    pub(crate) fn compresses(&self, upgrade: bool) -> Result<bool> {
         let call = Call::ShouldContinueAsNew(b::call::ShouldContinue { highest: upgrade });
         match self.shared.call(call)? {
             Called::Value(v) => decode(Some(v)),
@@ -84,8 +101,14 @@ impl Context {
         continuation(None, None, input)
     }
 
-    /// As `continue_as_new_to`, into the workflow a script names.
-    #[cfg(feature = "luau-runner")]
+    /// As `continue_as_new`, which waits for nothing.
+    #[cfg(feature = "wasm-runner")]
+    pub(crate) fn continue_as_new_with(&self, input: serde_json::Value) -> Error {
+        continuation(None, None, input)
+    }
+
+    /// As `continue_as_new_to`, into the workflow a script or a module names.
+    #[cfg(any(feature = "luau-runner", feature = "wasm-runner"))]
     pub(crate) fn continue_as_new_named(
         &self,
         workflow: String,

@@ -26,7 +26,7 @@ sqlite = ["dep:rusqlite"]
 postgres = ["dep:tokio-postgres", "dep:tokio-postgres-rustls", "dep:rustls", "dep:rustls-native-certs"]
 # `substantial::wasm`, the Wasm runner: Wasm workflows, compiled to WebAssembly components,
 # loaded at run time. It brings wasmtime's compiler, Cranelift, into the program.
-wasm-runner = ["wasmtime/cranelift", "wasmtime/component-model", "wasmtime/async"]
+wasm-runner = ["dep:cpu-time", "wasmtime/cranelift", "wasmtime/component-model", "wasmtime/async"]
 # `substantial::luau`, the Luau runner: workflows written in Luau, run from their source. It builds
 # Luau, so it needs a C++ compiler.
 luau-runner = ["dep:mlua", "dep:cpu-time"]
@@ -34,7 +34,7 @@ luau-runner = ["dep:mlua", "dep:cpu-time"]
 [dependencies]
 serde = { version = "1.0.229", features = ["derive"] }
 # Without `float_roundtrip`, a double may be read as its neighbor.
-# § one e1dc4dar4.b@7f7rc
+# § one e1dc4dar4.b@7yy1y
 serde_json = { version = "1.0.105", features = ["float_roundtrip"] }
 substantial-macros = { version = "0.7.0", path = "macros" }
 
@@ -72,12 +72,12 @@ tokio-postgres-rustls = { version = "0.14", optional = true, default-features = 
 tracing = "0.1.44"
 url = "2.5"
 # Without its compiler, which only the build script needs, but for the Wasm runner.
-wasmtime = { version = "52", default-features = false, features = ["runtime", "std"] }
+wasmtime = { version = "52.0.1", default-features = false, features = ["runtime", "std"] }
 
 [build-dependencies]
 prost-build = "0.14"
 protox = "0.10"
-wasmtime = { version = "52", default-features = false, features = ["cranelift", "std"] }
+wasmtime = { version = "52.0.1", default-features = false, features = ["cranelift", "std"] }
 
 [target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
 http-body-util = "0.1.3"
@@ -90,6 +90,7 @@ tokio = { version = "1.51", features = ["full", "test-util"] }
 
 # The Wasm workflows of the runner's tests, in examples/, built for wasm32-unknown-unknown.
 [target.'cfg(target_family = "wasm")'.dev-dependencies]
+anyhow = "1.0.103"
 futures = { version = "0.3.31", default-features = false, features = ["alloc"] }
 wit-bindgen = { version = "0.64", default-features = false, features = ["macros", "realloc", "std"] }
 
@@ -115,6 +116,18 @@ crate-type = ["cdylib"]
 
 [[example]]
 name = "shared_verbs"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "same_loop"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "same_saga"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "same_schedule"
 crate-type = ["cdylib"]
 
 [[example]]
@@ -150,6 +163,10 @@ required-features = ["s3"]
 [[test]]
 name = "s3_env"
 required-features = ["s3"]
+
+[[test]]
+name = "races"
+required-features = ["testing"]
 
 [[test]]
 name = "redis"

@@ -109,7 +109,7 @@ impl Writer<'_> {
     }
 
     fn value(&mut self, value: &Lua_) -> Result<Value, String> {
-        // § w05vv0dbf@2tvgp
+        // § w05vv0dbf@atcj4
         let text = match value {
             Lua_::String(s) => s.as_bytes().len(),
             _ => 0,
@@ -180,7 +180,7 @@ impl Writer<'_> {
                 }
             }
         }
-        // § one w05vv0dbf.a@54k7e
+        // § one w05vv0dbf.a@k523z
         if items.is_empty() {
             let object =
                 !fields.is_empty() || table.metatable().as_ref() == Some(&self.objects.meta);

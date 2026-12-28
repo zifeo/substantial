@@ -377,13 +377,17 @@ test("more than 100 waiting listings leave the store answering", async () => {
 
 test("a waiting listing on a closed store fails at once", async () => {
   const store = await openStore(await redisUrl("redis"), undefined);
-  await store.list("q/", { maxKeys: 10, wait: { seconds: 1 } });
-  await store.close();
-  const began = performance.now();
-  await assert.rejects(
-    store.list("q/", { maxKeys: 10, wait: { seconds: 1 } }),
-    (e) => e instanceof StoreFailure && /closed/.test(e.message),
+  const { etag } = await store.list("q/", { maxKeys: 10, wait: { seconds: 1 } });
+  const closed = (e: unknown) => e instanceof StoreFailure && /closed/.test(e.message);
+  const held = assert.rejects(
+    store.list("q/", { maxKeys: 10, wait: { seconds: 20, etag: etag as string } }),
+    closed,
   );
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const began = performance.now();
+  await store.close();
+  await held;
+  await assert.rejects(store.list("q/", { maxKeys: 10, wait: { seconds: 1 } }), closed);
   assert.ok(performance.now() - began < 1000);
 });
 

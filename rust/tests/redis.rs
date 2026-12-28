@@ -605,18 +605,20 @@ async fn more_than_a_hundred_waiting_listings_leave_room_for_other_operations() 
     let url = redis_url("redis");
     let _shared = (SERVER.read().await, failover_lock(false));
     let store = internal::open(&url, &Credentials::None, retry()).unwrap();
-    let mut held = Vec::new();
-    for i in 0..110 {
-        let prefix = format!("held-{i}/");
-        let first = store.list(&prefix, None, 1, wait(0, &None)).await.unwrap();
-        let store = store.clone();
-        held.push(tokio::spawn(async move {
-            store.list(&prefix, None, 1, wait(10, &first.etag)).await
-        }));
-    }
+    // An empty page has one etag, whatever its prefix: every wait starts at once.
+    let empty = store.list("none/", None, 1, wait(0, &None)).await.unwrap();
+    let held: Vec<_> = (0..110)
+        .map(|i| {
+            let (store, etag) = (store.clone(), empty.etag.clone());
+            tokio::spawn(async move {
+                let prefix = format!("held-{i}/");
+                store.list(&prefix, None, 1, wait(10, &etag)).await
+            })
+        })
+        .collect();
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(held.iter().all(|h| !h.is_finished()), "every listing waits");
-    // § x2qrbh9jk.c@85aq8
+    // § x2qrbh9jk.c@94d7b
     let started = Instant::now();
     store
         .create("other/k", Bytes::from_static(b"k"), None)

@@ -68,7 +68,7 @@ async function loadPg(url: string): Promise<PgModule> {
 /** The adapter a URL names; the scheme alone picks it, nothing is detected. */
 // § x2qrbh9jk@pm1wj
 export async function openStore(url: string, credentials: CredentialsArg): Promise<Store> {
-  // § e9ern38bz@smsr1
+  // § e9ern38bz@41dxt
   if (typeof url !== "string") throw new ConfigError(`a store URL is a string, not ${url}`);
   if (url.startsWith("memory://")) {
     const ns = namespace(url, url.slice("memory://".length));
@@ -106,10 +106,7 @@ export async function openStore(url: string, credentials: CredentialsArg): Promi
     // silcrow:skip
     return new PostgresStore(location, credentials, STORE_RETRY, pg, await postgresStatements());
   }
-  if (url.startsWith("mysql://")) {
-    throw new ConfigError(`mysql:// stores are not available in this host yet; ${SUPPORTED}`);
-  }
-  // § one e9ern38bz.a@9e8tq
+  // § one e9ern38bz.a@48jrc
   throw new ConfigError(`unknown scheme in ${url}; ${SUPPORTED}`);
 }
 

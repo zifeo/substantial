@@ -7,6 +7,7 @@ use wasmtime::{Engine, Store};
 
 use super::{ATTEMPT, CONTEXT, Module, PANICS, module_value, trapped};
 use crate::error::Failure;
+use crate::workflow::failure_of;
 use crate::workflow::scheduler::StepBody;
 
 /// What the instance of a step attempt holds: the table of the embedder's resources.
@@ -42,7 +43,19 @@ enum StepError {
 const VERBS: &[&str] = &[
     "[method]call.take",
     "wait",
+    "wait-or-heard",
+    "wait-until",
+    "hold",
     "step",
+    "step-with",
+    "saga",
+    "saga-end",
+    "rollback",
+    "handle",
+    "delivered",
+    "refuse",
+    "[method]fires.next",
+    "schedule",
     "sleep",
     "sleep-until",
     "receive",
@@ -53,6 +66,17 @@ const VERBS: &[&str] = &[
     "publish",
     "patched",
     "chain",
+    "start",
+    "child",
+    "child-result",
+    "child-cancel",
+    "child-done",
+    "result",
+    "cost",
+    "iteration",
+    "compress",
+    "compresses",
+    "continue-as-new",
     "log",
 ];
 
@@ -62,6 +86,19 @@ pub(super) fn linker(engine: &Engine) -> wasmtime::Result<Linker<StepState>> {
     linker
         .instance(ATTEMPT)?
         .func_wrap("step-key", |_, (): ()| Ok((crate::workflow::step_key(),)))?;
+    linker.instance(ATTEMPT)?.func_wrap(
+        "charge",
+        |_, (currency, nano): (String, u64)| -> wasmtime::Result<(Result<(), String>,)> {
+            Ok((crate::workflow::charge(&currency, nano).map_err(|e| failure_of(&e).message),))
+        },
+    )?;
+    linker
+        .instance(ATTEMPT)?
+        .func_wrap("heartbeat", |_, (): ()| {
+            // An attempt abandoned drops its instance: it has nothing to be told.
+            let _ = crate::workflow::heartbeat();
+            Ok(())
+        })?;
     linker
         .instance(PANICS)?
         .func_wrap("panicked", |mut store, (message,): (String,)| {
@@ -69,9 +106,10 @@ pub(super) fn linker(engine: &Engine) -> wasmtime::Result<Linker<StepState>> {
             Ok(())
         })?;
     let mut context = linker.instance(CONTEXT)?;
-    // A call of the context cannot exist in a step: its resource is never made there.
+    // Neither resource of the context is ever made in a step.
     context.resource("call", ResourceType::host::<()>(), |_, _| Ok(()))?;
-    // § mry4d64zv.a@c0c6d
+    context.resource("fires", ResourceType::host::<()>(), |_, _| Ok(()))?;
+    // § mry4d64zv.a@r6jkr
     for verb in VERBS {
         context.func_new(verb, move |_, _, _, _| {
             wasmtime::bail!("a step called {verb}, a verb of the workflow code")
@@ -102,11 +140,11 @@ impl Module {
         let mut store = Store::new(&self.0.engine, state);
         // § end ztt9a58wy.b
         store.limiter(|s| &mut s.memory);
-        // § byxbyrk1c.c@j5rjx
+        // § bjjzh59f9.c@q1av7
         let every_tick = 1;
         store.set_epoch_deadline(every_tick);
         store.epoch_deadline_async_yield_and_update(every_tick);
-        // § end byxbyrk1c.c
+        // § end bjjzh59f9.c
         // § s3vk5gvsj@swe6z
         let instance = self.0.steps.instantiate_async(&mut store).await;
         // § end s3vk5gvsj
@@ -124,7 +162,7 @@ impl Module {
             .map_err(|e| trap(&mut store, e))?;
         // § ztt9a58wy@05059
         match step.call_async(&mut store, (name, args)).await {
-            // § ztt9a58wy.c@92g87
+            // § ztt9a58wy.c@zv9qc
             Ok((Ok(value),)) => module_value(&value)
                 .and_then(|value| crate::workflow::to_json(&value))
                 .map_err(|e| Failure {

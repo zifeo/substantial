@@ -19,8 +19,8 @@ use crate::clock::Clock;
 use crate::error::{Error, Result};
 use crate::observe::Metering;
 use crate::settings::Settings;
+use crate::shared::call_millis;
 use crate::store::Store;
-use crate::time::call_millis;
 use crate::workflow::{Untyped, Workflows};
 
 /// Something a start, send or cancel of this process wakes: a worker.

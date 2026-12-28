@@ -16,7 +16,11 @@ A `receive` takes one message out of the stream of a name, where a handler sees 
 
 - (a) A `receive` with a timeout and one without, of the same name, pending at the same time in one run raise `InvalidArgument`.
 
+- (b) A `receive` that the code gave up, dropped in Rust, Wasm and Lua or cancelled in Python, takes no message, and one it was given and the code did not take goes to the next.
+
 A `receive` with a timeout is a `wait_until` on the messages of its name, so its timeout is fixed when it first runs, and once `WaitTimeout` is caught the code may wait again (I-8).
+
+A loop that waits for a job or a tick drops the `receive` that lost at each turn. If that one still took the next job, the job would be lost without a word. A promise of TypeScript cannot be dropped, so a loop keeps the one that lost and races it again.
 
 ## Durations
 

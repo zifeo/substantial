@@ -13,7 +13,7 @@ COMMIT_KIND_UNSPECIFIED: CommitKind
 DESCRIPTOR: _descriptor.FileDescriptor
 
 class Call(_message.Message):
-    __slots__ = ["bind", "cancel", "chain_result", "child", "child_result", "cost", "end", "iterate", "now", "patched", "publish", "random", "receive", "rollback", "saga_begin", "saga_end", "send", "should_continue_as_new", "sleep_ms", "sleep_until", "start", "step", "uuid", "wait"]
+    __slots__ = ["bind", "block", "cancel", "chain_result", "child", "child_result", "cost", "end", "forget", "iterate", "now", "patched", "publish", "random", "receive", "rollback", "saga_begin", "saga_end", "send", "should_continue_as_new", "sleep_ms", "sleep_until", "start", "step", "uuid", "wait"]
     class Bind(_message.Message):
         __slots__ = ["counts", "names"]
         COUNTS_FIELD_NUMBER: _ClassVar[int]
@@ -35,6 +35,11 @@ class Call(_message.Message):
         chain: str
         timeout_ms: int
         def __init__(self, chain: _Optional[str] = ..., timeout_ms: _Optional[int] = ...) -> None: ...
+    class SagaBegin(_message.Message):
+        __slots__ = ["parent"]
+        PARENT_FIELD_NUMBER: _ClassVar[int]
+        parent: int
+        def __init__(self, parent: _Optional[int] = ...) -> None: ...
     class SagaEnd(_message.Message):
         __slots__ = ["failed", "parent", "saga"]
         FAILED_FIELD_NUMBER: _ClassVar[int]
@@ -88,12 +93,14 @@ class Call(_message.Message):
         timeout_ms: int
         def __init__(self, timeout_ms: _Optional[int] = ...) -> None: ...
     BIND_FIELD_NUMBER: _ClassVar[int]
+    BLOCK_FIELD_NUMBER: _ClassVar[int]
     CANCEL_FIELD_NUMBER: _ClassVar[int]
     CHAIN_RESULT_FIELD_NUMBER: _ClassVar[int]
     CHILD_FIELD_NUMBER: _ClassVar[int]
     CHILD_RESULT_FIELD_NUMBER: _ClassVar[int]
     COST_FIELD_NUMBER: _ClassVar[int]
     END_FIELD_NUMBER: _ClassVar[int]
+    FORGET_FIELD_NUMBER: _ClassVar[int]
     ITERATE_FIELD_NUMBER: _ClassVar[int]
     NOW_FIELD_NUMBER: _ClassVar[int]
     PATCHED_FIELD_NUMBER: _ClassVar[int]
@@ -112,12 +119,14 @@ class Call(_message.Message):
     UUID_FIELD_NUMBER: _ClassVar[int]
     WAIT_FIELD_NUMBER: _ClassVar[int]
     bind: Call.Bind
+    block: _layout_pb2.Failure
     cancel: Call.Cancel
     chain_result: Call.ChainResult
     child: str
     child_result: str
     cost: _boundary_pb2.Empty
     end: End
+    forget: int
     iterate: _layout_pb2.Value
     now: _boundary_pb2.Empty
     patched: str
@@ -125,7 +134,7 @@ class Call(_message.Message):
     random: _boundary_pb2.Empty
     receive: str
     rollback: _boundary_pb2.Empty
-    saga_begin: _boundary_pb2.Empty
+    saga_begin: Call.SagaBegin
     saga_end: Call.SagaEnd
     send: Call.Send
     should_continue_as_new: Call.ShouldContinue
@@ -135,7 +144,7 @@ class Call(_message.Message):
     step: Call.Step
     uuid: _boundary_pb2.Empty
     wait: Call.Wait
-    def __init__(self, step: _Optional[_Union[Call.Step, _Mapping]] = ..., now: _Optional[_Union[_boundary_pb2.Empty, _Mapping]] = ..., random: _Optional[_Union[_boundary_pb2.Empty, _Mapping]] = ..., uuid: _Optional[_Union[_boundary_pb2.Empty, _Mapping]] = ..., sleep_ms: _Optional[int] = ..., sleep_until: _Optional[_Union[_layout_pb2.Time, _Mapping]] = ..., wait: _Optional[_Union[Call.Wait, _Mapping]] = ..., receive: _Optional[str] = ..., bind: _Optional[_Union[Call.Bind, _Mapping]] = ..., start: _Optional[_Union[Call.Start, _Mapping]] = ..., child_result: _Optional[str] = ..., send: _Optional[_Union[Call.Send, _Mapping]] = ..., publish: _Optional[_Union[_layout_pb2.Published, _Mapping]] = ..., saga_begin: _Optional[_Union[_boundary_pb2.Empty, _Mapping]] = ..., saga_end: _Optional[_Union[Call.SagaEnd, _Mapping]] = ..., rollback: _Optional[_Union[_boundary_pb2.Empty, _Mapping]] = ..., iterate: _Optional[_Union[_layout_pb2.Value, _Mapping]] = ..., should_continue_as_new: _Optional[_Union[Call.ShouldContinue, _Mapping]] = ..., end: _Optional[_Union[End, _Mapping]] = ..., cost: _Optional[_Union[_boundary_pb2.Empty, _Mapping]] = ..., cancel: _Optional[_Union[Call.Cancel, _Mapping]] = ..., chain_result: _Optional[_Union[Call.ChainResult, _Mapping]] = ..., patched: _Optional[str] = ..., child: _Optional[str] = ...) -> None: ...
+    def __init__(self, step: _Optional[_Union[Call.Step, _Mapping]] = ..., now: _Optional[_Union[_boundary_pb2.Empty, _Mapping]] = ..., random: _Optional[_Union[_boundary_pb2.Empty, _Mapping]] = ..., uuid: _Optional[_Union[_boundary_pb2.Empty, _Mapping]] = ..., sleep_ms: _Optional[int] = ..., sleep_until: _Optional[_Union[_layout_pb2.Time, _Mapping]] = ..., wait: _Optional[_Union[Call.Wait, _Mapping]] = ..., receive: _Optional[str] = ..., bind: _Optional[_Union[Call.Bind, _Mapping]] = ..., start: _Optional[_Union[Call.Start, _Mapping]] = ..., child_result: _Optional[str] = ..., send: _Optional[_Union[Call.Send, _Mapping]] = ..., publish: _Optional[_Union[_layout_pb2.Published, _Mapping]] = ..., saga_begin: _Optional[_Union[Call.SagaBegin, _Mapping]] = ..., saga_end: _Optional[_Union[Call.SagaEnd, _Mapping]] = ..., rollback: _Optional[_Union[_boundary_pb2.Empty, _Mapping]] = ..., iterate: _Optional[_Union[_layout_pb2.Value, _Mapping]] = ..., should_continue_as_new: _Optional[_Union[Call.ShouldContinue, _Mapping]] = ..., end: _Optional[_Union[End, _Mapping]] = ..., cost: _Optional[_Union[_boundary_pb2.Empty, _Mapping]] = ..., cancel: _Optional[_Union[Call.Cancel, _Mapping]] = ..., chain_result: _Optional[_Union[Call.ChainResult, _Mapping]] = ..., patched: _Optional[str] = ..., child: _Optional[str] = ..., block: _Optional[_Union[_layout_pb2.Failure, _Mapping]] = ..., forget: _Optional[int] = ...) -> None: ...
 
 class Called(_message.Message):
     __slots__ = ["done", "failed", "live", "messages", "occurrence", "pending", "run", "saga", "undos", "value"]

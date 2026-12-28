@@ -289,6 +289,8 @@ message RunResult {
   message NotEnded {
     string run = 1;
     string result_key = 2;
+    // What blocks the run, no worker trying it again now, for a wait that a block ends.
+    layout.v1.Blocked blocked = 3;
   }
   reserved 2;
   oneof result {

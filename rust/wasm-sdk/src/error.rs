@@ -1,6 +1,9 @@
 use std::cell::RefCell;
 use std::fmt;
 
+use serde::Deserialize;
+use serde_json::Value;
+
 use crate::__bindings::exports::substantial::wasm::workflow::End;
 use crate::__bindings::substantial::wasm::context as wit;
 
@@ -31,6 +34,25 @@ impl Raised {
     }
 }
 
+/// How a run stands, of those an error names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum RunStatus {
+    Completed,
+    Failed,
+    Cancelled,
+}
+
+impl fmt::Display for RunStatus {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            RunStatus::Completed => "completed",
+            RunStatus::Failed => "failed",
+            RunStatus::Cancelled => "cancelled",
+        })
+    }
+}
+
 /// The errors of a Wasm workflow's code, named as the Rust host's. One a verb raised keeps the
 /// failure the host gave, so that returning it ends the run as the host's own code would.
 #[derive(Debug)]
@@ -47,6 +69,9 @@ pub enum Error {
     WaitTimeout,
     NonDeterminism(String),
     InvalidArgument(String),
+    /// A state of `iterate` that JSON cannot hold, when the run is to be compressed with it: returned,
+    /// it blocks the run.
+    NotCompressible(String),
     /// A value of the code that does not encode or decode: returned, it blocks the run until a
     /// fix of the code is deployed.
     Json(String),
@@ -55,6 +80,38 @@ pub enum Error {
     /// The run passed a limit of its history: it ends failed with `HistoryTooLarge`, whatever
     /// the code does next.
     HistoryTooLarge(String),
+    /// What `c.rollback(..)` gives, to return.
+    RolledBack(String),
+    /// An undo had no attempt left; `step` is the undo's step, `<step>.undo`.
+    UndoFailed {
+        step: String,
+        error: Failure,
+    },
+    /// Control flow of `continue_as_new` and `iterate`: returned from the workflow, never handled.
+    ContinuedAsNew(Raised),
+    /// No such chain, or no such child of this one.
+    RunNotFound {
+        chain: String,
+    },
+    RunEnded {
+        run: String,
+        status: RunStatus,
+    },
+    /// The chain awaited ended failed or cancelled. `cause` is the `StepFailed` cause of the step
+    /// that failed it, else `None`.
+    RunFailed {
+        run: String,
+        status: RunStatus,
+        error: Box<Failure>,
+        cause: Option<Box<Failure>>,
+    },
+    /// The run passed the `limit` of its budget on `meter`: it ends failed with it whatever the code
+    /// does.
+    BudgetExceeded {
+        meter: String,
+        limit: u64,
+        used: u64,
+    },
     /// Any other error a verb raised.
     Raised(Raised),
 }
@@ -79,10 +136,17 @@ impl Error {
             Error::Json(_) => "Json",
             Error::Fail(f) => &f.kind,
             Error::HistoryTooLarge(_) => "HistoryTooLarge",
+            Error::RolledBack(_) => "RolledBack",
+            Error::UndoFailed { .. } => "UndoFailed",
             Error::WaitTimeout => "WaitTimeout",
             Error::NonDeterminism(_) => "NonDeterminism",
             Error::InvalidArgument(_) => "InvalidArgument",
-            Error::Raised(r) => &r.0.kind,
+            Error::NotCompressible(_) => "NotCompressible",
+            Error::ContinuedAsNew(r) | Error::Raised(r) => &r.0.kind,
+            Error::RunNotFound { .. } => "RunNotFound",
+            Error::RunEnded { .. } => "RunEnded",
+            Error::RunFailed { .. } => "RunFailed",
+            Error::BudgetExceeded { .. } => "BudgetExceeded",
         }
     }
 
@@ -97,31 +161,37 @@ impl Error {
                 details: None,
             }),
             Error::Fail(f) => End::Failed(f.into()),
-            Error::HistoryTooLarge(m) => End::Failed(raised_as("HistoryTooLarge", Some(m)).into()),
-            Error::WaitTimeout => End::Failed(raised_as("WaitTimeout", None).into()),
-            Error::NonDeterminism(m) => End::Failed(raised_as("NonDeterminism", Some(m)).into()),
-            Error::InvalidArgument(m) => End::Failed(raised_as("InvalidArgument", Some(m)).into()),
-            Error::Raised(r) => End::Failed(r.0.into()),
+            Error::ContinuedAsNew(r) | Error::Raised(r) => End::Failed(r.0.into()),
+            other => End::Failed(raised_as(&other).into()),
         }
     }
 }
 
 thread_local! {
-    /// The failures the verbs raised of a kind whose variant holds less than its failure, so that
-    /// the code returning one ends its run with the failure the host gave, which it matches.
-    static RAISED: RefCell<Vec<Failure>> = const { RefCell::new(Vec::new()) };
+    /// The failures the verbs raised of a kind whose variant holds less than its failure, by how
+    /// their error reads, so that the code returning one ends its run with the failure the host
+    /// gave, which it matches.
+    static RAISED: RefCell<Vec<(String, Failure)>> = const { RefCell::new(Vec::new()) };
 }
 
-/// The failure the host gave of `kind` with `message`, the last one, else a failure of the code's.
-fn raised_as(kind: &str, message: Option<String>) -> Failure {
+/// The failure the host gave of `error`, the last one, else a failure of the code's.
+fn raised_as(error: &Error) -> Failure {
+    let shown = error.to_string();
     let found = RAISED.with(|r| {
         (r.borrow().iter().rev())
-            .find(|f| f.kind == kind && message.as_ref().is_none_or(|m| *m == f.message))
-            .cloned()
+            .find(|(of, f)| f.kind == error.kind() && *of == shown)
+            .map(|(_, f)| f.clone())
     });
     found.unwrap_or_else(|| Failure {
-        kind: kind.to_owned(),
-        message: message.unwrap_or_else(|| kind.to_owned()),
+        kind: error.kind().to_owned(),
+        message: match error {
+            Error::NonDeterminism(m)
+            | Error::InvalidArgument(m)
+            | Error::NotCompressible(m)
+            | Error::HistoryTooLarge(m)
+            | Error::RolledBack(m) => m.clone(),
+            _ => shown,
+        },
         retryable: false,
         details: None,
     })
@@ -135,9 +205,24 @@ impl fmt::Display for Error {
             Error::Json(message) => write!(f, "Json: {message}"),
             Error::Fail(failure) => failure.fmt(f),
             Error::HistoryTooLarge(m) => write!(f, "HistoryTooLarge: {m}"),
+            Error::RolledBack(reason) => write!(f, "rolled back: {reason}"),
+            Error::UndoFailed { step, error } => write!(f, "undo {step} failed: {error}"),
             Error::WaitTimeout => write!(f, "WaitTimeout"),
             Error::NonDeterminism(m) => write!(f, "NonDeterminism: {m}"),
             Error::InvalidArgument(m) => write!(f, "InvalidArgument: {m}"),
+            Error::NotCompressible(m) => write!(f, "NotCompressible: {m}"),
+            Error::ContinuedAsNew(_) => write!(f, "continued as new"),
+            Error::RunNotFound { chain } => write!(f, "no chain {chain}"),
+            Error::RunEnded { run, status } => write!(f, "run {run} has ended, {status}"),
+            Error::RunFailed {
+                run, status, error, ..
+            } => write!(f, "run {run} {status}: {error}"),
+            Error::BudgetExceeded { meter, limit, used } => {
+                write!(
+                    f,
+                    "budget exceeded: {meter} used {used}, over the limit of {limit}"
+                )
+            }
             Error::Raised(r) => r.0.fmt(f),
         }
     }
@@ -151,31 +236,88 @@ impl From<serde_json::Error> for Error {
     }
 }
 
+/// The details the host gives with an error of the kinds below.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Details {
+    chain: String,
+    run: String,
+    step: String,
+    status: String,
+    error: Option<Value>,
+    meter: String,
+    limit: String,
+    used: String,
+}
+
+impl Details {
+    fn status(&self) -> RunStatus {
+        match self.status.as_str() {
+            "failed" => RunStatus::Failed,
+            "cancelled" => RunStatus::Cancelled,
+            _ => RunStatus::Completed,
+        }
+    }
+
+    fn error(&self) -> Failure {
+        let error = self.error.clone().unwrap_or_default();
+        let text = |key: &str| error[key].as_str().unwrap_or_default().to_owned();
+        Failure {
+            kind: text("type"),
+            message: text("message"),
+            retryable: error["retryable"] == true,
+            details: error.get("details").filter(|d| !d.is_null()).cloned(),
+        }
+    }
+}
+
 impl From<wit::Raised> for Error {
     fn from(r: wit::Raised) -> Self {
         let failure = Failure::from(r.failure);
-        match (failure.kind.as_str(), r.cause) {
-            ("StepFailed", Some(cause)) => Error::StepFailed {
-                error: failure,
-                cause: Box::new(cause.into()),
-            },
-            ("Cancelled", _) => Error::Cancelled(failure.message),
-            (
-                kind @ ("WaitTimeout" | "NonDeterminism" | "InvalidArgument" | "HistoryTooLarge"),
-                _,
-            ) => {
-                let message = failure.message.clone();
-                let error = match kind {
-                    "WaitTimeout" => Error::WaitTimeout,
-                    "NonDeterminism" => Error::NonDeterminism(message),
-                    "HistoryTooLarge" => Error::HistoryTooLarge(message),
-                    _ => Error::InvalidArgument(message),
+        let cause = r.cause.map(|c| Box::new(Failure::from(c)));
+        let given = failure.details.clone().unwrap_or_default();
+        let given: Details = serde_json::from_value(given).unwrap_or_default();
+        let message = failure.message.clone();
+        let error = match (failure.kind.as_str(), cause) {
+            ("StepFailed", Some(cause)) => {
+                return Error::StepFailed {
+                    error: failure,
+                    cause,
                 };
-                RAISED.with(|r| r.borrow_mut().push(failure));
-                error
             }
-            _ => Error::Raised(Raised(failure)),
-        }
+            ("Cancelled", _) => return Error::Cancelled(message),
+            ("ContinuedAsNew", _) => return Error::ContinuedAsNew(Raised(failure)),
+            ("WaitTimeout", _) => Error::WaitTimeout,
+            ("NonDeterminism", _) => Error::NonDeterminism(message),
+            ("InvalidArgument", _) => Error::InvalidArgument(message),
+            ("HistoryTooLarge", _) => Error::HistoryTooLarge(message),
+            ("RolledBack", _) => Error::RolledBack(message),
+            ("UndoFailed", _) if !given.step.is_empty() => Error::UndoFailed {
+                error: given.error(),
+                step: given.step,
+            },
+            ("RunNotFound", _) if !given.chain.is_empty() => {
+                Error::RunNotFound { chain: given.chain }
+            }
+            ("RunEnded", _) if !given.run.is_empty() => Error::RunEnded {
+                status: given.status(),
+                run: given.run,
+            },
+            ("RunFailed", cause) if !given.run.is_empty() => Error::RunFailed {
+                status: given.status(),
+                error: Box::new(given.error()),
+                run: given.run,
+                cause,
+            },
+            ("BudgetExceeded", _) if !given.meter.is_empty() => Error::BudgetExceeded {
+                limit: given.limit.parse().unwrap_or_default(),
+                used: given.used.parse().unwrap_or_default(),
+                meter: given.meter,
+            },
+            _ => return Error::Raised(Raised(failure)),
+        };
+        RAISED.with(|r| r.borrow_mut().push((error.to_string(), failure)));
+        error
     }
 }
 
@@ -203,21 +345,3 @@ impl From<Failure> for wit::Failure {
         }
     }
 }
-
-/// An error that fails a step at once, attempts left or not.
-#[derive(Debug)]
-pub struct Permanent(pub Box<dyn std::error::Error + Send + Sync>);
-
-impl Permanent {
-    pub fn new(e: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> Self {
-        Self(e.into())
-    }
-}
-
-impl fmt::Display for Permanent {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt(f)
-    }
-}
-
-impl std::error::Error for Permanent {}

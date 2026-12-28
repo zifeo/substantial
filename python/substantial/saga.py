@@ -39,7 +39,7 @@ async def rollback(shared: Shared, reason: str) -> None:
     # § zjw5cess8@dxzhe
     undos = shared.expect(run.Call(rollback=boundary.Empty()), "undos")
     await run_undos(shared, undos)
-    # § one dxgjekysz.c@h1yzt
+    # § one esrj9sk56.c@xmzv6
     raise RolledBack(reason)
 
 
@@ -54,7 +54,8 @@ class Saga:
     async def __aenter__(self) -> None:
         if self._id is not None:
             raise RuntimeError("a saga is entered once")
-        self._id = self._shared.expect(run.Call(saga_begin=boundary.Empty()), "saga")
+        begin = run.Call.SagaBegin(parent=SAGA.get())
+        self._id = self._shared.expect(run.Call(saga_begin=begin), "saga")
         self._token = SAGA.set(self._id)
 
     async def __aexit__(

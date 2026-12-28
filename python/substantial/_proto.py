@@ -27,12 +27,13 @@ def checked(data: bytes) -> bytes:
 def dumps(value: object) -> bytes:
     """The JSON of a value of the code. `json` would write a NaN as `NaN`, a key that is not a
     string as one, `{1: x}` as `{"1": x}`, a tuple as a list, and an integer past 2^53 - 1 that a
-    JavaScript reader rounds: all four raise `ValueError` instead, and an object it cannot encode
-    `TypeError`."""
-    # § z6zyx22ss@2dtaz
+    JavaScript reader rounds: all four raise `ValueError` instead, as does a text that is not
+    Unicode, and an object it cannot encode `TypeError`."""
+    # § z6zyx22ss@vhw87
     check_json(value)
-    # § one e1dc4dar4@k048a
-    return json.dumps(value, allow_nan=False).encode()
+    # Half of a surrogate pair, which `json` would escape, does not encode.
+    # § one e1dc4dar4@2svdd, z6zyx22ss.g@t5x86
+    return json.dumps(value, allow_nan=False, ensure_ascii=False).encode()
 
 
 # The largest integer a JSON number read as a double holds exactly.
@@ -76,6 +77,12 @@ def check_json(value: object, *, canonical: bool = False) -> None:
             raise ValueError(
                 f"{v} is written as an integer past 2^53 - 1, which no host writes again"
             )
+
+
+def unicode(text: str) -> str:
+    """`text`, of an error or a reason, with what is not Unicode escaped: a file name may hold half
+    of a surrogate pair, which protobuf refuses."""
+    return text.encode("utf-8", "backslashreplace").decode()
 
 
 def json_value(data: bytes) -> layout.Value:

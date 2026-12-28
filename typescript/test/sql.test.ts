@@ -27,7 +27,7 @@ import { Transient } from "../src/stores/retry.ts";
 import { type PostgresLocation, parsePostgresUrl } from "../src/stores/sql.ts";
 import type { Parts, SqlStore } from "../src/stores/sql_store.ts";
 import { DAY_MS, type Store, StoreFailure } from "../src/stores/store.ts";
-import { Subscription } from "../src/stores/waiting.ts";
+import { listWaiting, pageEtag, Subscription, Waiters } from "../src/stores/waiting.ts";
 import {
   eachAdapter,
   eventually,
@@ -778,6 +778,19 @@ test("a refusal counts only before the first subscription", async () => {
     await assert.rejects(refused.watch("k"), isConfigError(/a pooler/));
   }
   await refused.close();
+
+  let failed = false;
+  const listen = async (ready: () => void): Promise<never> => {
+    if (!failed) {
+      failed = true;
+      throw new ConfigError("no AOF");
+    }
+    ready();
+    return new Promise(() => {});
+  };
+  const checkedAtOpen = new Subscription("c", retry, listen, true);
+  await checkedAtOpen.watch("k");
+  await checkedAtOpen.close();
 });
 
 test("a server that may lose a write is refused", async () => {
@@ -1158,4 +1171,19 @@ test("a notification holds as many keys as Postgres takes", () => {
   // Bytes, not characters.
   const wide = payloadsOf(Array.from({ length: 5000 }, () => "é"));
   assert.ok(wide.every((p) => Buffer.byteLength(p) <= PAYLOAD_BYTES));
+});
+
+test("a listing abandoned while its last page is read is refused", async () => {
+  const abandoned = new AbortController();
+  // The page takes longer than the wait, and the listing is abandoned meanwhile.
+  const page = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    abandoned.abort();
+    return { keys: [], etags: [], live: false, more: false };
+  };
+  const wait = { seconds: 0.01, etag: pageEtag([], [], false) };
+  await assert.rejects(
+    listWaiting(new Waiters(), "q/", wait, abandoned.signal, page),
+    /list q\/: abandoned/,
+  );
 });

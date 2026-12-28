@@ -10,7 +10,7 @@ Every value a run handles is stored in its history (I-15), and a namespace can b
 
 A JSON parser may trade the last digit of a double for speed: serde_json without its feature `float_roundtrip` reads about one double in five as its neighbor.
 
-- (b) A double is read back, by the code, `read`, `result` and `history`, with the bits it was written with, but an input's negative zero, which canonical JSON writes as zero.
+- (b) A double is read back, by the code, `read`, `result` and `history`, with the bits it was written with, but a negative zero, which canonical JSON, TypeScript and a Lua script write as zero.
 
 Each host writes a value with its own JSON encoder, and every host refuses what JSON cannot hold the same way, so a value of the code is either written as it is or refused, never written as another value that another host would then read.
 
@@ -33,6 +33,10 @@ A JSON encoder may write a value it cannot hold as another one: `JSON.stringify`
 JSON writes a TypeScript number from 2^53 up to 1e21, or its negative, without exponent, `10000000000000000` for `1e16`. Python reads it as an integer past 2^53 - 1 and refuses to write it again, and so does Rust where the code's type is not a float; a Rust float refuses it in an input alone. A run of theirs that carried it on from a message would block, long after `send` accepted it. What a TypeScript run records of its own, its step values, published values, loop states and results, may hold such a number, which TypeScript reads back as it was.
 
 - (f) TypeScript refuses, anywhere in a message, a number that JSON writes as an integer past 2^53 - 1.
+
+A text cut inside an emoji ends with half of a surrogate pair. `JSON.stringify` and Python's `json` write it as an escape, which the core and Rust refuse to read: the run that got it as a message could not go on.
+
+- (g) Python and TypeScript refuse a text that holds half of a surrogate pair, anywhere in a value.
 
 A refused step value fails its step with cause `Json` ([epxcjcz4s](steps.md#epxcjcz4s)), and a refused result blocks its run with `Json` ([the replay drive](workflows.md#ends)). A value the code gives with nothing in it, a TypeScript `undefined` or a Rust `()`, is written `null`. A Rust map whose keys are not strings is written with its keys as strings, which its type reads back as they were.
 

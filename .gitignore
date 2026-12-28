@@ -1,17 +1,6 @@
 .DS_Store
-**/.terraform
-**/.terraform/*
-*.tfstate
-*.tfstate.*
-crash.log
-*.tfvars
-*.rke2.yaml
 .venv
-rke2.yaml
-clouds.yml
-*.clouds.yml
 venv
-*.img
 __pycache__/
 *.py[cod]
 *$py.class

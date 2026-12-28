@@ -3,7 +3,7 @@ import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
 import type { Client } from "pg";
 import { delay } from "../durations.ts";
-import { ConfigError, SubstantialError } from "../errors.ts";
+import { ConfigError } from "../errors.ts";
 import type { StoreRetry } from "../settings.ts";
 import { type CredentialsArg, Passwords, resolveLogin } from "./credentials.ts";
 import { Ambiguous, Fault, Refused, Transient } from "./retry.ts";
@@ -18,7 +18,7 @@ import {
   statements,
 } from "./sql_store.ts";
 import type { StoreObject } from "./store.ts";
-import { ATTEMPT_MS, CONNECT_MS, Subscription, within } from "./waiting.ts";
+import { ATTEMPT_MS, CONNECT_MS, isBug, Subscription, within } from "./waiting.ts";
 
 /** `pg`, loaded when a Postgres store is opened. */
 export type PgModule = Pick<typeof import("pg"), "Client" | "DatabaseError">;
@@ -56,19 +56,6 @@ export const PAYLOAD_BYTES = 7999;
 /** A password refused, a permission missing, no such database. */
 const REFUSALS = /^(28...|42501|3D000)$/;
 const BYTEA_OID = 17;
-
-/** A failure of the code rather than of the server or the network: thrown as it is. */
-function isBug(e: unknown): boolean {
-  return (
-    !(e instanceof Error) ||
-    e instanceof SubstantialError ||
-    e instanceof Fault ||
-    e instanceof TypeError ||
-    e instanceof RangeError ||
-    e instanceof ReferenceError ||
-    e instanceof SyntaxError
-  );
-}
 
 function describe(e: Error): string {
   // Node's error for a host whose every address refused the connection has a code alone.

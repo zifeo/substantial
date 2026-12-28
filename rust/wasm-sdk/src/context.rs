@@ -10,10 +10,12 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::__bindings::substantial::wasm::{attempt, context as wit};
-use crate::durations::whole_millis;
 use crate::error::{Error, Result};
 use crate::executor::Calling;
 use crate::json::to_text;
+use crate::saga::current_saga;
+use crate::shared::call_millis;
+use crate::shared::cost::Cost;
 
 type LocalFuture<T> = Pin<Box<dyn Future<Output = T>>>;
 
@@ -24,6 +26,8 @@ pub struct Context {
     /// The run's logger, muted while a replay walks the recorded history.
     pub log: Log,
     chain: Rc<str>,
+    /// The saga the steps called through this context belong to.
+    pub(crate) saga: Option<u64>,
 }
 
 impl Context {
@@ -31,6 +35,7 @@ impl Context {
         Self {
             log: Log(()),
             chain: wit::chain().into(),
+            saga: current_saga(),
         }
     }
 
@@ -49,7 +54,7 @@ impl Context {
     }
 
     pub async fn sleep(&self, d: Duration) -> Result<()> {
-        let ms = whole_millis(d);
+        let ms = call_millis(d)?;
         answer(Calling::new(move || wit::sleep(ms)).await)
     }
 
@@ -74,7 +79,7 @@ impl Context {
         SendFromWorkflow {
             run: run.to_owned(),
             name: name.to_owned(),
-            // § one .:ea0fw6qrw.b@a02zj
+            // § one .:ea0fw6qrw.b@q42wn
             value: to_text(&value)
                 .map_err(|e| Error::InvalidArgument(format!("the message is not JSON: {e}"))),
             id: None,
@@ -83,7 +88,7 @@ impl Context {
 
     /// Makes `value` the last one published under `key` by the chain.
     pub fn publish(&self, key: &str, value: impl Serialize) -> Result<()> {
-        // § one .:ea0fw6qrw.b@bdb55
+        // § one .:ea0fw6qrw.b@zaeex
         let value = to_text(&value)
             .map_err(|e| Error::InvalidArgument(format!("the published value is not JSON: {e}")))?;
         wit::publish(key, &value).map_err(Error::from)
@@ -94,6 +99,20 @@ impl Context {
     /// history recorded before the code asked.
     pub fn patched(&self, id: &str) -> Result<bool> {
         wit::patched(id).map_err(Error::from)
+    }
+
+    /// Waits until `predicate` holds, looked at after each message and each end of a child: it reads
+    /// what the code holds, and `Child::done`.
+    pub fn wait_until(&self, predicate: impl Fn() -> bool + 'static) -> WaitUntil {
+        WaitUntil {
+            predicate: Box::new(predicate),
+            timeout: None,
+        }
+    }
+
+    /// What the chain cost so far, recorded.
+    pub async fn cost(&self) -> Result<Cost> {
+        answer(Calling::new(wit::cost).await)
     }
 
     /// Ends the run cancelled, once returned as the workflow's error: `return Err(c.cancel(..).await)`.
@@ -116,11 +135,37 @@ impl Context {
         Step {
             name,
             args,
+            saga: self.saga,
             retry: None,
             timeout: None,
+            heartbeat_timeout: None,
+            undo: None,
             output: PhantomData,
         }
     }
+}
+
+/// Adds `nano` nano-units of `currency` to the charges of the step attempt running, recorded with
+/// its outcome and counted in the run's cost; an unknown currency fails the step at once with
+/// `InvalidArgument`, once the attempt ended. `InvalidArgument` for `nano` over `i64::MAX`.
+///
+/// # Panics
+///
+/// Outside a step attempt, as `step_key`.
+pub fn charge(currency: &str, nano: u64) -> Result<()> {
+    attempt::charge(currency, nano).map_err(Error::InvalidArgument)
+}
+
+/// Tells the worker that the step attempt running is alive: a step with a `heartbeat_timeout`
+/// fails its attempt with a retryable `StepTimeout` once that long passed without one. An attempt
+/// the worker abandoned stops there.
+///
+/// # Panics
+///
+/// Outside a step attempt, as `step_key`.
+pub fn heartbeat() -> Result<()> {
+    attempt::heartbeat();
+    Ok(())
 }
 
 /// `<run>/<step>/<occurrence>`, the same for every attempt and replay of the step running.
@@ -132,7 +177,9 @@ pub fn step_key() -> String {
     attempt::step_key()
 }
 
-fn answer<T: DeserializeOwned>(ended: std::result::Result<String, wit::Raised>) -> Result<T> {
+pub(crate) fn answer<T: DeserializeOwned>(
+    ended: std::result::Result<String, wit::Raised>,
+) -> Result<T> {
     Ok(serde_json::from_str(&ended?)?)
 }
 
@@ -177,8 +224,37 @@ impl<T: DeserializeOwned + 'static> IntoFuture for Receive<T> {
 
     fn into_future(self) -> Self::IntoFuture {
         let Receive { name, timeout, .. } = self;
-        let timeout = timeout.map(whole_millis);
-        Box::pin(async move { answer(Calling::new(move || wit::receive(&name, timeout)).await) })
+        Box::pin(async move {
+            let timeout = timeout.map(call_millis).transpose()?;
+            answer(Calling::new(move || wit::receive(&name, timeout)).await)
+        })
+    }
+}
+
+/// A wait for a predicate, awaited to wait for it: whether it held before the timeout.
+#[must_use = "a wait does nothing until awaited"]
+pub struct WaitUntil {
+    predicate: Box<dyn Fn() -> bool>,
+    timeout: Option<Duration>,
+}
+
+impl WaitUntil {
+    /// Gives `false` once it passed first.
+    pub fn timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = Some(timeout);
+        self
+    }
+}
+
+impl IntoFuture for WaitUntil {
+    type Output = Result<bool>;
+    type IntoFuture = LocalFuture<Result<bool>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let timeout = self.timeout.map(call_millis).transpose()?;
+            answer(Calling::until(move || wit::wait_until(timeout), self.predicate).await)
+        })
     }
 }
 
@@ -217,13 +293,16 @@ impl IntoFuture for SendFromWorkflow {
     }
 }
 
-/// A step call, awaited to run it; `retry` and `timeout` set its options first.
+/// A step call, awaited to run it; its options are set first.
 #[must_use = "a step does nothing until awaited"]
 pub struct Step<T> {
     name: &'static str,
     args: Result<String>,
+    saga: Option<u64>,
     retry: Option<crate::Retry>,
     timeout: Option<Duration>,
+    heartbeat_timeout: Option<Duration>,
+    undo: Option<String>,
     output: PhantomData<fn() -> T>,
 }
 
@@ -238,6 +317,25 @@ impl<T> Step<T> {
         self.timeout = Some(timeout);
         self
     }
+
+    /// The longest an attempt may go without `s::heartbeat()`, instead of its workflow's
+    /// `heartbeat_timeout`: an attempt silent for longer fails with a retryable `StepTimeout`.
+    pub fn heartbeat_timeout(mut self, timeout: Duration) -> Self {
+        self.heartbeat_timeout = Some(timeout);
+        self
+    }
+
+    /// The step has an undo, which the module runs under its name.
+    #[doc(hidden)]
+    pub fn __undone(mut self) -> Self {
+        self.undo = Some(undo_name(self.name));
+        self
+    }
+}
+
+/// What the runner calls the undo of the step `step` by, which no step can be named.
+pub(crate) fn undo_name(step: &str) -> String {
+    format!("undo:{step}")
 }
 
 impl<T: DeserializeOwned + 'static> IntoFuture for Step<T> {
@@ -245,26 +343,25 @@ impl<T: DeserializeOwned + 'static> IntoFuture for Step<T> {
     type IntoFuture = LocalFuture<Result<T>>;
 
     fn into_future(self) -> Self::IntoFuture {
-        if self.retry.is_some_and(|r| r.deadline.is_some()) {
-            return Box::pin(async {
-                Err(Error::InvalidArgument(
-                    "a Wasm workflow's step has no retry deadline".into(),
-                ))
-            });
-        }
-        let options = wit::StepOptions {
-            retry: self.retry.map(|r| wit::Retry {
-                max_attempts: r.max_attempts,
-                initial_ms: whole_millis(r.initial),
-                max_ms: whole_millis(r.max),
-                multiplier: r.multiplier,
-            }),
-            timeout_ms: self.timeout.map(whole_millis),
-        };
-        let (name, args) = (self.name, self.args);
         Box::pin(async move {
-            let args = args?;
-            answer(Calling::new(move || wit::step(name, &args, options)).await)
+            let backoff = |r: crate::Retry| {
+                Ok::<_, Error>(wit::Backoff {
+                    max_attempts: r.max_attempts,
+                    initial_ms: call_millis(r.initial)?,
+                    max_ms: call_millis(r.max)?,
+                    multiplier: r.multiplier,
+                    deadline_ms: r.deadline.map(call_millis).transpose()?,
+                })
+            };
+            let settings = wit::StepSettings {
+                retry: self.retry.map(backoff).transpose()?,
+                timeout_ms: self.timeout.map(call_millis).transpose()?,
+                heartbeat_timeout_ms: self.heartbeat_timeout.map(call_millis).transpose()?,
+                undo: self.undo,
+                saga: self.saga,
+            };
+            let (name, args) = (self.name, self.args?);
+            answer(Calling::new(move || wit::step_with(name, &args, &settings)).await)
         })
     }
 }

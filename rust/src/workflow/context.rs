@@ -1,7 +1,7 @@
 use std::future::{Future, IntoFuture};
 use std::marker::PhantomData;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
@@ -12,12 +12,12 @@ use serde::de::DeserializeOwned;
 use super::log::Log;
 use super::scheduler::{Answer, CallFuture, Receives, Shared};
 use super::{decode, json};
-use crate::cost::Cost;
 use crate::error::{Error, Result};
 use crate::names::{check_key, check_name};
 use crate::proto::boundary::v1::{self as b, call::Call, called::Called};
 use crate::proto::layout::v1::{self as layout, Time, Value};
-use crate::time::call_millis;
+use crate::shared::call_millis;
+use crate::shared::cost::Cost;
 
 /// What workflow code calls; one per replay, cheap to clone.
 #[derive(Clone)]
@@ -62,8 +62,20 @@ impl Context {
         self.shared.called_at(place);
     }
 
+    /// The saga the steps called through this context belong to.
+    #[cfg(feature = "wasm-runner")]
+    pub(crate) fn saga_id(&self) -> Option<u64> {
+        self.saga
+    }
+
+    /// Blocks the run with `f`, found out of the code's reach.
+    #[cfg(any(feature = "luau-runner", feature = "wasm-runner"))]
+    pub(crate) fn fail_code(&self, f: crate::error::Failure) {
+        self.shared.fail_code(f);
+    }
+
     /// How many messages and ends of children the replay consumed so far.
-    #[cfg(feature = "luau-runner")]
+    #[cfg(any(feature = "luau-runner", feature = "wasm-runner"))]
     pub(crate) fn heard(&self) -> u64 {
         self.shared.heard()
     }
@@ -111,7 +123,7 @@ impl Context {
     pub fn publish(&self, key: &str, value: impl Serialize) -> Result<()> {
         // § one px8dv58y7.a@1pveq
         check_key("published key", key)?;
-        // § h8wg39cct.c@ds29r
+        // § h8wg39cct.c@yjyzt
         let published = layout::Published {
             key: key.to_owned(),
             value: Some(json(super::argument_json(&value, "the value")?)?),
@@ -132,7 +144,7 @@ impl Context {
 
     /// Ends the run cancelled, once returned as the workflow's error: `return Err(c.cancel(..).await)`.
     pub async fn cancel(&self, reason: &str) -> Error {
-        // § dxgjekysz.c@j54vb
+        // § esrj9sk56.c@v8bns
         Error::Cancelled(reason.to_owned())
     }
 
@@ -198,6 +210,17 @@ impl<T: DeserializeOwned + 'static> IntoFuture for Receive<T> {
     type IntoFuture = BoxFuture<'static, Result<T>>;
 
     fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let (value, receipt) = self.held().await?;
+            receipt.keep();
+            Ok(value)
+        })
+    }
+}
+
+impl<T: DeserializeOwned + 'static> Receive<T> {
+    /// The message, with what gives it back if the code drops it before it took it.
+    pub(crate) fn held(self) -> BoxFuture<'static, Result<(T, Receipt)>> {
         let Receive {
             ctx, name, timeout, ..
         } = self;
@@ -207,9 +230,10 @@ impl<T: DeserializeOwned + 'static> IntoFuture for Receive<T> {
             let counts = ctx.shared.receives(&name);
             let _pending = Pending::new(&counts, &name, timeout.is_some())?;
             let Some(timeout) = timeout else {
+                let mut receipt = Receipt::new(&ctx, &counts);
+                receipt.claim();
                 let received = ctx.call(Call::Receive(name));
-                counts.lock().expect(POISONED).taken += 1;
-                return decode(value(received.await?)?);
+                return receipt.of(received).await;
             };
             if !counts.lock().expect(POISONED).bound {
                 let delivered = counts.clone();
@@ -218,36 +242,98 @@ impl<T: DeserializeOwned + 'static> IntoFuture for Receive<T> {
                 })?;
                 counts.lock().expect(POISONED).bound = true;
             }
-            // § p6tzbmjaq@znfhc
-            let claimed = Arc::new(AtomicBool::new(false));
+            // § p6tzbmjaq@ee0kq
+            let receipt = Receipt::new(&ctx, &counts);
             // Claiming in the predicate keeps two receives woken by one message from both taking
             // it.
             let claim = {
-                let claimed = claimed.clone();
+                let claim = receipt.claim.clone();
                 move || {
                     let mut counts = counts.lock().expect(POISONED);
-                    if !claimed.load(Ordering::Relaxed) && counts.delivered > counts.taken {
+                    if claim.load(Ordering::Relaxed) == WAITS && counts.delivered > counts.taken {
                         counts.taken += 1;
-                        claimed.store(true, Ordering::Relaxed);
+                        claim.store(CLAIMED, Ordering::Relaxed);
                     }
-                    claimed.load(Ordering::Relaxed)
+                    claim.load(Ordering::Relaxed) == CLAIMED
                 }
             };
             // § end p6tzbmjaq
             if !claim() {
                 ctx.wait_until(claim).timeout(timeout).await?;
             }
-            // § p6tzbmjaq@e8hqf
-            if !claimed.load(Ordering::Relaxed) {
+            // § p6tzbmjaq@dcxxr
+            if receipt.claim.load(Ordering::Relaxed) != CLAIMED {
                 return Err(Error::WaitTimeout { blocked: None });
             }
-            decode(ctx.resolved(Call::Receive(name)).await?)
+            let received = ctx.call(Call::Receive(name));
+            receipt.of(received).await
             // § end p6tzbmjaq
         })
     }
 }
 
 const POISONED: &str = "the receive counts are never locked across a panic";
+
+/// What a receive counts of the messages of its name: none yet, one, or none anymore.
+const WAITS: u8 = 0;
+const CLAIMED: u8 = 1;
+const GIVEN_UP: u8 = 2;
+
+/// A receive the code may still give up: dropped before `keep`, it counts for no message, and gives
+/// back the one it took.
+pub(crate) struct Receipt {
+    ctx: Context,
+    counts: Arc<std::sync::Mutex<Receives>>,
+    claim: Arc<AtomicU8>,
+    /// The receive once it took its message.
+    call: Option<u64>,
+}
+
+impl Receipt {
+    fn new(ctx: &Context, counts: &Arc<std::sync::Mutex<Receives>>) -> Self {
+        Self {
+            ctx: ctx.clone(),
+            counts: counts.clone(),
+            claim: Arc::default(),
+            call: None,
+        }
+    }
+
+    fn claim(&mut self) {
+        self.counts.lock().expect(POISONED).taken += 1;
+        self.claim.store(CLAIMED, Ordering::Relaxed);
+    }
+
+    async fn of<T: DeserializeOwned>(mut self, mut received: CallFuture) -> Result<(T, Self)> {
+        let answer = (&mut received).await;
+        self.call = received.pending_call();
+        let message = answer.and_then(|answer| decode(value(answer)?));
+        match message {
+            Ok(message) => Ok((message, self)),
+            Err(e) => {
+                self.keep();
+                Err(e)
+            }
+        }
+    }
+
+    pub(crate) fn keep(mut self) {
+        self.call = None;
+        self.claim.store(GIVEN_UP, Ordering::Relaxed);
+    }
+}
+
+impl Drop for Receipt {
+    fn drop(&mut self) {
+        // § one p6tzbmjaq.b@pq2z0
+        if self.claim.swap(GIVEN_UP, Ordering::Relaxed) == CLAIMED && self.ctx.shared.in_code() {
+            self.counts.lock().expect(POISONED).taken -= 1;
+        }
+        if let Some(call) = self.call.filter(|_| self.ctx.shared.in_code()) {
+            self.ctx.shared.forget(call);
+        }
+    }
+}
 
 /// A receive pending from its first poll until it ends or is dropped.
 struct Pending {

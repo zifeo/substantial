@@ -602,6 +602,543 @@ async fn what_has_no_end_is_stopped_by_a_bound() {
     assert!(error.message.contains("than the memory"), "{error}");
 }
 
+/// Its messages go to the next `receive`, and the error of a function that a stopped branch waited
+/// with blocks the run, whichever branch is first.
+#[tokio::test]
+async fn a_branch_that_stopped_loses_nothing() {
+    let env = env().await;
+    let source = "return function(c)
+        local jobs = {}
+        while #jobs < 2 do
+          local job = c:race({
+            function() return c:receive('job') end,
+            function() c:sleep(1) return false end,
+          })
+          if job then table.insert(jobs, job) end
+        end
+        return jobs
+      end";
+    let run = started(&env, &kit(), source, json!({})).await;
+    for job in ["first", "second"] {
+        env.advance(Duration::from_millis(2_500)).await.unwrap();
+        run.send("job", job).await.unwrap();
+        env.settle().await.unwrap();
+    }
+    // § one p6tzbmjaq.b@qtzj2
+    assert_eq!(run.result().await.unwrap(), json!(["first", "second"]));
+    env.close().await;
+
+    let ended = value(
+        "return c:race({
+           function() c:wait_until(function() error('never asked') end) end,
+           function() return 1 end,
+         })",
+    );
+    assert_eq!(ended.await, json!(1));
+    // Asked once as it starts, then when the message comes, which ends the other branch too.
+    let fails = "function()
+        local asked = 0
+        c:wait_until(function() asked = asked + 1 if asked > 1 then error('odd') end end)
+      end";
+    let ends = "function() return c:receive('note') end";
+    for branches in [[fails, ends], [ends, fails]] {
+        let race = format!("c:race({{ {} }})", branches.join(", "));
+        let body = format!("c:send(c:chain(), 'note', 1) return {race}");
+        let error = blocks(&kit(), &body).await;
+        assert_eq!(error.kind, "LuauError", "{body}");
+        assert!(error.message.contains("odd"), "{error}");
+    }
+}
+
+/// A branch that lost, or that another's failure stopped, waits for nothing anymore: its receive would
+/// refuse the next one, as two that wait at once for one name.
+#[tokio::test]
+async fn a_branch_that_stopped_waits_for_nothing() {
+    // § one xvqmavert.e@52x6w
+    let forever = "function() return c:receive('x') end";
+    let nested = format!("function() return c:all({{ {forever}, function() c:sleep(9) end }}) end");
+    let saga = format!("function() return c:saga({forever}) end");
+    let raced = format!("function() return c:race({{ {saga}, {nested} }}) end");
+    for branch in [forever, &*nested, &*saga, &*raced] {
+        for beside in [
+            format!("c:race({{ {branch}, function() return 1 end }})"),
+            format!("pcall(c.all, c, {{ {branch}, function() fail('No', '') end }})"),
+        ] {
+            let body = format!(
+                "{beside}
+                local ok, e = pcall(function() c:receive('x', {{ timeout = 5 }}) end)
+                return e.kind"
+            );
+            let env = env().await;
+            let source = format!("return function(c) {body}\nend");
+            let run = started(&env, &kit(), &source, json!({})).await;
+            env.advance(Duration::from_secs(5)).await.unwrap();
+            let ended = run.result().raise_on_block().await.unwrap();
+            assert_eq!(ended, json!("WaitTimeout"), "{beside}");
+            env.close().await;
+        }
+    }
+}
+
+/// How a run ended comes from the code that ended it, which a trial replaces.
+#[tokio::test]
+async fn code_that_ends_another_way_is_told_the_same() {
+    let env = env().await;
+    let source = |end: &str| format!("return function(c) c:publish('k', 1) {end}\nend");
+    let run = started(&env, &kit(), &source("return 1"), json!({})).await;
+    assert_eq!(run.result().await.unwrap(), json!(1));
+    // § ct30ppb06@vy9qm
+    for end in ["return 2", "fail('Late', 'no')", "c:cancel('no')"] {
+        let script = kit().script("flow.luau", &source(end)).unwrap();
+        let tried = run.try_with(script.workflow("flow")).await.unwrap();
+        assert_eq!(tried, s::Trial::Same, "{end}");
+    }
+    let script = kit()
+        .script("flow.luau", "return function(c) return 1 end")
+        .unwrap();
+    let tried = run.try_with(script.workflow("flow")).await.unwrap();
+    assert!(
+        matches!(tried, s::Trial::Differs(_)),
+        "a call left out: {tried:?}"
+    );
+    // § end ct30ppb06
+    env.close().await;
+}
+
+/// `c:race` ends with the first of its branches, in every replay the same, and stops the others.
+#[tokio::test]
+async fn a_script_races_its_branches() {
+    // § one xvqmavert.e@8efra
+    let body = "
+        c:send(c:chain(), 'word', 'told')
+        local word = c:race({
+          function() return c:receive('word') end,
+          function() c:sleep(minutes(1)) return 'late' end,
+        })
+        local slow = c:race({
+          function() return c:receive('never') end,
+          function() c:sleep(1) return 'late' end,
+        })
+        c:sleep(1)
+        local ok, e = pcall(function()
+          c:race({ function() fail('Lost', 'first') end, function() c:sleep(minutes(1)) end })
+        end)
+        return { word = word, slow = slow, kind = e.kind, none = c:race({ function() end }) == nil }";
+    let env = env().await;
+    let source = format!("return function(c) {body}\nend");
+    let run = started(&env, &kit(), &source, json!({})).await;
+    env.advance(Duration::from_secs(1)).await.unwrap();
+    env.advance(Duration::from_secs(1)).await.unwrap();
+    let raced = run.result().raise_on_block().await.unwrap();
+    assert_eq!(
+        raced,
+        json!({ "word": "told", "slow": "late", "kind": "Lost", "none": true })
+    );
+    env.close().await;
+    for (body, told) in [
+        ("c:race({})", "c:race takes a function at least"),
+        (
+            "c:race({ 1 })",
+            "c:race takes functions, and item 1 is none",
+        ),
+    ] {
+        let error = blocks(&kit(), body).await;
+        assert!(error.message.contains(told), "{error}");
+    }
+}
+
+/// The branches of `c:all` go on together, and end as the calls of the host's `try_join!` do.
+#[tokio::test]
+async fn branches_run_side_by_side() {
+    let running = Arc::new(AtomicU32::new(0));
+    let most = Arc::new(AtomicU32::new(0));
+    let (now, seen) = (running.clone(), most.clone());
+    let kit = kit().step("busy", move |n: u32| {
+        let (now, seen) = (now.clone(), seen.clone());
+        async move {
+            seen.fetch_max(now.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            now.fetch_sub(1, Ordering::SeqCst);
+            match n {
+                0 => Err(anyhow::Error::from(s::Permanent::new(anyhow::anyhow!(
+                    "no"
+                )))),
+                n => Ok(n),
+            }
+        }
+    });
+    let body = "local before, slow = 7, false
+        local got = c:all({
+          function() return c:busy(1) end,
+          function() local n = c:busy(2) + before slow = true return n end,
+          function() c:wait_until(function() return slow end) end,
+          function() return c:all({ function() return c:busy(3) end }) end,
+        })
+        return { got = got, none = c:all({}) }";
+    assert_eq!(
+        ended(&kit, body, json!({})).await.unwrap(),
+        json!({ "got": [1, 9, null, [3]], "none": [] })
+    );
+    assert_eq!(most.load(Ordering::SeqCst), 3);
+    let error = fails(
+        &kit,
+        "c:all({\n function() return c:busy(1) end,\n function() return c:busy(0) end })",
+    )
+    .await;
+    assert_eq!(
+        error.message,
+        "flow.luau:3: step busy failed after 1 attempt: no"
+    );
+    let caught = "local ok, e = pcall(function()
+          return c:all({ function() return c:busy(0) end })
+        end)
+        return { ok = ok, kind = e.kind, cause = e.cause.message }";
+    assert_eq!(
+        ended(&kit, caught, json!({})).await.unwrap(),
+        json!({ "ok": false, "kind": "StepFailed", "cause": "no" })
+    );
+    for (body, told) in [
+        (
+            "c:all({\n function() return nil + 1 end })",
+            "flow.luau:2: attempt to perform",
+        ),
+        (
+            "\nc:all({ c:busy(1) })",
+            "flow.luau:2: invalid argument: c:all takes functions, and item 1 is none",
+        ),
+        (
+            "c:all({\n function() c:wait_until(function() error('odd') end) end,
+              function() c:wait_until(function() return false end) end })",
+            "flow.luau:2: odd",
+        ),
+        (
+            "c:all({\n function() while true do end end })",
+            "the code computed for more than",
+        ),
+    ] {
+        let error = blocks(&kit, body).await;
+        assert!(error.message.contains(told), "{body}: {error}");
+    }
+}
+
+/// A kit whose step `book` is undone by `unbook`, and what the undos did.
+fn booking() -> (Kit, Arc<std::sync::Mutex<Vec<String>>>) {
+    let undone = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let told = undone.clone();
+    let kit = kit()
+        .step("book", |what: String, nights: u32| async move {
+            Ok::<_, anyhow::Error>(format!("{what} for {nights}"))
+        })
+        // It takes the value and the first argument, not the second.
+        .undo("book", move |booked: String, what: String| {
+            told.lock().unwrap().push(format!("{what}: {booked}"));
+            async move {
+                match what.as_str() {
+                    "castle" => Err(anyhow::anyhow!("no way back")),
+                    _ => Ok(()),
+                }
+            }
+        });
+    (kit, undone)
+}
+
+#[tokio::test]
+async fn a_saga_undoes_its_steps_once_a_failure_leaves_it() {
+    // § one ctp0q370t.a@n078c, xvqmavert.d@g0ka6
+    let (kit, undone) = booking();
+    let took = || std::mem::take(&mut *undone.lock().unwrap());
+    let caught = "local out = c:saga(function() return c:book('barn', 1) end)
+        local ok, e = pcall(function()
+          c:saga(function()
+            c:book('inn', 2)
+            c:all({ function() c:book('tent', 3) end })
+            fail('Full', 'no room')
+          end)
+        end)
+        return { out = out, ok = ok, kind = e.kind }";
+    assert_eq!(
+        ended(&kit, caught, json!({})).await.unwrap(),
+        json!({ "out": "barn for 1", "ok": false, "kind": "Full" })
+    );
+    assert_eq!(took(), ["tent: tent for 3", "inn: inn for 2"]);
+
+    let stuck = "local ok, e = pcall(function()
+          c:saga(function() c:book('castle', 1) fail('Full', '') end)
+        end)
+        return { e.kind, e.step, e.error.message }";
+    assert_eq!(
+        ended(&kit, stuck, json!({})).await.unwrap(),
+        json!([
+            "UndoFailed",
+            "book.undo",
+            "step book.undo failed after 1 attempt: no way back"
+        ])
+    );
+    took();
+
+    let error = fails(&kit, "c:book('inn', 2)\nc:rollback('enough')").await;
+    assert_eq!(error.kind, "RolledBack");
+    assert_eq!(error.message, "flow.luau:2: enough");
+    assert_eq!(took(), ["inn: inn for 2"]);
+
+    let left = "c:saga(function() c:book('inn', 2) c:cancel('no more') end)";
+    let error = ended(&kit, left, json!({})).await.unwrap_err();
+    assert!(error.to_string().contains("no more"), "{error}");
+    assert_eq!(took(), ["inn: inn for 2"]);
+
+    // A bug undoes nothing, even caught: the run waits for the script to be corrected.
+    let bug = "pcall(function() c:saga(function()\n c:book('inn', 2)\n local x = nil + 1 end) end)";
+    let error = blocks(&kit, bug).await;
+    assert_eq!(error.kind, "LuauError");
+    assert!(error.message.starts_with("flow.luau:3: "), "{error}");
+    assert!(took().is_empty());
+    for refused in [
+        "c:sleep(-1)",
+        "c:receive('go', { timeot = 3 })",
+        "c:publish('x', print)",
+    ] {
+        let body =
+            format!("pcall(function() c:saga(function()\n c:book('inn', 2)\n {refused} end) end)");
+        let error = blocks(&kit, &body).await;
+        assert_eq!(error.kind, "InvalidArgument", "{refused}");
+        assert!(
+            error.message.starts_with("flow.luau:3: "),
+            "{refused}: {error}"
+        );
+        assert!(took().is_empty(), "{refused}");
+    }
+
+    // A continuation is no failure.
+    let next = "if input.on then return 'on' end
+        c:saga(function() c:book('inn', 2) c:continue_as_new({ on = true }) end)";
+    assert_eq!(ended(&kit, next, json!({})).await.unwrap(), json!("on"));
+    assert!(took().is_empty());
+}
+
+#[tokio::test]
+async fn a_run_blocked_in_a_saga_goes_on_once_its_script_is_corrected() {
+    // § one xvqmavert.d@g0ka6
+    let (kit, undone) = booking();
+    let env = env().await;
+    let source = |last: &str| {
+        format!("return function(c) return c:saga(function() c:book('inn', 2) {last} end) end")
+    };
+    let run = started(&env, &kit, &source("c:sleep(-1)"), json!({})).await;
+    // Blocked, it is tried again, and still undoes nothing.
+    env.advance(s::minutes(2)).await.unwrap();
+    let fixed = kit.script("flow.luau", &source("return 'booked'")).unwrap();
+    let fixed = fixed.workflow("flow");
+    assert_eq!(run.try_with(&fixed).await.unwrap(), s::Trial::Same);
+    assert!(undone.lock().unwrap().is_empty());
+    env.close().await;
+}
+
+/// The steps of a branch stay in its saga whatever became of the threads that ended before it,
+/// whose addresses new ones take.
+#[tokio::test]
+async fn a_branch_stays_in_its_saga_as_others_end() {
+    let busy = |ms: u64| async move {
+        tokio::time::sleep(Duration::from_millis(ms)).await;
+        Ok::<_, anyhow::Error>(ms)
+    };
+    let (kit, undone) = booking();
+    let kit = kit.step("busy", busy);
+    // Two hundred branches end, and as many sagas open once their threads were collected.
+    let body = "local function ended() end
+        local function crowd(f, last)
+          local all = table.create(200, f)
+          table.insert(all, last)
+          return all
+        end
+        c:all({
+          function() c:all(crowd(ended, function() c:busy(5) c:busy(65) end)) end,
+          function()
+            c:busy(1)
+            for i = 1, 40 do local t = {} for j = 1, 2000 do t[j] = { j } end end
+            c:all(crowd(function()
+              pcall(function()
+                c:saga(function() c:busy(120) c:book('inn', 2) fail('Full', 'no') end)
+              end)
+            end, ended))
+          end,
+        })
+        return 'done'";
+    assert_eq!(ended(&kit, body, json!({})).await.unwrap(), json!("done"));
+    assert_eq!(undone.lock().unwrap().len(), 200);
+}
+
+/// A handler that fails on a message that came before it was bound, whatever the code makes of it.
+#[tokio::test]
+async fn a_handler_that_fails_as_it_is_bound_blocks_its_run() {
+    let scripted = |body: &str| {
+        let source = format!("return function(c)\nc:receive('go') {body}\nend");
+        let script = kit().script("flow.luau", &source).unwrap();
+        (
+            script.workflow("w"),
+            "LuauError",
+            "flow.luau:2: attempt to index",
+        )
+    };
+    let decoded = "message \"n\" one: ";
+    let cases = [
+        scripted("c:handle('n', function(v) local x = v.y.z end) c:sleep(1)"),
+        scripted("pcall(function() c:handle('n', function(v) local x = v.y.z end) end)"),
+        (
+            s::Workflow::new("w", |c: s::Context, _: Value| async move {
+                c.receive::<Value>("go").await?;
+                c.handle("n", |_: String| ())?;
+                Ok(json!("bound"))
+            }),
+            "MessageDecode",
+            decoded,
+        ),
+        (
+            s::Workflow::new("w", |c: s::Context, _: Value| async move {
+                c.receive::<Value>("go").await?;
+                Ok(json!(c.handle("n", |_: String| ()).is_ok()))
+            }),
+            "MessageDecode",
+            decoded,
+        ),
+    ];
+    // § one aeby9bgqd.d@fr11g, zzag4p3v4.a@chsr7
+    for (flow, kind, told) in cases {
+        let env = env().await;
+        let worker = env.worker(vec![flow.clone()]);
+        worker.preset(s::Preset::Script).start().unwrap();
+        let run = env.start(&flow, json!({})).id("r").await.unwrap();
+        for (name, id) in [("n", "one"), ("go", "two")] {
+            run.send(name, 1).id(id).await.unwrap();
+            env.settle().await.unwrap();
+        }
+        match run.result().raise_on_block().await {
+            Err(Error::RunBlocked { error, .. }) => {
+                assert_eq!(error.kind, kind);
+                assert!(error.message.starts_with(told), "{error}");
+            }
+            other => panic!("{other:?}"),
+        }
+        env.close().await;
+    }
+}
+
+#[tokio::test]
+async fn a_step_may_have_any_name_a_verb_does_not() {
+    let kit = kit().step("next_fire", || async { Ok::<_, anyhow::Error>(1) });
+    let body = "return c:next_fire()";
+    assert_eq!(ended(&kit, body, json!({})).await.unwrap(), json!(1));
+}
+
+#[tokio::test]
+async fn handlers_take_messages_in_order_and_may_not_wait() {
+    let env = env().await;
+    let source = "return function(c)
+        local seen, more = {}, 0
+        c:receive('go')
+        c:handle_all({
+          b = function(v) table.insert(seen, 'b' .. v) end,
+          a = function(v) table.insert(seen, 'a' .. v) c:publish('last', v) end,
+        })
+        c:handle('a', function() more += 1 end)
+        c:wait_until(function() return #seen == 4 end)
+        return { seen = seen, more = more }
+      end";
+    let run = started(&env, &kit(), source, json!({})).await;
+    for (name, value) in [("a", 1), ("b", 2), ("go", 0), ("b", 3), ("a", 4)] {
+        run.send(name, value).await.unwrap();
+        env.settle().await.unwrap();
+    }
+    // § one aeby9bgqd@ddnbr, zzag4p3v4.a@f0mnc
+    assert_eq!(
+        run.result().await.unwrap(),
+        json!({ "seen": ["a1", "b2", "b3", "a4"], "more": 2 })
+    );
+    assert_eq!(run.read::<Value>("last").await.unwrap(), Some(json!(4)));
+    env.close().await;
+    for (handler, told) in [
+        (
+            "function()\n c:sleep(1) end",
+            "flow.luau:2: a handler calls c:sleep(), which waits",
+        ),
+        (
+            "function()\n pcall(function() c:now() end) end",
+            "flow.luau:2: a handler calls c:now()",
+        ),
+        (
+            "function(v)\n v.x = 1 end",
+            "flow.luau:2: attempt to index number with 'x'",
+        ),
+        (
+            "function()\n while true do end end",
+            "flow.luau:2: the code computed for more than",
+        ),
+    ] {
+        let body = format!("c:send(c:chain(), 'n', 1) c:handle('n', {handler}) c:sleep(1)");
+        let error = blocks(&kit(), &body).await;
+        assert!(error.message.starts_with(told), "{handler}: {error}");
+    }
+}
+
+#[tokio::test]
+async fn polls_schedules_and_logs_check_what_they_are_given() {
+    for (body, told) in [
+        (
+            "c:poll(function() end, { every = 1 })",
+            "c:poll needs the option timeout",
+        ),
+        ("c:poll(function() end)", "c:poll needs the option every"),
+        (
+            "c:poll(function() end, { every = 0, timeout = 1 })",
+            "every is a positive duration",
+        ),
+        (
+            "c:poll(function() end, { every = 1, timeout = -1 })",
+            "-1 is not a duration",
+        ),
+        (
+            "c:poll(function() end, { every = 1, timeout = 0.0004 })",
+            "a duration is a whole number of milliseconds",
+        ),
+        (
+            "c:poll(function() return 1 end, { every = 0.0015, timeout = 1 })",
+            "a duration is a whole number of milliseconds",
+        ),
+        (
+            "c:schedule(function() end, { every = 1 })",
+            "no option \"every\"",
+        ),
+        (
+            "c:log('loud', 'x')",
+            "the level \"loud\" of c:log is none of",
+        ),
+        (
+            "c:all({ function() c:schedule(function() end) end, function() c:schedule(function() end) end })",
+            "c:schedule is called once",
+        ),
+    ] {
+        let error = blocks(&kit(), &format!("\n{body}")).await;
+        assert!(
+            error.message.starts_with("flow.luau:2: "),
+            "{body}: {error}"
+        );
+        assert!(error.message.contains(told), "{body}: {error}");
+    }
+    let polled = "local n = 0
+        local got = c:poll(function() n += 1 if n == 1 then return null end return c:echo(n) end,
+          { every = 1, timeout = 5 })
+        return { got = got, waited = c:now() - input.t0 }";
+    let env = env().await;
+    let source = format!("return function(c, input) {polled} end");
+    let t0 = env.now().timestamp();
+    let run = started(&env, &kit(), &source, json!({ "t0": t0 })).await;
+    env.advance(s::seconds(1)).await.unwrap();
+    assert_eq!(
+        run.result().await.unwrap(),
+        json!({ "got": 2, "waited": 1 })
+    );
+    env.close().await;
+}
+
 /// Only the script's own time counts, and only until the run records something.
 #[tokio::test]
 async fn an_honest_script_is_not_stopped() {

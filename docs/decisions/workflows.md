@@ -20,9 +20,9 @@ Python code that catches that `CancelledError` and goes on gets a `ProtocolError
 
 ## Ends
 
-A run's end is recorded, so every replay must reach it the same way: an error of a Substantial verb is such an outcome, the same at every replay, while any other error is a bug of the code that the next deploy fixes. Failing the run on a bug would end it for good, when a fix could let it finish, so a bug blocks the run instead: nothing is recorded, and the run is tried again until code that runs it is deployed (I-20).
+A run's end is recorded, so every replay must reach it the same way: an error of a Substantial verb is such an outcome, the same at every replay, while any other error is a bug of the code that the next deploy fixes. Failing the run on a bug would end it for good, when a fix could let it finish, so a bug blocks the run instead, and the run is tried again until code that runs it is deployed (I-20). Each try runs again what the history does not hold. A step that ended just before the bug has had its effect: left out of the history, it would charge a card at each try, and an undo that ran would leave the fixed code to go on as if nothing was undone.
 
-**§ <a id="dxgjekysz">dxgjekysz</a> The host ends a run with what leaves its workflow function: a value completes it, `Cancelled` cancels it, `ContinuedAsNew` continues it, an error that is a recorded outcome fails it with that error, and any other error blocks the run, recording nothing.**
+**§ <a id="esrj9sk56">esrj9sk56</a><a id="dxgjekysz"></a> The host ends a run with what leaves its workflow function: a value completes it, `Cancelled` cancels it, `ContinuedAsNew` continues it, an error that is a recorded outcome fails it with that error, and any other error blocks the run.**
 
 - (a) A value that does not encode as JSON blocks the run with `Json`, and one past the cap of a value with `ValueTooLarge` ([h8wg39cct.e](values.md#h8wg39cct)).
 
@@ -34,15 +34,19 @@ A run's end is recorded, so every replay must reach it the same way: an error of
 
 - (e) A replay that blocks stops the code and its step attempts as a dropped replay does, and logs a warning naming the run and the error.
 
+- (f) A bug of the code blocks the run once the steps that ended before it are recorded, undos included, so no try repeats them, and what the code did after them is not recorded, so a fix may change it.
+
+A fix keeps the steps that ended, as it keeps every recorded one. A saga that a bug left has run its undos, so the fixed code must still undo it: code that no longer does diverges, which tells that its effects are undone. In a Lua script a bug undoes nothing, nor does a Wasm module that traps: the code stops where it stands, and the corrected one goes on inside its saga ([Luau scripts](luau-workflows.md)).
+
 An `UndoFailed` the code catches is no different from any error it catches. A result over the size cap blocks the run ([h8wg39cct.e](values.md#h8wg39cct)), and a `StepFailed` the code lets through keeps the core's details ([r3sd261h4](errors.md#r3sd261h4)).
 
 ## Cancellation
 
-A run can be cancelled by a client, by its parent or by itself ([Interfaces](../interfaces.md#i-13-cancellation)). An outside cancel is the message `substantial.cancel`: the run raises `Cancelled` at every call it is blocked on and ends cancelled whatever its code does after ([vmk2ydwta](core/lifecycle.md#vmk2ydwta)). "The code may catch it and still run steps or a rollback", and "Undos are never cancelled" ([Interfaces](../interfaces.md#i-13-cancellation)). A run that ends, cancelled, completed or failed, cancels its children still running but those started with `abandon` ([fca4h4ker](core/lifecycle.md#fca4h4ker)). A step attempt already running when the cancel lands is not interrupted ([vmk2ydwta.d](core/lifecycle.md#vmk2ydwta)).
+A run can be cancelled by a client, by its parent or by itself ([Interfaces](../interfaces.md#i-13-cancellation)). An outside cancel is the message `substantial.cancel`: the run raises `Cancelled` at every call it is blocked on and ends cancelled whatever its code does after ([vmk2ydwta](core/lifecycle.md#vmk2ydwta)). "The code may catch it and still run steps or a rollback", and "Undos are never cancelled" ([Interfaces](../interfaces.md#i-13-cancellation)). A run that ends, cancelled, completed or failed, cancels its children still running but those started with `abandon` ([fca4h4ker](core/lifecycle.md#fca4h4ker)). A step attempt already running when the cancel lands is interrupted, its outcome dropped ([vmk2ydwta.f](core/lifecycle.md#vmk2ydwta)).
 
 A parent's `child.cancel(reason)` cancels a child "as a client's `run.cancel` does", and "It is recorded like a workflow's send" ([Interfaces](../interfaces.md#i-11-starting-other-workflows)). A client's `run.cancel` is in [Clients](clients.md). A reason is a string in every host, and where a host refuses another is in the reference (I-13).
 
-The run's own `c.cancel(reason)` raises `Cancelled(reason)`, in Rust returns it (I-13). That `Cancelled` ends the run as any error that leaves the workflow ([dxgjekysz](#dxgjekysz)): cancelled if it leaves, and as the code ends if the code catches it ([dxgjekysz.c](#dxgjekysz)).
+The run's own `c.cancel(reason)` raises `Cancelled(reason)`, in Rust returns it (I-13). That `Cancelled` ends the run as any error that leaves the workflow ([esrj9sk56](#esrj9sk56)): cancelled if it leaves, and as the code ends if the code catches it ([esrj9sk56.c](#esrj9sk56)).
 
 ## Divergence
 

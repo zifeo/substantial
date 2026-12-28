@@ -6,17 +6,27 @@ The runner replays a script against the core as the host replays its own code, i
 
 ## What a script calls
 
-**§ <a id="ezpsa0z4y">ezpsa0z4y</a> A Luau script is a source that returns its workflow, a function of a context and an input, and its context has, under the names of the Rust host's context and with their meaning, the verbs that receive, send, publish, start, await, wait, loop, continue, cancel, sleep, and draw a time, a number or an id.**
+**§ <a id="xvqmavert">xvqmavert</a><a id="ezpsa0z4y"></a> A Luau script is a source that returns its workflow, a function of a context and an input, and its context has the verbs of the Rust host's, under their names and with their meaning, for messages, children, waits, loops, polls, schedules, undos, continuations, sleeps, logs and what a run draws.**
 
 - (a) A duration is a number of seconds, and a time a number of seconds since 1970.
 
-- (b) A step that the embedder gives is the method of the context of its name, and is recorded under it, with the retry and the timeouts the embedder set.
+- (b) A step that the embedder gives is the method of the context of its name, and is recorded under it, with the retry, the timeouts and the undo the embedder set.
 
-A script is one line of code after another: it has no parallel branches of steps, only children that run at the same time. Handlers, sagas, polls and schedules are not offered.
+- (c) `c:all` runs the functions of a list side by side, in turns that every replay repeats, and gives what they return in their order, or raises the first error one of them raises.
 
-A predicate given to `wait_until` is asked again after each event, outside the script's own thread, so it cannot wait. Luau would answer with an error about a boundary of its own, which tells the author nothing.
+- (d) A failure that leaves `c:saga` undoes its steps, as in the hosts, and an error that would block the run undoes nothing and blocks it, even caught, so it goes on from there once the script is corrected.
+
+- (e) `c:race` runs them so until one ends, and gives what it returns or raises its error; the others stop where they wait.
+
+A script is one line of code after another, and `c:all` and `c:race` are where it runs several at once: two steps, or a step beside a message. They take functions rather than calls, as a verb of a script waits where it is called.
+
+An undo is an effect, so it belongs to the embedder, beside the step it undoes. A script says only which steps stand or fall together. An undo that ran is in the history, which a corrected script would no longer match: so a bug of the script, a verb given what it refuses included, leaves the steps of its saga as they are.
+
+A handler takes a message, and a predicate given to `wait_until` is asked again, after each event, outside the script's own thread, so neither can wait. Luau would answer with an error about a boundary of its own, which tells the author nothing.
 
 **§ <a id="zzag4p3v4">zzag4p3v4</a> A function that a script gives to `wait_until` may ask whether a child is done and read what the script holds, and one that calls another verb, or fails, blocks the run with an error that names its line.**
+
+- (a) A handler may also publish and log, and one that calls a verb that waits, or fails, blocks the run in the same way.
 
 ## What a script reaches
 

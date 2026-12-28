@@ -32,7 +32,10 @@ impl Executor {
     }
 
     pub(crate) fn run<T>(&self, future: Pin<&mut (dyn Future<Output = T> + Send)>) -> Poll<T> {
-        let mut future = future;
+        // Past its share of the thread, a task's channels of tokio give `Pending` though they hold a
+        // value, which would read as a rest: the run would wait for what already came.
+        let mut future = tokio::task::unconstrained(future);
+        let mut future = Pin::new(&mut future);
         let mut cx = std::task::Context::from_waker(&self.waker);
         loop {
             self.flag.0.store(false, Ordering::SeqCst);

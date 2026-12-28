@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
-use common::{LONG, Recording, blocked, eventually, namespaces, outcome, script};
+use common::{LONG, Recording, blocked, eventually, namespaces, on_memory, outcome, script};
 use prost::Message;
 use substantial::__internal::{self as internal, Cas, Create, layout};
 use substantial::{Context, Error, Handlers, RunStatus, Workflow, step_key};
@@ -81,6 +81,25 @@ fn waiting() -> Workflow<String> {
         // § end ezxksxayf
         c.receive::<String>("note").await
     })
+}
+
+/// More values than a task of tokio may take of its channels before it yields.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_workflow_passes_any_number_of_values_through_its_channels() {
+    let piped = Workflow::new("piped", |c: Context, _: serde_json::Value| async move {
+        let (to, mut from) = tokio::sync::mpsc::unbounded_channel();
+        for i in 0..1000u64 {
+            to.send(i).unwrap();
+            assert_eq!(from.recv().await, Some(i));
+        }
+        c.sleep(Duration::from_millis(1)).await?;
+        Ok(from.is_empty())
+    });
+    let sub = internal::create(on_memory().store).await.unwrap();
+    let worker = script(&sub, piped.clone()).start().unwrap();
+    let run = sub.start(&piped, serde_json::json!({})).await.unwrap();
+    assert!(run.result().timeout(LONG).await.unwrap());
+    worker.shutdown().await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -412,7 +431,7 @@ async fn a_workflow_fails_with_fail_and_blocks_on_its_other_errors() {
         let run = sub.start(&own, ()).await.unwrap();
         let expected = (RunStatus::Failed, "Refused".into(), "not today".into());
         assert_eq!(failure(run.result().timeout(LONG).await), expected);
-        // § dxgjekysz.d@2qkga
+        // § esrj9sk56.d@tqsrk
         let run = sub.start(&parsing, ()).await.unwrap();
         let error = blocked(&sub, &parsing, run.chain()).await;
         let message = "parsing the count: invalid digit found in string";
@@ -420,7 +439,7 @@ async fn a_workflow_fails_with_fail_and_blocks_on_its_other_errors() {
             (error.kind.as_str(), error.message.as_str()),
             ("Error", message)
         );
-        // § end dxgjekysz.d
+        // § end esrj9sk56.d
         let run = sub.start(&wrapped, ()).await.unwrap();
         let expected = (RunStatus::Cancelled, "Cancelled".into(), "enough".into());
         assert_eq!(failure(run.result().timeout(LONG).await), expected);

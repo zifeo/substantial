@@ -280,6 +280,37 @@ c.child = function(...)
   return handle(held(...))
 end
 
+-- Two loops of verbs, whose turns are the script's own functions.
+local poll, schedule, next_fire = c.poll, c.schedule, host.next_fire
+local min, floor = math.min, math.floor
+
+c.poll = function(self, try, options)
+  local every, timeout = poll(self, options)
+  -- In whole milliseconds, as the times are: a difference of two is a little off.
+  local function left(deadline)
+    return floor((deadline - c:now()) * 1000 + 0.5) / 1000
+  end
+  local deadline = c:now() + timeout
+  while true do
+    local value = try()
+    if value ~= nil and value ~= null then
+      return value
+    end
+    local rest = left(deadline)
+    if rest <= 0 then
+      return nil
+    end
+    c:sleep(min(every, rest))
+  end
+end
+
+c.schedule = function(self, turn, options)
+  schedule(self, options)
+  repeat
+    local go_on = turn(next_fire())
+  until go_on == false
+end
+
 -- What is not named is out of a script's reach: the clocks, the chance and the threads of Luau,
 -- what depends on the memory collected, and what loads or inspects code.
 -- § one nq6x404d6@j5dj9

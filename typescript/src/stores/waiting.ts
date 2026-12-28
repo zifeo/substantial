@@ -2,9 +2,9 @@
 import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
 import { delay } from "../durations.ts";
-import { ConfigError } from "../errors.ts";
+import { ConfigError, SubstantialError } from "../errors.ts";
 import type { StoreRetry } from "../settings.ts";
-import { Refused, Transient } from "./retry.ts";
+import { Fault, Refused, Transient } from "./retry.ts";
 import type { Listing, ListOptions } from "./store.ts";
 
 export const CONNECT_MS = 5_000;
@@ -27,7 +27,20 @@ export function pageEtag(keys: string[], etags: (string | null)[], more: boolean
   return digest.digest("hex").slice(0, 16);
 }
 
-class AttemptTimeout extends Error {
+/** A failure of the code rather than of the server or the network: thrown as it is. */
+export function isBug(e: unknown): boolean {
+  return (
+    !(e instanceof Error) ||
+    e instanceof SubstantialError ||
+    e instanceof Fault ||
+    e instanceof TypeError ||
+    e instanceof RangeError ||
+    e instanceof ReferenceError ||
+    e instanceof SyntaxError
+  );
+}
+
+export class AttemptTimeout extends Error {
   override readonly name = "TimeoutError";
 }
 
@@ -88,17 +101,18 @@ export class Waiters {
  * listings that wait.
  *
  * `listen` subscribes, calls what it is given once subscribed, wakes the keys it hears of, and
- * throws once the subscription is lost, `ConfigError` when the store cannot have one. A lost
- * subscription wakes every listing waiting on it, so each lists again once subscribed anew: no
- * notification is missed between a listing's page and its wait. */
+ * throws once the subscription is lost, `ConfigError` when the store cannot have one, or once
+ * `stopped` rejects, as the store closes. A lost subscription wakes every listing waiting on it,
+ * so each lists again once subscribed anew: no notification is missed between a listing's page
+ * and its wait. */
 export class Subscription extends Waiters {
   readonly #channel: string;
   readonly #retry: StoreRetry;
-  readonly #listen: (ready: () => void) => Promise<never>;
+  readonly #listen: (ready: () => void, stopped: Promise<never>) => Promise<never>;
   readonly #stopped = Promise.withResolvers<never>();
   #ready = Promise.withResolvers<void>();
   #isReady = false;
-  #subscribedOnce = false;
+  #subscribedOnce: boolean;
   #refused: ConfigError | undefined;
   #error = "not subscribed yet";
   #loop: Promise<void> | undefined;
@@ -107,12 +121,14 @@ export class Subscription extends Waiters {
   constructor(
     channel: string,
     storeRetry: StoreRetry,
-    listen: (ready: () => void) => Promise<never>,
+    listen: (ready: () => void, stopped: Promise<never>) => Promise<never>,
+    subscribedOnce = false,
   ) {
     super();
     this.#channel = channel;
     this.#retry = storeRetry;
     this.#listen = listen;
+    this.#subscribedOnce = subscribedOnce;
     this.#stopped.promise.catch(() => {});
   }
 
@@ -145,7 +161,8 @@ export class Subscription extends Waiters {
     let wait = this.#retry.initial.ms;
     while (!this.#closed) {
       try {
-        await Promise.race([this.#listen(() => this.#setReady()), this.#stopped.promise]);
+        const stopped = this.#stopped.promise;
+        await Promise.race([this.#listen(() => this.#setReady(), stopped), stopped]);
       } catch (e) {
         if (this.#closed) return;
         this.#subscribedOnce ||= this.#isReady;
@@ -185,33 +202,44 @@ export class Subscription extends Waiters {
 /** A page of a waiting listing. */
 export interface Page {
   readonly keys: string[];
-  readonly etags: string[];
+  readonly etags: (string | null)[];
   /** Whether it waits for an end that has not come. */
   readonly live: boolean;
   /** Whether more keys follow. */
   readonly more: boolean;
 }
 
-/** Whether `watch` was woken within `ms`; throws once `signal` aborts the listing `what`. */
+/** Whether `watch` was woken before `deadline`, a `performance.now()`; throws once `signal`
+ * aborts the listing `what`. */
 async function woken(
   what: string,
   watch: Watch,
-  ms: number,
+  deadline: number,
   signal: AbortSignal | undefined,
 ): Promise<boolean> {
-  const late = delay(Math.ceil(ms));
-  const abandoned = Promise.withResolvers<never>();
-  const abandon = () => abandoned.reject(new Refused(`${what}: abandoned`));
+  const abandoned = Promise.withResolvers<"abandoned">();
+  const abandon = () => abandoned.resolve("abandoned");
   signal?.addEventListener("abort", abandon);
   if (signal?.aborted) abandon();
   try {
-    return await Promise.race([
-      watch.woken.then(() => true),
-      late.promise.then(() => false),
-      abandoned.promise,
-    ]);
+    // A timer may fire up to a millisecond before its delay on this clock.
+    for (let left = deadline - performance.now(); left > 0; left = deadline - performance.now()) {
+      const pause = delay(Math.ceil(left));
+      try {
+        const ended = await Promise.race([
+          watch.woken.then(() => "woken" as const),
+          pause.promise.then(() => "paused" as const),
+          abandoned.promise,
+        ]);
+        if (ended === "woken") return true;
+        if (ended === "abandoned") throw new Refused(`${what}: abandoned`);
+      } finally {
+        pause.cancel();
+      }
+    }
+    if (signal?.aborted) throw new Refused(`${what}: abandoned`);
+    return false;
   } finally {
-    late.cancel();
     signal?.removeEventListener("abort", abandon);
   }
 }
@@ -235,11 +263,10 @@ export async function listWaiting(
     try {
       const { keys, etags, live, more } = await page();
       const etag = pageEtag(keys, etags, more);
-      // § h66mjjpt2@xszj0
+      // § h66mjjpt2@aywnx
       if (watch === undefined || (etag !== wait.etag && !live)) return { keys, etag };
       // § end h66mjjpt2
-      const left = deadline - performance.now();
-      if (!(await woken(`list ${prefix}`, watch, left, signal))) return { keys, etag };
+      if (!(await woken(`list ${prefix}`, watch, deadline, signal))) return { keys, etag };
     } finally {
       if (watch !== undefined) waiters.unwatch(watch);
     }

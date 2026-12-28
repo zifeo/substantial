@@ -149,6 +149,30 @@ fn cases() -> Vec<Case> {
             moves: &[],
         },
         Case {
+            verb: "steps side by side",
+            rust: |c, _| {
+                Box::pin(async move {
+                    let slept = async {
+                        c.sleep(MINUTE).await?;
+                        double(1).await
+                    };
+                    let heard = async {
+                        let n: String = c.receive("n").await?;
+                        double(n.parse().unwrap()).await
+                    };
+                    let (a, b, c, d) = tokio::try_join!(double(3), double(4), slept, heard)?;
+                    Ok(json!([a, b, c, d]))
+                })
+            },
+            luau: "return c:all({
+                     function() return c:double(3) end,
+                     function() return c:double(4) end,
+                     function() c:sleep(60) return c:double(1) end,
+                     function() return c:double(tonumber(c:receive('n'))) end,
+                   })",
+            moves: &[Move::Send("r", "n", "5"), Move::Advance(MINUTE)],
+        },
+        Case {
             verb: "a failed step",
             rust: |_, _| Box::pin(async move { refuse("no".into()).await }),
             luau: "return c:refuse('no')",

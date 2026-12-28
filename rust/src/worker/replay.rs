@@ -252,20 +252,22 @@ async fn drive(
     let told: Arc<dyn Ready> = inbox.clone();
     let mut arrived = Arrived::default();
     loop {
-        // § k3zma9hjs@w6gzb
-        if let Some(error) = code_failure(&shared, &mut code) {
-            return Ok(Some(block(host, events, workflow, &shared, error).await));
-        }
+        // § k3zma9hjs@xsjwg
+        // The error of the code that is no end, once it met one.
+        let mut bug = code_failure(&shared, &mut code);
         if let Some(future) = code.as_mut()
-            && let Poll::Ready(result) = executor.run(future.as_mut())
+            && let Poll::Ready(result) = shared.run_code(|| executor.run(future.as_mut()))
         {
+            // A handler may fail as the code binds it, whatever the code then makes of it.
+            bug = code_failure(&shared, &mut code);
             code = None;
-            if shared.fatal().is_none()
+            if bug.is_none()
+                && shared.fatal().is_none()
                 && !shared.diverged()
                 && !shared.core_ended()
                 && let Err(error) = end_run(&shared, result)?
             {
-                return Ok(Some(block(host, events, workflow, &shared, error).await));
+                bug = Some(error);
             }
         }
         if shared.diverged() || shared.core_ended() {
@@ -273,13 +275,25 @@ async fn drive(
             // commits the end it made itself. Dropping the future and the attempts in flight
             // stops the code where it is.
             code = None;
-            // § v4n6ja42e.a@mke1p
+            // § v4n6ja42e.a@9jmsz
             attempts = Tasks::default();
             while attempted.pop().is_some() {}
             // § end v4n6ja42e.a
         }
-        if let Some(error) = code_failure(&shared, &mut code) {
-            return Ok(Some(block(host, events, workflow, &shared, error).await));
+        bug = bug.or_else(|| code_failure(&shared, &mut code));
+        if let Some(error) = bug.filter(|_| !shared.diverged() && !shared.core_ended()) {
+            if host.clock.checks_only() {
+                return Ok(Some(block(host, events, workflow, &shared, error).await));
+            }
+            // § one esrj9sk56.f@a9sje
+            // What the steps did is recorded before the core blocks the run, which `next` tells.
+            while let Some(done) = attempted.pop() {
+                let (call, attempt, outcome, charges) =
+                    done.map_err(|e| Error::Protocol(format!("step task: {e}")))?;
+                shared.step_ended(call, attempt, outcome, charges)?;
+            }
+            attempts = Tasks::default();
+            shared.stop(error)?;
         }
         if let Some(e) = shared.fatal() {
             return Err(Error::Protocol(format!("a call of the code failed: {e}")));
@@ -301,7 +315,7 @@ async fn drive(
             Some(other) => return Err(Error::Protocol(format!("{other:?} without a commit"))),
         }
         let next = shared.next();
-        // § awhhtbr5n.b@tgcw5
+        // § awhhtbr5n.b@qxx5t
         if host.clock.checks_only() {
             let diverged = shared.divergence().or_else(|| match &next {
                 Err(Error::NonDeterminism(m)) => Some(m.clone()),
@@ -322,7 +336,7 @@ async fn drive(
         // § end awhhtbr5n.b
         match next? {
             Next::Resolve(r) => {
-                // § v4n6ja42e.d@a65m0
+                // § v4n6ja42e.d@pc8sy
                 if let Some(attempt) = flying.remove(&r.call) {
                     attempt.abort();
                 }
@@ -336,7 +350,7 @@ async fn drive(
                 })?;
                 let timeout = e.timeout_ms.map(Duration::from_millis);
                 let (clock, done) = (host.clock.clone(), attempted.clone());
-                // § yp7fv5sa7.a@bbg2n
+                // § yp7fv5sa7.a@9pftz
                 let observed = Attempted {
                     host: host.clone(),
                     events: events.clone(),
@@ -366,13 +380,13 @@ async fn drive(
                                 abandon.ended();
                                 outcome
                             }
-                            // § one v4n6ja42e@17xg7
+                            // § one v4n6ja42e@kgmb1
                             Ok(Err(Late::Timeout)) => timed_out(timeout),
                             Ok(Err(Late::Silent)) => silent(step.heartbeat),
                             Err(panic) => return done.push(Err(panicked(&*panic))),
                         };
                         observed.end(attempt_outcome(&ended, e.attempt, step.max_attempts));
-                        // § cvnf47vy8@r0kjx
+                        // § cvnf47vy8@v4jfd
                         done.push(Ok((e.call, e.attempt, ended, running.charges())));
                     });
                 flying.insert(e.call, task.aborter());
@@ -452,10 +466,10 @@ async fn drive(
                 let signals = [attempted.clone() as Arc<dyn Ready>, told.clone()];
                 host.clock.wait(&signals, wait.until).await;
             }
-            // § one qj5m7n52w@qhjtr
+            // § one qj5m7n52w@p952m
             Next::Idle(idle) if !lingers => return Ok(Some(replay_end::End::Idle(idle))),
             Next::Idle(idle) => {
-                // § nq3jsk76s@0r0n5
+                // § nq3jsk76s@dtbra
                 report.ended(workflow, replay_end::End::Idle(idle), true);
                 // Kept while paused, the messages of a cancel go to the run machine once it
                 // resumed, with those of the suspension's commit: a resume may not carry them,
@@ -626,7 +640,7 @@ async fn block(
     shared: &Shared,
     mut error: Failure,
 ) -> replay_end::End {
-    // § dxgjekysz.e@rqkgh
+    // § esrj9sk56.e@v6hxj
     if error.kind == "NonDeterminism" && !error.message.ends_with(NEW_VERSION) {
         error.message = format!("{}; {NEW_VERSION}", error.message);
     }
@@ -715,9 +729,9 @@ fn too_large(e: Error) -> Failure {
 
 /// Records the end of the code: its value, its cancellation, its continuation, or the failure of
 /// an error that ends a run; any other error, a value over the limit included, is the failure that
-/// blocks the run, recording nothing.
+/// blocks the run.
 pub(super) fn end_run(shared: &Shared, result: Result<Vec<u8>>) -> Result<Result<(), Failure>> {
-    // § dxgjekysz@9yzrj
+    // § esrj9sk56@bkr1c
     let blocks = |e: Error| {
         let mut failure = failure_of(&e);
         failure.message = shared.placed(&e.to_string(), failure.message);
@@ -736,14 +750,17 @@ pub(super) fn end_run(shared: &Shared, result: Result<Vec<u8>>) -> Result<Result
         Err(e) if ends(&e) => failed(shared, &e),
         Err(e) => return blocks(e),
     };
-    shared.call(b::call::Call::End(b::End { end: Some(end) }))?;
-    Ok(Ok(()))
+    match shared.call(b::call::Call::End(b::End { end: Some(end) })) {
+        // One the history does not hold: the core blocks the run, as `next` tells.
+        Ok(_) | Err(Error::NonDeterminism(_)) => Ok(Ok(())),
+        Err(e) => Err(e),
+    }
 }
 
 /// Whether an error that leaves the code ends its run failed: a recorded outcome of a verb, the
 /// same at every replay, or the code's own `Fail`.
-fn ends(e: &Error) -> bool {
-    // § dxgjekysz.d@32brh
+pub(crate) fn ends(e: &Error) -> bool {
+    // § esrj9sk56.d@ch379
     matches!(
         e,
         Error::Fail(_)

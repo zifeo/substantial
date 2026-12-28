@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use crate::error::{Error, Result};
 use crate::proto::boundary::v1 as b;
-use crate::time::{days, minutes, seconds};
+use crate::shared::{days, minutes, seconds};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Preset {
@@ -113,7 +113,7 @@ pub(crate) const PUBLIC: [&str; 9] = [
 // § end yqsf3z1qs
 
 /// The longest retention, 100 years of days, the longest expiry a store write carries.
-// § one pnctq6tx8@hvf0k
+// § one pnctq6tx8@qb775
 pub(crate) const RETENTION_MAX_DAYS: u32 = crate::store::EXPIRY_MAX_DAYS;
 
 /// The retries of every store (I-26).
@@ -138,7 +138,7 @@ impl Settings {
             commit_every: Duration::ZERO,
             shutdown_grace: seconds(if service { 25 } else { 5 }),
             claim_ttl: seconds(30),
-            // § one ry26kkc7v.b@f8v0t
+            // § one ry26kkc7v.b@rbatb
             claim_skew: seconds(5),
             max_idle: match (service, waiting_store) {
                 (false, _) => seconds(1),
@@ -153,11 +153,11 @@ impl Settings {
                 segments: 1000,
                 bytes: 8 * MIB,
             },
-            // § one ry26kkc7v.c@4c182
+            // § one ry26kkc7v.c@m4e0a
             dedup_window: days(7),
             step_timeout: minutes(5),
             retention: 30,
-            // § ksmvx2mfk@m3gr0
+            // § ksmvx2mfk@0kjtb
             blocked_initial: seconds(if service { 10 } else { 1 }),
             blocked_max: minutes(if service { 10 } else { 1 }),
             blocked_multiplier: 2.0,

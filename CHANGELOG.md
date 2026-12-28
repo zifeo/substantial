@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 Release notes are also published on [GitHub Releases](https://github.com/zifeo/substantial/releases).
 
-## [0.7.0] - 2026-12-26
+## [0.7.0] - 2026-12-28
 
 Substantial 0.7.0 stores runs in SQLite and Postgres in every host, makes fewer and smaller store requests, tells a client why a run is blocked, and makes a Rust program almost half as large.
 
@@ -14,7 +14,9 @@ Substantial 0.7.0 stores runs in SQLite and Postgres in every host, makes fewer 
 
 - SQLite and Postgres stores in every host, `sqlite:<path>` and `postgres://<host>:<port>/<database>/<ns>?tls=<on or off>&standby=<sync or none>&connections=<n>`: the same objects and the same behaviour as on every other store, their listings waiting. They need the `postgres` extra in Python, the `sqlite` and `postgres` features in Rust, and `pg` for Postgres in TypeScript. A pooler that shares sessions between clients, as PgBouncer in transaction mode, raises `ConfigError`.
 - `result(raise_on_block=True)`, in TypeScript `{ raiseOnBlock: true }` and in Rust `.raise_on_block()`, raises `RunBlocked` once a bug of its code blocks the run, with the error and when the run is tried again. Without it, `result` waits for the fix as before.
-- In Rust, workflows written in Luau and run from their source, with the feature `luau-runner`: `luau::Kit` gives scripts steps, functions and modules, within a memory and a processor time, and every error names the script's line. The feature needs a C++ compiler and adds 2.1 MB to a stripped program.
+- In Rust, workflows written as Lua scripts and run from their source by Luau, with the feature `luau-runner`: `luau::Kit` gives scripts steps with their undo, functions and modules, within a memory and a processor time, and every error names the script's line. The feature needs a C++ compiler and adds 2.1 MB to a stripped program.
+- A Wasm workflow has the verbs of the Rust host: children and chains, `wait_until`, handlers, loops and continuations, sagas and rollback with the `undo` of its steps, `poll_step`, schedules, `cost`, and in its steps `charge` and `heartbeat`, with `heartbeat_timeout` and a retry's `deadline`. The world is `substantial:wasm@0.1.1`: a module compiled for 0.1.0 runs as before, and one built with this SDK needs a worker of this release.
+- In Rust, `c.poll_step(call)` polls a step declared with `#[step]`, so that the source of a poll builds natively and to Wasm.
 - `c.child(chain)` gives a run the handle of a child that an earlier run of its chain started, so a loop awaits, cancels or messages after a compression a child it started before.
 - `run.changes(cursor)` gives the events a chain recorded since a cursor, through its compressions, retries and resets, and names the runs past their retention.
 - `run.snapshot()` gives a run at rest, its messages and the children it waits on as one JSON text, and `sub.import(text)`, `import_` in Python, goes on with it in another namespace or over the copy it came from. Where the two went separate ways it raises `ImportRefused`, which names the event where they part.
@@ -29,16 +31,36 @@ Substantial 0.7.0 stores runs in SQLite and Postgres in every host, makes fewer 
 - A Redis compare-and-set no longer hashes the value in the server, which held every other client meanwhile, and sends only what changed since the value the same worker wrote last: a commit of a run of 800 KB takes 6 ms instead of 16, and adds 4 KB to the server's log instead of the whole run. A store keeps up to 64 MiB of the values it wrote in memory for it.
 - The Python host calls the core about four times faster, which takes less processor time for each step on every store. It needs wasmtime 20 or later, instead of 7.
 - **Breaking:** Rust's `Error::WaitTimeout` holds `blocked`, the error that blocks the run a `result` waited for: match it as `Error::WaitTimeout { .. }`. In Python and TypeScript `WaitTimeout` has the same `blocked`, and its message names the error.
-- **Breaking:** Rust's `Error` has new variants, `RunBlocked`, `NotAtRest` and `ImportRefused`: a `match` over all of them needs an arm for each.
+- **Breaking:** Rust's `Error` has new variants, `RunBlocked`, `NotAtRest` and `ImportRefused`, and may gain others in a later release: a `match` over it needs an arm `_`.
 - The history of a Wasm workflow holds the arguments of each step, `args` in `history`: they count in its size.
 - Before copying runs with `snapshot` and `import`, upgrade every worker of the namespace: an older one that writes a run drops what a later import of it compares.
+- **Breaking:** in a Wasm workflow, `RunEnded` and `RunNotFound`, of a `c.send` for one, are variants of `Error` of their own: code that matched them as `Error::Raised` no longer catches them.
+- **Breaking:** a Wasm workflow whose input is a scalar, a string or a sequence does not compile, as in the Rust host: its runs could not start.
+- Python and TypeScript refuse a text cut inside an emoji, which a Rust run could not read. It was recorded, and shown as `$invalid`.
+- Cloudflare R2 is no longer listed among the S3 stores: it documents no object tag, which every expiry needs.
+- The `code_time` of a Wasm workflow counts processor time instead of the clock's, as a Lua script's does: a busy machine no longer blocks a run whose code is within its bound, and a loop of calls that record nothing, such as a start its host refuses, no longer escapes it.
+- A bug of a workflow's code blocks its run once the steps that ended before it are recorded, undos included. They ran again at each try, every minute or more often in a script, until the fix: a charge right before an exception was sent again each time, and the undos of a saga too, after which the fixed code went on as if nothing was undone. A fix keeps those steps, as any recorded one; where a saga ran its undos, the fixed code must still leave it by a failure, or the run stays blocked with `NonDeterminism`.
 - **Breaking:** in TypeScript, a message and an input, of `start`, a child or `continueAsNew`, refuse a number from 2^53 up to 1e21, or its negative, such as `1e16` or a time in nanoseconds, with `InvalidArgument`: give it as a string. JSON writes it as an integer past 2^53 - 1, and a Python run that carried it on blocked, as did a Rust one that read it as an integer or gave it to a child. A run in progress whose code sends one, or starts a child or continues with one, blocks at its next replay on this release: let it end before upgrading. Step values, published values and results still hold such numbers.
 - A Rust program built without the `wasm-runner` feature no longer holds a compiler: a small one takes 8.1 MB instead of 13.8. The core is still compiled when the program is built. Where that compiled core does not load, the program raises an `Error::Module` that names the cause, the platform and what to do, instead of compiling the core at start.
+- The Rust crate needs wasmtime 52.0.1 or later, which fixes three advisories of 52.0.0.
 - The oldest versions of Rust and of its dependencies that the Rust crates declare are ones their tests pass on: `serde_json` 1.0.105, `serde` 1.0.229, `tokio` 1.51 and `anyhow` 1.0.103 among them. Several crates were declared older than the other dependencies already required.
 
 ### Fixed
 
+- In Rust, a workflow whose code passes more than about a hundred values through channels of tokio between two verbs goes on. Its run waited without end.
+- In a Wasm workflow, a `Permanent` error returned through `anyhow` is final, as in the Rust host. The step was tried again.
+- In a Wasm workflow, a duration that is not a whole number of milliseconds, once taken to the microsecond, raises `InvalidArgument`, as in every host. It was cut to the millisecond below.
+- A message no longer goes to a `receive` that the code gave up, dropped by `select!` in Rust or cancelled in Python: it was lost, in the loop the documentation gave as an example. In TypeScript, where a promise cannot be dropped, the reference says how to write that loop. A run in progress that lost a message so is blocked with `NonDeterminism`: cancel it, then reset it to the event before the message with `retry(keep=n)`.
+- A saga that goes on after the one around it failed, as beside a step that failed in `Promise.all` or `gather`, ends as any other. Its run was tried again without end, its steps repeated and no block told.
+- A saga that fails undoes the steps ended in the sagas still open inside it. They were left done.
+- `sleep_until` a time before 1970 fires at once, as any time that has passed, and a sleep past the year 9999 ends then. The run was tried again without end.
+- A state of `iterate` that is no JSON object, as a variant without fields of an enum, blocks a Rust run with `NotCompressible` at a compression. It was tried again without end, its steps repeated.
+- In Python, an error whose text holds what is not Unicode, as a file name may, is recorded, that part escaped. The step was tried again without end.
+- A run failed by `Fail("StepFailed", ..)` is read by its clients and its parent, without a cause.
+- Two steps of one name in `export!` do not compile. The first ran in place of the second.
 - A Wasm workflow that calls `patched` loads. The runner refused its module with a `ConfigError`.
+- A changed workflow that ends before the history of its run does blocks it with `NonDeterminism`, as any call the history does not hold. The run read as suspended while its worker tried it again without end, its log alone telling why.
+- In Rust, a message that its handler cannot take blocks the run when it came before `c.handle`, as when it comes after. It ended the run failed for good, or was passed over by code that ignored the error of `c.handle`.
 - A drain serves the children its runs create, whatever its `within` and its `concurrency`. With one run at a time, as in the `script` preset under `drain(0)`, a child was left to the next drain.
 - Calls made together are answered in the order the code made them, the first time as at every replay. When one of them had its answer at once and another read the store first, such as `result` of a chain already awaited beside a `send`, the first time answered them in another order: two steps started right after them under one name could give each other's value at the next replay, without an error. Two `result` of a chain that does not exist, or one with a timeout beside one of the same ended chain, made together, blocked the run.
 - A step in flight when its run passes its budget gives its value at a replay as it did the first time. The replay raised `BudgetExceeded` in its place.

@@ -85,12 +85,20 @@ function writtenPastSafe(value: number): boolean {
   return Math.abs(value) > Number.MAX_SAFE_INTEGER && Math.abs(value) < 1e21;
 }
 
+// JSON.stringify escapes half of a surrogate pair, which no UTF-8 reader takes back. The backslashes
+// before are counted: a text that spells such an escape is whole.
+const HALF_PAIR = /(?<!\\)(?:\\\\)*\\ud[89a-f]/;
+
 /** The JSON text of a value of the code; `undefined` is `null`, as a function without result. */
 export function jsonText(value: unknown, shared = false): string {
   const whole = value === undefined ? null : value;
   strict(whole, shared);
-  // § one e1dc4dar4@a09ng
-  return JSON.stringify(whole);
+  // § one e1dc4dar4@y61q4
+  const text = JSON.stringify(whole);
+  // § z6zyx22ss.g@p040v
+  if (HALF_PAIR.test(text)) throw new TypeError("a text holds half of a surrogate pair");
+  // § end z6zyx22ss.g
+  return text;
 }
 
 // Far larger values trap the core, which then fails every run of its worker (D1).
@@ -113,7 +121,7 @@ export function capped(json: Uint8Array, what: string): Uint8Array {
 export function encodeJson(value: unknown, what: string, shared = false): Uint8Array {
   // § h8wg39cct.c@gmycy
   let json: Uint8Array;
-  // § one z6zyx22ss.c@npzct
+  // § one z6zyx22ss.c@06ngp
   try {
     json = encoder.encode(jsonText(value, shared));
   } catch (e) {
@@ -133,7 +141,7 @@ export function encodeCanonical(value: unknown, what: string): Uint8Array {
   let json: Uint8Array;
   try {
     // The strict text first: canonicalize alone would turn a Map into {}.
-    // § one aaev3rs1q@4m1g4
+    // § one aaev3rs1q@dgsnc
     json = encoder.encode(canonicalize(JSON.parse(jsonText(value, true))));
   } catch (e) {
     throw new InvalidArgument(`${what} is not JSON: ${e instanceof Error ? e.message : e}`);

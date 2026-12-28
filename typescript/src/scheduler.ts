@@ -11,6 +11,7 @@ import {
   CoreError,
   Failed,
   type Failure,
+  failureOf,
   HistoryTooLarge,
   InvalidArgument,
   makeFailure,
@@ -260,8 +261,9 @@ export class Shared {
   }
 
   /** Makes a call of the code. `INVALID` or `VALUE_TOO_LARGE` for a call carrying the code's own
-   * names or values is the code's argument and goes back to it; any other core error is fatal to
-   * the replay. */
+   * names or values is the code's argument and goes back to it; `INVALID` for any other call
+   * blocks the run with it, as trying again gives the same; any other core error is fatal to the
+   * replay. */
   call(call: run.Call): run.Called {
     if (this.closed) throw new ProtocolError("a call of the code after its replay ended");
     if (this.diverged !== undefined) throw new NonDeterminism(this.diverged);
@@ -279,7 +281,7 @@ export class Shared {
       }
       // Only a history limit passed live ends the run while its code still runs: the core
       // recorded the end, which the next `next` commits.
-      // § vkpvtd54g.a@82pfh
+      // § vkpvtd54g.a@fzxwd
       if (e instanceof CoreError && e.kind === "ENDED") {
         this.tooLarge = true;
         this.abandoned = true;
@@ -287,7 +289,8 @@ export class Shared {
         throw new HistoryTooLarge(TOO_LARGE);
       }
       const named = NAMED.has(call.call.case ?? "");
-      if (e instanceof CoreError && e.kind === "INVALID" && named) {
+      if (e instanceof CoreError && e.kind === "INVALID") {
+        if (!named) this.codeFailure ??= failureOf(new InvalidArgument(e.detail));
         throw new InvalidArgument(e.detail);
       }
       if (e instanceof ValueTooLarge && named) throw e;
@@ -364,11 +367,17 @@ export class Shared {
     this.codeFailure ??= failure;
   }
 
+  /** Tells the core that the code stopped on a bug: nothing of it runs any more. */
+  stop(failure: Failure): void {
+    this.waits = [];
+    this.call(makeCall({ case: "block", value: failure }));
+  }
+
   /** Binds `handler` to `names`: the messages consumed so far first, then each new one. With
    * `counts`, they stay unread: a compression carries those no `receive` took. */
   bind(names: string[], handler: Handler, counts = false): void {
     const past = this.expect(makeCall({ case: "bind", value: { names, counts } }), "messages");
-    // § aeby9bgqd@47q9q
+    // § aeby9bgqd@tdnrv
     try {
       for (const m of past.messages) handler(m);
     } catch (e) {

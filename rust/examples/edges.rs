@@ -33,6 +33,15 @@ async fn give(value: Vec<f64>) -> Result<Vec<f64>, std::io::Error> {
     Ok(value)
 }
 
+#[s::step(undo = unmark)]
+async fn mark(what: String) -> Result<String, std::io::Error> {
+    Ok(what)
+}
+
+async fn unmark(_: String, _: String) -> Result<(), std::io::Error> {
+    Ok(())
+}
+
 #[s::step]
 async fn verb_in_step() -> Result<f64, std::io::Error> {
     let call = wit::random();
@@ -81,6 +90,58 @@ async fn edges(c: s::Context, input: Input) -> s::Result<String> {
             let step: Vec<f64> = give(given).await?;
             Ok([message, bits(&step)].concat().join(" "))
         }
+        // Takes three jobs, and drops the receive that lost to a tick.
+        "ticking" | "ticking-timed" => {
+            let mut jobs = Vec::new();
+            while jobs.len() < 3 {
+                let job = c.receive::<String>("job");
+                let job = match input.edge.as_str() {
+                    "ticking" => job,
+                    _ => job.timeout(s::minutes(5)),
+                };
+                let ticked = std::pin::pin!(c.sleep(ms(200)));
+                match futures::future::select(job.into_future(), ticked).await {
+                    futures::future::Either::Left((job, _)) => jobs.push(job?),
+                    futures::future::Either::Right((slept, _)) => slept?,
+                }
+            }
+            Ok(jobs.join(" "))
+        }
+        // The step of the world's first version, which modules built with it call.
+        "first-step" => {
+            let options = wit::StepOptions {
+                retry: Some(wit::Retry {
+                    max_attempts: 2,
+                    initial_ms: 1,
+                    max_ms: 1,
+                    multiplier: 1.0,
+                }),
+                timeout_ms: Some(60_000),
+            };
+            let call = wit::step("give", "[[1.5]]", options);
+            wit::wait(&[&call]);
+            Ok(match call.take() {
+                Some(Ok(value)) => value,
+                _ => "no value".to_owned(),
+            })
+        }
+        // The branch that failed leaves the saga around both while the inner one is open.
+        "nested-saga" => {
+            let ended = c.saga(|c| async move {
+                mark("outer".into()).await?;
+                let inner = c.saga(|c| async move {
+                    mark("early".into()).await?;
+                    c.sleep(s::minutes(1)).await
+                });
+                let fails = async {
+                    c.receive::<bool>("fail").await?;
+                    Err::<(), _>(s::Error::fail("Full", "no room"))
+                };
+                futures::future::try_join(inner, fails).await?;
+                Ok(())
+            });
+            Ok(ended.await.is_err().to_string())
+        }
         "wait-none" => {
             wit::wait(&[]);
             Ok("woken".to_owned())
@@ -120,4 +181,4 @@ async fn edges(c: s::Context, input: Input) -> s::Result<String> {
     }
 }
 
-s::export!(edges, steps = [count, give, verb_in_step]);
+s::export!(edges, steps = [count, give, mark, verb_in_step]);

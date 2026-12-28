@@ -7,7 +7,6 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use super::Substantial;
-use crate::cost::Budget;
 use crate::error::{Error, Failure, Result, run_failed_cause};
 use crate::names::{check_key, check_sent_name};
 use crate::plan;
@@ -15,9 +14,10 @@ use crate::proto::boundary::v1::{
     self as b, history, plan_input::Plan, plan_step::Step, read_value, retried, run_result,
     run_state, sent,
 };
-use crate::proto::layout::v1::Status;
+use crate::proto::layout::v1::{self as layout, Status};
+use crate::shared::call_millis;
+use crate::shared::cost::Budget;
 use crate::store::{Object, listing_changed};
-use crate::time::call_millis;
 use crate::workflow::{decode, json};
 use tokio::sync::broadcast::{self, error::RecvError};
 
@@ -193,22 +193,6 @@ impl<O> Run<O> {
         }
     }
 
-    async fn raise_if_blocked(&self) -> Result<()> {
-        let state = self.state().await?;
-        let Some(blocked) = state.blocked else {
-            return Ok(());
-        };
-        // § hzew2nw4v.a@m1s9e
-        let without = |what: &str| Error::Protocol(format!("blocked without its {what}"));
-        let error = blocked.error.ok_or_else(|| without("error"))?;
-        let retry_at = blocked.retry_at.ok_or_else(|| without("next try"))?;
-        Err(Error::RunBlocked {
-            run: state.run,
-            error: Box::new(error.try_into()?),
-            retry_at: super::datetime(&retry_at),
-        })
-    }
-
     /// The error that blocks the run, `None` when none does or the store does not tell.
     async fn blocked(&self) -> Option<Box<Failure>> {
         let error = self.state().await.ok()?.blocked?.error?;
@@ -317,8 +301,8 @@ impl<O> Run<O> {
                         .ok_or_else(|| Error::Protocol("ended without a result".into()))?;
                     (e.run, result)
                 }
-                run_result::Result::NotEnded(live) => return Ok(Ended::Live(live)),
-                // § one hnjtggsx7.a@845g2
+                run_result::Result::NotEnded(live) => return Ok(Ended::Live(Box::new(live))),
+                // § one hnjtggsx7.a@wb53e
                 run_result::Result::NoChain(_) => return Err(self.not_found()),
                 run_result::Result::Failed(f) => return Err(Error::StoreError(f.message)),
             },
@@ -341,7 +325,7 @@ impl<O> Run<O> {
                         .error
                         .ok_or_else(|| Error::Protocol("failed without an error".into()))?,
                 )?;
-                let cause = run_failed_cause(&error.kind, error.details.clone())?;
+                let cause = run_failed_cause(&error.kind, error.details.clone());
                 failed(RunStatus::Failed, error, cause)
             }
             Status::Cancelled => {
@@ -360,10 +344,26 @@ impl<O> Run<O> {
     }
 }
 
+/// `RunBlocked` if a bug of its code blocks `run`, as its head read says.
+fn raise_blocked(run: String, blocked: Option<layout::Blocked>) -> Result<()> {
+    let Some(blocked) = blocked else {
+        return Ok(());
+    };
+    // § hzew2nw4v.a@16ehj
+    let without = |what: &str| Error::Protocol(format!("blocked without its {what}"));
+    let error = blocked.error.ok_or_else(|| without("error"))?;
+    let retry_at = blocked.retry_at.ok_or_else(|| without("next try"))?;
+    Err(Error::RunBlocked {
+        run,
+        error: Box::new(error.try_into()?),
+        retry_at: super::datetime(&retry_at),
+    })
+}
+
 enum Ended<O> {
     Value(O),
     /// The run to poll next, and its chain's head to wait on.
-    Live(run_result::NotEnded),
+    Live(Box<run_result::NotEnded>),
 }
 
 pub(super) fn not_found(chain: &str) -> Error {
@@ -573,7 +573,7 @@ impl<T: DeserializeOwned + Send + 'static> IntoFuture for ResultWait<T> {
             // § y025f8qen.b@mr8ct
             let store = &*self.run.sub.0.store;
             let polled = async {
-                // § y025f8qen@gwnf2
+                // § y025f8qen@w8307
                 let (mut delay, mut last, mut etag) = (FIRST_POLL.min(cap), None, None);
                 let mut head: Option<(String, Object)> = None;
                 loop {
@@ -581,18 +581,18 @@ impl<T: DeserializeOwned + Send + 'static> IntoFuture for ResultWait<T> {
                         Ended::Value(value) => return Ok(value),
                         Ended::Live(live) => live,
                     };
-                    last = Some(live.run);
-                    // § one y025f8qen.j@mjq6y
+                    // § one y025f8qen.j@r2gnb
                     if self.raise_on_block {
-                        self.run.raise_if_blocked().await?;
+                        raise_blocked(live.run.clone(), live.blocked.clone())?;
                     }
+                    last = Some(live.run);
                     if store.capabilities().wait {
                         // The first listing waits for nothing: it takes the etag the next one waits
                         // on, and the read after it sees any commit that landed before it. A wait
                         // that ends on the same etag saw no write of the head: no read.
-                        // § y025f8qen.h@x84dq
+                        // § y025f8qen.h@1tgzn
                         loop {
-                            // § hnjtggsx7.a@yjcx3
+                            // § hnjtggsx7.a@a4yny
                             let changed = tokio::select! {
                                 changed = listing_changed(store, &live.result_key, etag.clone(), !self.raise_on_block) => changed,
                                 () = written(&mut ends, &live.result_key) => break,
@@ -601,7 +601,7 @@ impl<T: DeserializeOwned + Send + 'static> IntoFuture for ResultWait<T> {
                             let same = etag.as_ref() == Some(&changed.etag);
                             etag = Some(changed.etag);
                             if !same {
-                                // § y025f8qen.f@671n9
+                                // § y025f8qen.f@c3fh8
                                 head = changed.value.map(|v| (live.result_key.clone(), v));
                                 break;
                             }
@@ -640,7 +640,7 @@ impl<T: DeserializeOwned + Send + 'static> IntoFuture for ResultWait<T> {
                     };
                     match tokio::time::timeout(t, both).await {
                         Ok(ended) => ended,
-                        // § hzew2nw4v.b@ztm7w
+                        // § hzew2nw4v.b@p11z8
                         Err(_) => Err(Error::WaitTimeout {
                             blocked: seen.into_inner().expect("never poisoned"),
                         }),
@@ -679,7 +679,7 @@ async fn settled<T: DeserializeOwned>(
         Ok(Ended::Value(value)) => Ok(value),
         Ok(Ended::Live(live)) => {
             if raise_on_block {
-                run.raise_if_blocked().await?;
+                raise_blocked(live.run.clone(), live.blocked.clone())?;
             }
             match timeout {
                 Some(_) => Err(Error::WaitTimeout {

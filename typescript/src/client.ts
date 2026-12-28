@@ -336,7 +336,7 @@ export class Substantial {
     options: StartOptions,
     upgrade: boolean,
   ): Promise<{ run: Run<O>; versioned?: plan.Started_Versioned }> {
-    // § bxb0ygj7m@f70q2
+    // § bxb0ygj7m@ayyhn
     if (!(workflow instanceof Workflow)) {
       throw new InvalidArgument(`start takes a workflow, not ${workflow}`);
     }
@@ -438,7 +438,7 @@ export class Substantial {
     checkConfig(revision, cron, backfill);
     const wanted = config(revision, cron, backfill);
     const published = await this.run(workflow, id).read<Record<string, unknown>>("schedule");
-    // § ey8zhz0kq.b@b13gc
+    // § ey8zhz0kq.b@wdsfe
     if (published !== undefined) {
       const applied = {
         revision: published.revision ?? null,
@@ -533,7 +533,7 @@ export class Substantial {
   /** Wakes the workers of this process serving `workflow`, which then list its due entries at
    * once instead of after `maxIdle`. */
   #wake(workflow: string): void {
-    // § c46hgkfse@e5e4m
+    // § c46hgkfse@3b071
     for (const worker of this.#workers) wakeOn(worker, workflow);
   }
 }

@@ -23,41 +23,57 @@ impl Context {
         F: FnOnce(Context) -> Fut,
         Fut: Future<Output = Result<T>>,
     {
-        let saga = match self.shared.call(Call::SagaBegin(b::Empty {}))? {
-            Called::Saga(id) => id,
-            other => return Err(Error::Protocol(format!("saga_begin answered {other:?}"))),
-        };
-        let scoped = Context::in_saga(self.shared.clone(), Some(saga));
+        let scoped = self.begin_saga()?;
         // Declared steps find their context there, so that they join the saga too.
-        let result = with_context(scoped.clone(), f(scoped)).await;
+        let result = with_context(scoped.clone(), f(scoped.clone())).await;
         // Continuing as new is no failure: nothing is undone.
-        // § one ctp0q370t.a@c82sh, ctp0q370t.b@t2mtn
+        // § one ctp0q370t.a@2yf3e, ctp0q370t.b@1yh3a
         let failed = matches!(&result, Err(e) if !matches!(e, Error::ContinuedAsNew(_)));
+        self.end_saga(&scoped, failed).await?;
+        result
+    }
+
+    /// Opens a saga: the context whose steps belong to it.
+    pub(crate) fn begin_saga(&self) -> Result<Context> {
+        match self
+            .shared
+            .call(Call::SagaBegin(b::call::SagaBegin { parent: self.saga }))?
+        {
+            Called::Saga(id) => Ok(Context::in_saga(self.shared.clone(), Some(id))),
+            other => Err(Error::Protocol(format!("saga_begin answered {other:?}"))),
+        }
+    }
+
+    /// Ends the saga of `scoped`, opened from this context, with the undos of its steps if it
+    /// failed.
+    pub(crate) async fn end_saga(&self, scoped: &Context, failed: bool) -> Result<()> {
+        let saga = scoped
+            .saga
+            .ok_or_else(|| Error::Protocol("no saga to end".into()))?;
         let ended = self.shared.call(Call::SagaEnd(b::call::SagaEnd {
             saga,
             failed,
             parent: self.saga,
         }))?;
-        // § ctp0q370t@smwk6
+        // § ctp0q370t@fgyee
         match (failed, ended) {
-            (true, ended) => self.run_undos(undos(ended)?).await?,
-            (false, Called::Done(_)) => {}
-            (false, other) => return Err(Error::Protocol(format!("saga_end answered {other:?}"))),
+            (true, ended) => self.run_undos(undos(ended)?).await,
+            (false, Called::Done(_)) => Ok(()),
+            (false, other) => Err(Error::Protocol(format!("saga_end answered {other:?}"))),
         }
-        result
         // § end ctp0q370t
     }
 
     /// Runs the undos of every step so far, most recent first; return the error it gives to end
     /// the run failed with `RolledBack`: `return Err(c.rollback(..).await)`.
     pub async fn rollback(&self, reason: &str) -> Error {
-        // § zjw5cess8@r83bc
+        // § zjw5cess8@wdtw6
         let undone = async {
             let undos = undos(self.shared.call(Call::Rollback(b::Empty {}))?)?;
             self.run_undos(undos).await
         };
         match undone.await {
-            // § one dxgjekysz.c@fq4yw
+            // § one esrj9sk56.c@f8m9d
             Ok(()) => Error::RolledBack(reason.to_owned()),
             Err(e) => e,
         }

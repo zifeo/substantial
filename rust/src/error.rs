@@ -65,9 +65,10 @@ impl From<Failure> for layout::Failure {
     }
 }
 
-// § rabbgjpb2@ry8t2
+// § rabbgjpb2@59g7y
 /// The errors of I-20 the host raises so far, and the host's own failures around the core.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum Error {
     /// A step had no attempt left, or failed with a permanent error: `error` names the step,
     /// `cause` is its last attempt's failure, such as `StepTimeout` or `ValueTooLarge`; boxed, so
@@ -90,7 +91,7 @@ pub enum Error {
     /// whatever the code does next.
     #[error("history too large: {0}")]
     HistoryTooLarge(String),
-    // § b7wsejcvb@j41hg
+    // § b7wsejcvb@nnjsk
     #[error("cancelled: {0}")]
     Cancelled(String),
     /// The undos of a rollback ran; the run ends failed with this reason.
@@ -102,7 +103,7 @@ pub enum Error {
     /// Control flow of `continue_as_new` and `iterate`: returned from the workflow, never handled.
     #[error("continued as new")]
     ContinuedAsNew(Continuation),
-    // § b7wsejcvb.c@bwxd6
+    // § b7wsejcvb.c@w45bx
     /// `s::heartbeat()` in a step attempt the worker abandoned: past its timeout or its
     /// worker's `shutdown_grace`, its call resolved by a cancel, or its replay dropped. Its outcome
     /// is dropped, so the step may as well return.
@@ -497,10 +498,8 @@ fn run_failed(f: layout::Failure) -> Error {
     let (status, error, cause) = match (d.status.as_str(), d.error, d.reason) {
         ("failed", Some(e), _) => {
             let e = Failure::from(e);
-            match run_failed_cause(&e.kind, e.details.clone()) {
-                Ok(cause) => (crate::client::RunStatus::Failed, e, cause),
-                Err(e) => return e,
-            }
+            let cause = run_failed_cause(&e.kind, e.details.clone());
+            (crate::client::RunStatus::Failed, e, cause)
         }
         ("cancelled", _, Some(reason)) => (
             crate::client::RunStatus::Cancelled,
@@ -522,23 +521,16 @@ fn run_failed(f: layout::Failure) -> Error {
     }
 }
 
-/// The cause of a run failed with `kind`: a `StepFailed`'s wraps it in its details.
+/// The cause of a run failed with `kind`: a `StepFailed`'s wraps it in its details, but one that the
+/// code raised under that name, which has none.
 pub(crate) fn run_failed_cause(
     kind: &str,
     details: Option<serde_json::Value>,
-) -> Result<Option<Box<Failure>>> {
-    // § r3sd261h4.a@ecgh8
-    if kind != "StepFailed" {
-        return Ok(None);
-    }
-    let shown = format!("{details:?}");
-    let parsed = details.map(serde_json::from_value::<StepFailedDetails>);
-    match parsed {
-        Some(Ok(d)) => Ok(Some(Box::new(d.error.into()))),
-        _ => Err(Error::Protocol(format!(
-            "a run failed with StepFailed with details {shown}"
-        ))),
-    }
+) -> Option<Box<Failure>> {
+    // § one r3sd261h4.a@406ks
+    let details = details.filter(|_| kind == "StepFailed")?;
+    let wrapped = serde_json::from_value::<StepFailedDetails>(details).ok()?;
+    Some(Box::new(wrapped.error.into()))
 }
 
 /// A `StepFailed`'s failure as a run ends with it, its cause in its details as the core writes

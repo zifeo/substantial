@@ -1,6 +1,6 @@
-"""An error of the code that is no end blocks its run: nothing is recorded, the run reads blocked
-with its error, and it goes on once code that runs it is deployed (I-20). The TypeScript and Rust
-hosts port these tests under the same names."""
+"""An error of the code that is no end blocks its run: what its steps did is recorded, the run reads
+blocked with its error, and it goes on once code that runs it is deployed (I-20). The TypeScript
+and Rust hosts port these tests under the same names."""
 
 from __future__ import annotations
 
@@ -52,7 +52,8 @@ async def test_an_error_of_the_code_blocks_the_run_until_a_fix(
             assert (info.waiting_on, info.error) == ("blocked", s.Failure("Broken", "bug at 4"))
             assert info.due_at == env.now + s.seconds(1)
             # § end hzew2nw4v
-            assert await run.history() == [], "nothing recorded, the step since the last commit"
+            # § one esrj9sk56.f@nn2zz
+            assert [e.kind for e in await run.history()] == ["step"], "recorded before the block"
             blocked = [e for e in told if isinstance(e, s.Blocked)]
             assert blocked == [s.Blocked("doubling", "d", s.Failure("Broken", "bug at 4"))]
             assert "run d blocked: Broken: bug at 4" in caplog.text
@@ -62,9 +63,45 @@ async def test_an_error_of_the_code_blocks_the_run_until_a_fix(
         async with env.worker([doubling(True)], preset="script"):
             await env.advance(s.seconds(2))
             assert await run.result() == 4
-        assert DOUBLED == [2, 2, 2], "a step the replay did not commit runs again"
+        assert DOUBLED == [2], "the step before the bug runs once, whatever the tries"
         assert [e.kind for e in await run.history()] == ["step", "completed"]
         assert await run.status() == "completed"
+
+
+async def test_a_bug_in_a_saga_undoes_its_steps_once() -> None:
+    undone: list[str] = []
+
+    def booking(fixed: str) -> s.Workflow[..., str]:
+        @s.workflow(name="booking")
+        async def code(c: s.Context) -> str:
+            try:
+                async with c.saga():
+                    await c.step("book", lambda: "inn", undo=undone.append)
+                    if fixed != "no longer fails":
+                        raise Broken("full")
+            except Broken:
+                if fixed == "catches it":
+                    return "undone"
+                raise
+            return "booked"
+
+        return code
+
+    async with s.testing.Env.open(now=T0) as env:
+        async with env.worker([booking("no")], preset="script"):
+            run = await env.start(booking("no"), id="b")
+            for _ in range(4):
+                await env.advance(s.seconds(10))
+        assert undone == ["inn"], "whatever the tries"
+        # Code for which the booking stands does not go on: it was undone.
+        async with env.worker([booking("no longer fails")], preset="script"):
+            await env.advance(s.minutes(1))
+            [info] = [i async for i in env.runs(booking("no"))]
+            assert info.error is not None and info.error.type == "NonDeterminism"
+        async with env.worker([booking("catches it")], preset="script"):
+            await env.advance(s.minutes(1))
+            assert await run.result() == "undone"
+        assert undone == ["inn"]
 
 
 def waiting(first: bool) -> s.Workflow[..., int]:
@@ -82,6 +119,33 @@ def waiting(first: bool) -> s.Workflow[..., int]:
         return 1
 
     return code
+
+
+async def test_code_that_ends_before_its_history_blocks_the_run() -> None:
+    def steps(count: int) -> s.Workflow[..., int]:
+        @s.workflow(name="steps")
+        async def code(c: s.Context) -> int:
+            for i in range(count):
+                await c.step(f"s{i}", lambda: 1)
+            if count == 3:
+                await c.receive("go")
+            return count
+
+        return code
+
+    async with s.testing.Env.open(now=T0) as env:
+        async with env.worker([steps(3)], preset="script"):
+            run = await env.start(steps(3))
+            await env.settle()
+        await run.send("go")
+        async with env.worker([steps(1)], preset="script"):
+            await env.settle()
+            # § one rbwstdetg@x341c
+            [info] = [i async for i in env.runs(steps(1))]
+            assert info.error is not None and info.error.type == "NonDeterminism"
+        async with env.worker([steps(3)], preset="script"):
+            await env.advance(s.minutes(1))
+            assert await run.result() == 3
 
 
 async def test_a_divergence_blocks_the_run_until_the_code_is_rolled_back() -> None:
@@ -149,12 +213,12 @@ async def test_fail_ends_the_run_failed() -> None:
         env.worker([refusing], preset="script"),
     ):
         run = await env.start(refusing)
-        # § dxgjekysz.d@6yh81
+        # § esrj9sk56.d@1wgv6
         with pytest.raises(s.RunFailed) as failed:
             await run.result()
         assert failed.value.error == s.Failure("Refused", "not today")
         assert await run.status() == "failed"
-        # § end dxgjekysz.d
+        # § end esrj9sk56.d
 
 
 @s.workflow

@@ -84,10 +84,6 @@ test("create states what is unknown or not built", async () => {
     );
   }
   await assert.rejects(
-    Substantial.create("mysql://u@h/db"),
-    (e) => e instanceof ConfigError && /not available in this host yet/.test(e.message),
-  );
-  await assert.rejects(
     Substantial.create("file:~/x"),
     (e) => e instanceof ConfigError && /give an absolute or relative path/.test(e.message),
   );

@@ -11,7 +11,8 @@ use futures::{FutureExt, TryStreamExt};
 use serde::{Deserialize, Serialize};
 use substantial::testing::Env;
 use substantial::{
-    Change, Context, Error, Imported, Preset, Settled, WaitingOn, Worker, Workflow, days, minutes,
+    Change, Context, Error, Imported, Preset, RunStatus, Settled, WaitingOn, Worker, Workflow,
+    days, minutes,
 };
 
 fn t0() -> DateTime<Utc> {
@@ -218,6 +219,11 @@ async fn an_import_keeps_the_messages_the_copy_it_replaces_has_not_read() {
     here.advance(minutes(5)).await.unwrap();
     assert_eq!(copy.result().await.unwrap(), EXPECTED[..1]);
     // § end j7fdqke17.b
+    // § one j7fdqke17.f@pe4et
+    assert_eq!(
+        here.run(scout(), "r.1").status().await.unwrap(),
+        RunStatus::Cancelled
+    );
 }
 
 fn counter() -> Workflow<u32> {

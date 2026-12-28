@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import contextvars
 import dataclasses
 import json
@@ -12,7 +13,7 @@ from datetime import timedelta
 from typing import Any, NoReturn
 
 from substantial import observe
-from substantial._proto import agent, boundary, json_value, layout, run
+from substantial._proto import agent, boundary, json_value, layout, run, unicode
 from substantial.clock import Clock, Inbox
 from substantial.context import Context
 from substantial.core import Core
@@ -205,7 +206,7 @@ async def _drive(
         # An error of the code that is no end: the replay is blocked with it.
         blocked: Failure | None = None
         while True:
-            # § k3zma9hjs@a6kc6
+            # § k3zma9hjs@htrk1
             blocked = _fail_code(shared, blocked)
             if code is not None and blocked is None:
                 await executor.run()
@@ -218,28 +219,35 @@ async def _drive(
                     ):
                         blocked = _end_run(shared, code)
                     code = None
+                blocked = _fail_code(shared, blocked)
+            if blocked is not None and shared.diverged is None and not shared.ended_by_core:
+                # What the steps did is recorded before the core blocks the run.
+                for call in [k for k, task in attempts.items() if task.done()]:
+                    shared.step_ended(*attempts.pop(call).result())
             if shared.diverged is not None or shared.ended_by_core or blocked is not None:
                 # Blocked, or ended by the core: the code and its attempts stop where they are.
                 if code is not None:
                     code.cancel()
                     code = None
-                # § v4n6ja42e.a@5p1fm
+                # § v4n6ja42e.a@0mmk2
                 for task in attempts.values():
                     task.cancel()
                 attempts.clear()
                 # § end v4n6ja42e.a
-            blocked = _fail_code(shared, blocked)
             if shared.fatal is not None:
                 raise ProtocolError(f"a call of the code failed: {shared.fatal}")
             if blocked is not None:
                 if clock.checks_only:
                     await _checked(clock, data.run, str(blocked))
-                return _block(r, workflow, shared, blocked)
+                # § one esrj9sk56.f@26z8a
+                if shared.diverged is None and not shared.ended_by_core:
+                    shared.stop(blocked)
+                blocked = None
             if channel.stop.done():
                 return dropped()
             if not channel.committed.empty():
                 raise ProtocolError("committed without a commit")
-            # § k3zma9hjs.a@jh0x7
+            # § k3zma9hjs.a@ebsrs
             shared.evaluate_waits()
             if shared.code_failure is not None:
                 continue
@@ -247,7 +255,7 @@ async def _drive(
             for call in [k for k, task in attempts.items() if task.done()]:
                 shared.step_ended(*attempts.pop(call).result())
             _hand_arrived(shared, channel)
-            # § awhhtbr5n.b@wh1rr
+            # § awhhtbr5n.b@kw57n
             try:
                 nxt = shared.next()
             except NonDeterminism as e:
@@ -264,7 +272,7 @@ async def _drive(
             # § end awhhtbr5n.b
             if which == "resolve":
                 shared.resolve(nxt.resolve)
-                # § v4n6ja42e.d@7xrjw
+                # § v4n6ja42e.d@c672n
                 resolved = attempts.pop(nxt.resolve.call, None)
                 if resolved is not None:
                     resolved.cancel()
@@ -307,7 +315,7 @@ async def _drive(
             elif which == "idle" and not report.lingers:
                 return agent.ReplayEnd(idle=nxt.idle)
             elif which == "idle":
-                # § nq3jsk76s@21tng
+                # § nq3jsk76s@2v06k
                 report.ended(agent.ReplayEnd(idle=nxt.idle), True)
                 await clock.wait({channel.resumed.signal(), channel.stop}, None)
                 if channel.stop.done():
@@ -320,11 +328,11 @@ async def _drive(
             else:
                 raise ProtocolError(f"empty next: {nxt}")
     finally:
-        # § one v4n6ja42e.a@5zp5w
+        # § one v4n6ja42e.a@vf19y
         for task in attempts.values():
             task.cancel()
         shared.closed = True
-        # § qj5m7n52w.a@3k8gw
+        # § qj5m7n52w.a@xahrf
         try:
             await executor.close()
         finally:
@@ -365,14 +373,15 @@ def _fail_code(shared: Shared, blocked: Failure | None) -> Failure | None:
 def _block(r: Replay, workflow: Workflow, shared: Shared, f: Failure) -> agent.ReplayEnd:
     """Reports the replay blocked with `f`, its code and attempts stopped: nothing more is
     recorded, and the run is tried again after a backoff."""
-    # § dxgjekysz.e@8jcrn
+    # § esrj9sk56.e@n9dkw
     if f.type == "NonDeterminism" and not f.message.endswith(NEW_VERSION):
         f = dataclasses.replace(f, message=f"{f.message}; {NEW_VERSION}")
     # § yp7fv5sa7.c@914rk
     log.warning("run %s blocked: %s", shared.run, f)
     r.tell(observe.Blocked(workflow=workflow.name, run=shared.run, error=f))
     # § end yp7fv5sa7.c
-    return agent.ReplayEnd(blocked=layout.Failure(type=f.type, message=f.message, retryable=False))
+    error = layout.Failure(type=f.type, message=unicode(f.message), retryable=False)
+    return agent.ReplayEnd(blocked=error)
 
 
 async def _commit(
@@ -454,7 +463,7 @@ def _spawn_attempt(
     timeout_ms = e.timeout_ms if e.HasField("timeout_ms") else None
 
     async def run_attempt() -> tuple[int, int, run.Outcome, list[layout.Amount]]:
-        # § yp7fv5sa7.a@fqm7r
+        # § yp7fv5sa7.a@5pyyh
         started = shared.clock.seconds()
         # Unless it reaches its outcome: cancelled by a shutdown, a lost claim or a crash.
         ended = "abandoned"
@@ -491,22 +500,22 @@ _ENDS = (
 
 def _ends(e: BaseException) -> bool:
     """Whether an error the code lets out ends its run failed, rather than blocking it."""
-    # § dxgjekysz.d@5yvbz
+    # § esrj9sk56.d@frx7d
     return isinstance(e, _ENDS)
 
 
 def _end_run(shared: Shared, code: asyncio.Task) -> Failure | None:
     """Records the end of the code, its value, its failure, its cancellation or its
-    continuation; or returns the failure that blocks the run, recording nothing."""
-    # § dxgjekysz@eharz
+    continuation; or returns the failure that blocks the run."""
+    # § esrj9sk56@m04x6
     if code.cancelled():
-        # § dxgjekysz.b@2ke1v
+        # § esrj9sk56.b@21kjt
         return Failure("CancelledError", "")
-        # § end dxgjekysz.b
+        # § end esrj9sk56.b
     if (e := code.exception()) is None:
         end = run.End(completed=layout.Completed(value=json_value(code.result())))
     elif isinstance(e, Cancelled):
-        end = run.End(cancelled=layout.Cancelled(reason=e.reason))
+        end = run.End(cancelled=layout.Cancelled(reason=unicode(e.reason)))
     elif isinstance(e, ContinuedAsNew):
         continued = run.End.Continued(input=json_value(e.input))
         if e.workflow is not None:
@@ -521,8 +530,10 @@ def _end_run(shared: Shared, code: asyncio.Task) -> Failure | None:
         return failure_of(e)
     else:
         f = failure_of(e)
-        failure = layout.Failure(type=f.type, message=f.message, retryable=f.retryable)
-        # § one r3sd261h4.b@xcg79
+        failure = layout.Failure(
+            type=unicode(f.type), message=unicode(f.message), retryable=f.retryable
+        )
+        # § one r3sd261h4.b@azrxv
         if isinstance(e, StepFailed) and e._details is not None:
             failure.details.CopyFrom(e._details)
         elif isinstance(e, StepFailed):
@@ -534,5 +545,7 @@ def _end_run(shared: Shared, code: asyncio.Task) -> Failure | None:
             }
             failure.details.CopyFrom(json_value(json.dumps({"error": cause}).encode()))
         end = run.End(failed=layout.Failed(error=failure))
-    shared.call(run.Call(end=end))
+    # An end the history does not hold: the core blocks the run, as `next` tells.
+    with contextlib.suppress(NonDeterminism):
+        shared.call(run.Call(end=end))
     return None

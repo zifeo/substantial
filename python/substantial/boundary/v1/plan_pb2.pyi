@@ -406,12 +406,14 @@ class RunResult(_message.Message):
         run: str
         def __init__(self, run: _Optional[str] = ..., result: _Optional[_Union[_layout_pb2.Result, _Mapping]] = ...) -> None: ...
     class NotEnded(_message.Message):
-        __slots__ = ["result_key", "run"]
+        __slots__ = ["blocked", "result_key", "run"]
+        BLOCKED_FIELD_NUMBER: _ClassVar[int]
         RESULT_KEY_FIELD_NUMBER: _ClassVar[int]
         RUN_FIELD_NUMBER: _ClassVar[int]
+        blocked: _layout_pb2.Blocked
         result_key: str
         run: str
-        def __init__(self, run: _Optional[str] = ..., result_key: _Optional[str] = ...) -> None: ...
+        def __init__(self, run: _Optional[str] = ..., result_key: _Optional[str] = ..., blocked: _Optional[_Union[_layout_pb2.Blocked, _Mapping]] = ...) -> None: ...
     ENDED_FIELD_NUMBER: _ClassVar[int]
     FAILED_FIELD_NUMBER: _ClassVar[int]
     NOT_ENDED_FIELD_NUMBER: _ClassVar[int]

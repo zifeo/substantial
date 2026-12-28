@@ -187,3 +187,42 @@ async fn poll_checks_every_and_timeout() {
         done(env).await;
     }
 }
+
+#[substantial::step]
+async fn poked(n: u64) -> Result<Option<u64>, std::io::Error> {
+    Ok((n == 2).then_some(n))
+}
+
+#[tokio::test]
+async fn poll_step_polls_a_declared_step_and_takes_no_retry() {
+    let polls = Workflow::new("polls", |c: Context, input: serde_json::Value| async move {
+        let tries = AtomicU64::new(0);
+        let poll = c.poll_step(move || poked(tries.fetch_add(1, Ordering::SeqCst)));
+        let poll = poll.every(minutes(1)).timeout(minutes(5));
+        let retry = Retry {
+            max_attempts: 2,
+            initial: seconds(1),
+            max: seconds(1),
+            multiplier: 1.0,
+            deadline: None,
+        };
+        match input["retried"] == true {
+            true => poll.retry(retry).await,
+            false => poll.await,
+        }
+    });
+    let env = Env::open(t0()).await.unwrap();
+    env.worker(&polls).preset(Preset::Script).start().unwrap();
+    let run = env.start(&polls, json!({})).await.unwrap();
+    env.advance(minutes(2)).await.unwrap();
+    assert_eq!(run.result().await.unwrap(), Some(2));
+    let tried = run.history().await.unwrap().into_iter();
+    assert_eq!(tried.filter(|e| e.data["name"] == "poked").count(), 3);
+    let refused = env.start(&polls, json!({ "retried": true })).await.unwrap();
+    env.settle().await.unwrap();
+    match refused.result().raise_on_block().await {
+        Err(Error::RunBlocked { error, .. }) => assert_eq!(error.kind, "InvalidArgument"),
+        other => panic!("{other:?}"),
+    }
+    done(env).await;
+}

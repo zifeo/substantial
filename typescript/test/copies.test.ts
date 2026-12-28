@@ -51,7 +51,7 @@ test(
     const run = await env.start(search, { turns: 2 }, { id: "r" });
     await env.settle();
     const first = await run.changes();
-    // § jgb487yzp@788ha
+    // § jgb487yzp@kb7m4
     assert.equal(first.gap, undefined);
     assert.deepEqual(
       first.items.map((item) => item.kind),
@@ -73,12 +73,12 @@ test(
     // A reset gives the history it replays in place of the run's before.
     await run.retry({ keep: 2 });
     const [rewound] = (await run.changes(rest.cursor)).items;
-    // § jgb487yzp.b@sc3j3
+    // § jgb487yzp.b@9zh3n
     assert.ok(rewound?.kind === "rewound" && "history" in rewound);
     assert.deepEqual(rewound.history, (await run.history()).slice(0, 2));
     // § end jgb487yzp.b
     for (const cursor of ["other:1", "nothing"]) {
-      // § one jgb487yzp.a@n18bc
+      // § one jgb487yzp.a@x1smd
       await assert.rejects(run.changes(cursor), s.InvalidArgument);
     }
     await assert.rejects(env.run(search, "nobody").changes(), s.RunNotFound);
@@ -96,7 +96,7 @@ test("a run copied in the middle of its work goes on in another namespace", asyn
   const snapshot = await there.run(search, "r").snapshot();
   await using here = await s.testing.Env.open({ now: there.now });
   await using _here = serve(here);
-  // § r65wf3qc1@3k820
+  // § r65wf3qc1@y0883
   assert.equal(await here.import(snapshot), "created");
   await turn(here, 2);
   assert.deepEqual(await here.run(search, "r").result(), expected);
@@ -134,7 +134,7 @@ test("a snapshot is refused where another history is", async () => {
     () => undefined,
     (e: unknown) => e,
   );
-  // § j7fdqke17@axtwg
+  // § j7fdqke17@rfnpf
   assert.ok(refused instanceof s.ImportRefused);
   const { chain, run, event, held, given } = refused.apart;
   assert.deepEqual([chain, run], ["r", "r"]);
@@ -147,7 +147,7 @@ test("a snapshot is refused where another history is", async () => {
   assert.deepEqual(await here.run(search, "r").history(), history);
   // § end j7fdqke17
   const edited = theirs.replace('"there"', '"where"');
-  // § one j7fdqke17.a@n767e
+  // § one j7fdqke17.a@4vve7
   await assert.rejects(
     here.import(edited),
     (e) => e instanceof s.InvalidArgument && e.message.includes("not as it was taken"),
@@ -166,10 +166,12 @@ test("an import keeps the messages the copy it replaces has not read", async () 
   await there.settle();
   assert.equal(await here.import(await run.snapshot()), "continued");
   await using _here = serve(here);
-  // § j7fdqke17.b@rmtmm
+  // § j7fdqke17.b@q8c81
   await here.advance(s.minutes(5));
   assert.deepEqual(await here.run(search, "r").result(), expected.slice(0, 1));
   // § end j7fdqke17.b
+  // § one j7fdqke17.f@x536a
+  assert.equal(await here.run(scout, "r.1").status(), "cancelled");
 });
 
 const counter = s.workflow("counter", async (c, { left }: { left: number }): Promise<void> => {
@@ -243,7 +245,7 @@ test(
     const [left] = settled.held;
     assert.ok(settled.held.length === 1 && left !== undefined);
     assert.deepEqual([left.chain, left.worker], ["r", holder]);
-    // § one r65wf3qc1.a@zytwk
+    // § one r65wf3qc1.a@rbbck
     await assert.rejects(run.snapshot(), (e) => e instanceof s.NotAtRest && e.chain === "r");
     await env.advance(s.milliseconds(left.until.getTime() - env.now.getTime() + 1));
     const after = await env.worker([search, scout], { preset: "script" }).settle();
@@ -287,7 +289,7 @@ test("an end brought back is told where it is imported", async () => {
   assert.equal(await here.import(back), "continued");
   await run.send("word", "word 1");
   await here.advance(s.minutes(5));
-  // § one j7fdqke17.e@0bqb4
+  // § one j7fdqke17.e@tjn81
   assert.deepEqual(await run.result(), expected.slice(0, 1));
 });
 
@@ -302,7 +304,7 @@ test("a copy that a worker holds is not replaced", async () => {
   await using _worker = serve(env);
   const run = await env.start(search, { turns: 1 }, { id: "r" });
   await env.settle();
-  // § one j7fdqke17.d@b778k
+  // § one j7fdqke17.d@adrbs
   await assert.rejects(env.import(text), (e) => e instanceof s.NotAtRest && e.chain === "r");
   held.release();
   await env.settle();

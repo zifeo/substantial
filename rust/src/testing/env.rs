@@ -19,7 +19,7 @@ use crate::cost::Prices;
 use crate::error::{Error, Result};
 use crate::observe::{Metering, Observed};
 use crate::proto::boundary::v1::{self as b, plan_input::Plan};
-use crate::time::call_millis;
+use crate::shared::call_millis;
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().expect("never panics while locked")

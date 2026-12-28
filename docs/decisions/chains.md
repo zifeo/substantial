@@ -10,6 +10,8 @@ A child started without an id gets one the core derives from its parent's ([yb61
 
 - (a) A run a client starts without a budget of its own takes its workflow's, else none.
 
+- (b) A child started by the name of its workflow alone, as a script or a Wasm module does, takes the budget given to its start, else none.
+
 ## Loops
 
 "Only the state crosses a compression": a counter or a list kept beside the loop starts again from its value before the loop, so "what the loop needs belongs in the state" ([Interfaces](../interfaces.md#i-12-loops-and-compression)). No host captures the rest: the layout reserves the field of "The workflow's locals, which no host captures" (`proto/substantial/layout/v1/layout.proto`). Messages the run has not consumed are carried by the core ([er426j04s](core/lifecycle/chains.md#er426j04s)), but "A handler's list does not cross a compression" ([Interfaces](../interfaces.md#i-12-loops-and-compression)). The threshold is the worker's `continue_as_new_after` ([the presets](workers.md#presets)).

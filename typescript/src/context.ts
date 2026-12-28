@@ -248,13 +248,13 @@ export class RunContext implements Context {
     if (decode !== undefined && typeof decode !== "function") {
       throw new InvalidArgument("decode is a function");
     }
-    // § one c5kkpjdz5.a@zx5z8
+    // § one c5kkpjdz5.a@m4wkf
     const deadline = (await this.now()).getTime() + timeout.ms;
     for (;;) {
       // Not ready is the recorded `null`, which `decode` never sees.
       // § one c5kkpjdz5.b@gzsmy
       const value = await this.step(name, fn, retry === undefined ? {} : { retry });
-      // § c5kkpjdz5@bwsnf
+      // § c5kkpjdz5@q7zbs
       if (value !== null && value !== undefined) {
         return decode === undefined ? (value as T) : decode(value);
       }
@@ -321,7 +321,7 @@ export class RunContext implements Context {
     }
     // § one p6tzbmjaq.a@dap0z
     if (counts.timed > 0) throw bothPending(name);
-    // § p6tzbmjaq@hnyvb
+    // § p6tzbmjaq@x391y
     const received = this.#shared.future<T>(makeCall({ case: "receive", value: name }), decoded);
     counts.taken += 1;
     // § end p6tzbmjaq
@@ -361,7 +361,7 @@ export class RunContext implements Context {
       this.#shared.bind([name], count, true);
       counts.bound = true;
     }
-    // § p6tzbmjaq@z4a93
+    // § p6tzbmjaq@6c42n
     let claimed = false;
     // Claiming in the predicate keeps two receives woken by one message from both taking it.
     const claim = () => {
@@ -462,7 +462,7 @@ export class RunContext implements Context {
   }
 
   async cancel(reason: string): Promise<never> {
-    // § dxgjekysz.c@kb6je
+    // § esrj9sk56.c@gvqnk
     throw new Cancelled(text(reason, "a reason"));
   }
 }

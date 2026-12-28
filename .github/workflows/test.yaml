@@ -24,7 +24,7 @@ jobs:
       - uses: jdx/mise-action@v5
         with:
           version: ${{ env.MISE_VERSION }}
-          install_args: rust aqua:mozilla/sccache aqua:nextest-rs/nextest/cargo-nextest
+          install_args: rust aqua:mozilla/sccache
       - &sccache-restore
         id: sccache
         uses: actions/cache/restore@v6
@@ -49,7 +49,7 @@ jobs:
       - run: cargo clippy -p substantial --no-default-features --features luau-runner --all-targets -- -D warnings
       - run: cargo clippy -p substantial-wasm-sdk --target wasm32-unknown-unknown --all-targets -- -D warnings
       # The crate for wasm32 and its Wasm workflows: its other examples are native programs.
-      - run: cargo clippy -p substantial --target wasm32-unknown-unknown --lib --example bounds --example edges --example failures --example receive_with_timeout --example same_source --example shared_verbs --example sleep_then_step --example verbs -- -D warnings
+      - run: cargo clippy -p substantial --target wasm32-unknown-unknown --lib --example bounds --example edges --example failures --example receive_with_timeout --example same_loop --example same_saga --example same_schedule --example same_source --example shared_verbs --example sleep_then_step --example verbs -- -D warnings
       - run: cargo package --workspace
       # Whatever the job's outcome: one cut at its limit would otherwise start from nothing each time.
       - &sccache-stats
@@ -84,14 +84,7 @@ jobs:
           jq -r '.findings[].text' "$RUNNER_TEMP/silcrow.json"
           jq -r '.counts | "\(.errors) error(s), \(.warnings) warning(s), \(.drafts) draft(s)"' "$RUNNER_TEMP/silcrow.json"
           [ "$status" -eq 0 ]
-          # Silcrow has no grammar for SQL yet: that warning alone, on these files alone. Remove once it has.
-          jq -e '
-            ["sql/postgres.sql", "sql/sqlite.sql"] as $fallback
-            | [.findings[]
-                | select(.kind == "draft" or .kind == "warning")
-                | select((.kind == "warning" and .project == "." and (.path | IN($fallback[])) and (.text | contains("has no tested grammar"))) | not)]
-            | if length == 0 then true else (map(.text) | join("\n") | "not allowed:\n" + . | halt_error) end
-          ' "$RUNNER_TEMP/silcrow.json" > /dev/null
+          jq -e '.counts | .warnings == 0 and .drafts == 0' "$RUNNER_TEMP/silcrow.json" > /dev/null
 
   rust:
     runs-on: ubuntu-latest
@@ -108,8 +101,6 @@ jobs:
       # Every test at once, each in a process of its own: those that stop a store wait for a lock.
       - run: cargo nextest run --locked --workspace --all-features --no-fail-fast
       - run: cargo test --locked --workspace --all-features --doc
-      # The memory and directory stores alone, without the AWS SDK.
-      - run: cargo nextest run --locked -p substantial --no-default-features --no-fail-fast
       # Without the AWS SDK, nothing else gives rustls its cryptography.
       - run: cargo nextest run --locked -p substantial --no-default-features --features redis --test redis
       - name: Show the logs of the stores

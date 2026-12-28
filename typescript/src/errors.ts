@@ -22,7 +22,7 @@ export function makeFailure(
   return { type, message, retryable, details: details as Record<string, unknown> };
 }
 
-// § rabbgjpb2@5zn4p
+// § rabbgjpb2@ct8jp
 /** The base of every error Substantial raises, control flow excepted. */
 export class SubstantialError extends Error {
   constructor(message: string) {
@@ -193,15 +193,11 @@ export function wrappedFailure(stepDetails: unknown): Failure | undefined {
   return makeFailure(type, message, retryable, details);
 }
 
-/** The cause of a run failed with `type`: a `StepFailed`'s wraps it in its details. */
+/** The cause of a run failed with `type`: a `StepFailed`'s wraps it in its details, but one that the
+ * code raised under that name, which has none. */
 export function runFailedCause(type: string, details: unknown): Failure | undefined {
-  // § r3sd261h4.a@c2ts3
-  if (type !== "StepFailed") return undefined;
-  const cause = wrappedFailure(details);
-  if (cause === undefined) {
-    throw new ProtocolError(`a run failed with StepFailed with details ${JSON.stringify(details)}`);
-  }
-  return cause;
+  // § one r3sd261h4.a@b4re8
+  return type === "StepFailed" ? wrappedFailure(details) : undefined;
 }
 
 export class NonDeterminism extends SubstantialError {}
@@ -367,7 +363,7 @@ export function failureOf(e: unknown): Failure {
 /** Whether an error the code lets out ends its run failed: a recorded outcome of a verb, the same
  * at every replay. Any other error blocks the run. */
 export function endsRun(e: unknown): boolean {
-  // § dxgjekysz.d@xfjme
+  // § esrj9sk56.d@ajkn5
   return (
     e instanceof Fail ||
     e instanceof StepFailed ||

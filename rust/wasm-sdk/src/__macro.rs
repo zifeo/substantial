@@ -9,10 +9,11 @@ use serde::de::DeserializeOwned;
 
 pub use crate::__bindings::exports::substantial::wasm::workflow::{End, StepError, StepFailure};
 use crate::__bindings::substantial::wasm::panics;
-use crate::context::Context;
-use crate::error::{Error, Permanent, Result};
+use crate::context::{Context, undo_name};
+use crate::error::{Error, Result};
 use crate::executor::block_on;
 use crate::json::to_text;
+use crate::shared::failed;
 
 pub use serde_json;
 
@@ -53,7 +54,7 @@ where
     let ran = serde_json::from_str::<I>(&input)
         .map_err(Error::from)
         .and_then(|input| block_on(f(Context::new(), input)));
-    // § one .:ea0fw6qrw.b@4amp7
+    // § one .:ea0fw6qrw.b@2vw0k
     let text = ran.and_then(|output| {
         to_text(&output).map_err(|e| Error::Json(format!("the result is not JSON: {e}")))
     });
@@ -72,17 +73,43 @@ where
 
 /// The JSON of a step's arguments, an array of them in order.
 pub fn encode_arguments<T: Serialize>(args: &T) -> Result<String> {
-    // § one .:ea0fw6qrw.b@hr4s1
+    // § one .:ea0fw6qrw.b@m0v77
     to_text(args)
         .map_err(|e| Error::InvalidArgument(format!("the step's arguments are not JSON: {e}")))
 }
 
 pub type Attempt = Pin<Box<dyn Future<Output = std::result::Result<String, StepError>>>>;
 
-/// A step of the Wasm workflow, as `#[step]` declares it: its name and what an attempt runs.
+/// A step of the Wasm workflow, as `#[step]` declares it: its name, what an attempt runs, and
+/// what an attempt of its undo does, given the step's value before its arguments.
 pub struct StepEntry {
     pub name: &'static str,
     pub attempt: fn(String) -> Attempt,
+    pub undo: Option<fn(String) -> Attempt>,
+}
+
+/// Whether each of `steps` has a name of its own, for `export!` to tell as it compiles.
+pub const fn distinct(steps: &[StepEntry]) -> bool {
+    let mut i = 0;
+    while i < steps.len() {
+        let mut j = i + 1;
+        while j < steps.len() {
+            if same(steps[i].name.as_bytes(), steps[j].name.as_bytes()) {
+                return false;
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+    true
+}
+
+const fn same(a: &[u8], b: &[u8]) -> bool {
+    let mut i = 0;
+    while i < a.len() && i < b.len() && a[i] == b[i] {
+        i += 1;
+    }
+    i == a.len() && i == b.len()
 }
 
 /// The arguments of an attempt; ones that do not decode fail it at once.
@@ -101,19 +128,24 @@ pub fn step_outcome<T, E>(
 ) -> std::result::Result<String, StepError>
 where
     T: Serialize,
-    E: Into<Box<dyn std::error::Error + Send + Sync>>,
+    E: Into<Box<dyn std::error::Error + Send + Sync>> + 'static,
 {
     match result {
-        // § one .:ztt9a58wy.c@jnhb3
+        // § one .:ztt9a58wy.c@kr7dk
         Ok(value) => to_text(&value).map_err(StepError::NotJson),
         Err(e) => {
-            let e = e.into();
-            Err(StepError::Failed(StepFailure {
-                message: e.to_string(),
-                permanent: e.downcast_ref::<Permanent>().is_some(),
-            }))
+            let (message, permanent) = failed(e);
+            Err(StepError::Failed(StepFailure { message, permanent }))
         }
     }
+}
+
+/// The outcome of an attempt of an undo, which returns nothing, as in the Rust host.
+pub fn undo_outcome<E>(result: std::result::Result<(), E>) -> std::result::Result<String, StepError>
+where
+    E: Into<Box<dyn std::error::Error + Send + Sync>> + 'static,
+{
+    step_outcome(result)
 }
 
 /// Runs one attempt of the step `name` of `steps`.
@@ -123,13 +155,34 @@ pub fn run_step(
     args: String,
 ) -> std::result::Result<String, StepError> {
     report_panics();
-    // § .:ztt9a58wy.d@snjm0
-    let Some(entry) = steps.iter().find(|s| s.name == name) else {
+    // § .:ztt9a58wy.d@8tvcp
+    let attempt = steps.iter().find_map(|s| match s.name == name {
+        true => Some(s.attempt),
+        false => s.undo.filter(|_| undo_name(s.name) == name),
+    });
+    let Some(attempt) = attempt else {
         return Err(StepError::Failed(StepFailure {
             message: format!("this Wasm workflow exports no step {name:?}: list it in export!"),
             permanent: true,
         }));
     };
     // § end .:ztt9a58wy.d
-    block_on((entry.attempt)(args))
+    block_on(attempt(args))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_steps_of_one_name_are_told() {
+        let step = |name| StepEntry {
+            name,
+            attempt: |_| unreachable!("no attempt runs"),
+            undo: None,
+        };
+        assert!(distinct(&[]));
+        assert!(distinct(&[step("a"), step("ab"), step("b")]));
+        assert!(!distinct(&[step("a"), step("b"), step("a")]));
+    }
 }

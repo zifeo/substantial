@@ -2,7 +2,7 @@
 // marker, substantial.json, and its empty markers is one of these messages in protobuf binary
 // encoding: runs/<id> a Run, a message's due entry a Message. The core alone encodes them, for every
 // host, so the bytes are the same everywhere: no map fields, whose order would vary.
-// § sqbjc1adw@bx7c3
+// § sqbjc1adw@fpm8c
 syntax = "proto3";
 
 package substantial.layout.v1;
@@ -478,12 +478,16 @@ message Head {
   // The runs of the chain before this one, the latest last, at most 64: what tells an import that a
   // copy of the chain held elsewhere is one this head goes on from.
   repeated Lineage lineage = 20;
+  // The digests at which a copy of the chain was taken elsewhere, 8 bytes each, the latest last, at
+  // most 64: Lineage keeps those of the runs further back.
+  bytes copied = 22;
   // The rest marker exists since an earlier run of the chain, of the same workflow: what this run's
   // first segment records as its own (Segment.rest).
   bool rest = 21;
 }
 
-// A run and its digests, 8 bytes each: before its first segment, then after each.
+// A run and its digests, 8 bytes each: before its first segment, then after each; of the
+// oldest runs, past 1,024 digests, the first, the last and those a copy was taken at.
 message Lineage {
   string run = 1;
   bytes digests = 2;

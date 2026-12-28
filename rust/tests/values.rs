@@ -92,7 +92,7 @@ async fn a_double_comes_back_with_the_same_bits() {
     let worker = (sub.worker((echo, child)).preset(Preset::Script))
         .start()
         .unwrap();
-    // § e1dc4dar4.b@5y1w4
+    // § e1dc4dar4.b@tvcx3
     let result = run.result().timeout(LONG).await.unwrap();
     same("message", &given, &floats(&result["message"]));
     same("step", &given, &floats(&result["step"]));

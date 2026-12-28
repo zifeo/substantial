@@ -20,23 +20,16 @@ pub use self::step::StepState;
 use crate::error::{Error, Failure, Result};
 use crate::workflow::{Context, Workflow};
 
-const CONTEXT: &str = "substantial:wasm/context@0.1.0";
-const ATTEMPT: &str = "substantial:wasm/attempt@0.1.0";
-const PANICS: &str = "substantial:wasm/panics@0.1.0";
-const WORKFLOW: &str = "substantial:wasm/workflow@0.1.0";
+const CONTEXT: &str = "substantial:wasm/context@0.1.1";
+const ATTEMPT: &str = "substantial:wasm/attempt@0.1.1";
+const PANICS: &str = "substantial:wasm/panics@0.1.1";
+const WORKFLOW: &str = "substantial:wasm/workflow@0.1.1";
 
 /// The period of the epoch clock that interrupts Wasm workflows, the grain of their time bound. A
 /// store of the engine that runs a module's code needs an epoch deadline in these ticks.
 pub const TICK: Duration = Duration::from_millis(10);
 
-/// The bounds of a Wasm workflow, which its instances trap past.
-#[derive(Clone, Copy, Debug)]
-pub struct Limits {
-    /// The memory an instance may grow to, in bytes.
-    pub memory: usize,
-    /// How long the workflow code may run without a wait, at least a `TICK`.
-    pub code_time: Duration,
-}
+pub use crate::code_time::Limits;
 
 /// What an instance may still grow by, in bytes: its linear memories and its tables together,
 /// since a component may hold several of each.
@@ -50,7 +43,7 @@ const TABLE_ELEMENT: usize = std::mem::size_of::<usize>();
 
 impl Held {
     fn take(&mut self, bytes: usize) -> wasmtime::Result<bool> {
-        // § byxbyrk1c.a@1fdvv
+        // § bjjzh59f9.a@9b4ae
         match self.left.checked_sub(bytes) {
             Some(left) => {
                 self.left = left;
@@ -106,8 +99,7 @@ struct Loaded {
     run: ComponentExportIndex,
     step: ComponentExportIndex,
     memory: Held,
-    /// The code's time, in ticks.
-    code_ticks: u64,
+    code_time: Duration,
 }
 
 impl Module {
@@ -120,24 +112,18 @@ impl Module {
         limits: Limits,
         imports: impl FnOnce(&mut Linker<StepState>) -> wasmtime::Result<()>,
     ) -> Result<Self> {
-        // § byxbyrk1c@2qhhg
-        // § byxbyrk1c.d@g57a8
+        // § bjjzh59f9@zjrrh
+        // § bjjzh59f9.d@hn7ae
         if limits.memory == 0 || limits.code_time < TICK {
             return Err(Error::ConfigError(format!(
                 "a Wasm workflow's bounds hold some memory and a code time of a tick at least: {limits:?}"
             )));
         }
-        // A deadline of n ticks passes after (n - 1) to n of them, the current one partly gone: one
-        // tick more makes the code's time at least `code_time`.
-        let code_ticks = u64::try_from(limits.code_time.as_nanos().div_ceil(TICK.as_nanos()))
-            .ok()
-            .and_then(|ticks| ticks.checked_add(1))
-            .ok_or_else(|| Error::ConfigError(format!("a code time too long: {limits:?}")))?;
-        // § end byxbyrk1c.d
+        // § end bjjzh59f9.d
         let memory = Held {
             left: limits.memory,
         };
-        // § end byxbyrk1c
+        // § end bjjzh59f9
         let engine = engine()?;
         let component = Component::new(&engine, wasm)
             .map_err(|e| Error::ConfigError(format!("the module does not compile: {e:#}")))?;
@@ -145,14 +131,14 @@ impl Module {
         imports(&mut steps).map_err(|e| {
             Error::ConfigError(format!("the embedder's interfaces do not link: {e:#}"))
         })?;
-        // § de970qkh4@88kt8
+        // § de970qkh4@5jsdx
         let steps = steps.instantiate_pre(&component).map_err(|e| {
             Error::ConfigError(format!(
                 "the module imports what neither Substantial nor the embedder gives: {e:#}"
             ))
         })?;
         // § end de970qkh4
-        // § jf9zy7nf7@z8cxx
+        // § jf9zy7nf7@w9ahc
         let export = |instance: Option<&ComponentExportIndex>, name: &str| {
             component
                 .get_export_index(instance, name)
@@ -164,8 +150,17 @@ impl Module {
             export(Some(&workflow), "step")?,
         );
         // § end jf9zy7nf7
-        let mut code = code::linker(&engine).map_err(linking)?;
-        // § mry4d64zv.a@tstw2
+        // The traps below are given by exact name, and one would hide the interface of another patch.
+        let patch_of = |own: &'static str| {
+            let (interface, _) = own.split_once('@').expect("an interface has its version");
+            let imports = component.component_type();
+            let mut imports = imports.imports(&engine).map(|(name, _)| name.to_owned());
+            imports
+                .find(|name| name.split_once('@').is_some_and(|(of, _)| of == interface))
+                .unwrap_or_else(|| own.to_owned())
+        };
+        let mut code = code::linker(&engine, patch_of).map_err(linking)?;
+        // § mry4d64zv.a@av525
         // What is left are the embedder's interfaces, the step linker having refused any other.
         code.define_unknown_imports_as_traps(&component)
             .map_err(linking)?;
@@ -179,7 +174,7 @@ impl Module {
             run,
             step,
             memory,
-            code_ticks,
+            code_time: limits.code_time,
         })))
     }
 
@@ -264,7 +259,7 @@ fn trapped(panic: Option<String>, e: &wasmtime::Error) -> Failure {
 
 /// A module's JSON, checked as a value of the host's own code.
 fn module_value(json: &str) -> std::result::Result<serde_json::Value, serde_json::Error> {
-    // § ea0fw6qrw@vysxv
+    // § ea0fw6qrw@zs8pj
     let value: serde_json::Value = serde_json::from_str(json)?;
     crate::workflow::to_json(&value)?;
     Ok(value)

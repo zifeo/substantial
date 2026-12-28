@@ -13,11 +13,11 @@ use super::context::Context;
 use super::scheduler::Answer;
 use super::{AsWorkflow, decode, input_object, json};
 use crate::client::RunStatus;
-use crate::cost::Budget;
 use crate::error::{Error, Result};
 use crate::names::{check_key, check_sent_name};
 use crate::proto::boundary::v1::{self as b, call::Call, called::Called};
-use crate::time::call_millis;
+use crate::shared::call_millis;
+use crate::shared::cost::Budget;
 
 /// A run started by this one, whose result is an `O`.
 pub struct Child<O> {
@@ -69,8 +69,9 @@ impl Context {
         }
     }
 
-    /// As `start`, of the workflow a script names: nothing of it is known here but its name.
-    #[cfg(feature = "luau-runner")]
+    /// As `start`, of the workflow a script or a module names: nothing of it is known here but its
+    /// name.
+    #[cfg(any(feature = "luau-runner", feature = "wasm-runner"))]
     pub(crate) fn start_named(
         &self,
         workflow: String,
@@ -83,6 +84,7 @@ impl Context {
             version,
             input: input_object(input),
             id: None,
+            // § one evdz71nzb.b@gx0bj
             budget: None,
             abandon: false,
             output: PhantomData,

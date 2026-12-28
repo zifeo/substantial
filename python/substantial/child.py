@@ -9,7 +9,7 @@ from typing import Any
 
 import rfc8785
 
-from substantial._proto import check_json, checked, dumps, json_value, layout, run
+from substantial._proto import check_json, checked, dumps, json_value, layout, run, unicode
 from substantial.cost import budget_proto
 from substantial.durations import millis
 from substantial.errors import InvalidArgument, RunFailed
@@ -133,7 +133,7 @@ class Child[R]:
     def cancel(self, reason: str) -> asyncio.Future[None]:
         """Cancels the child as a client's `run.cancel` does; resolves once the outcome is
         recorded, before the child ends: `result()` then raises `RunFailed`, cancelled."""
-        data = run.Call.Cancel(run=self.chain, reason=check_str("a reason", reason))
+        data = run.Call.Cancel(run=self.chain, reason=unicode(check_str("a reason", reason)))
         return self._shared.future(run.Call(cancel=data), decode_json)
 
 

@@ -161,7 +161,7 @@ pub type StoreFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, StoreFailure
 /// The futures are boxed so that a store can be chosen at run time (`Arc<dyn Store>`), which
 /// `async fn` in a trait does not allow.
 pub trait Store: Send + Sync {
-    // § karttrcdb@rh87w
+    // § karttrcdb@177cf
     fn capabilities(&self) -> Capabilities;
     /// Connects, failing with `ConfigError` on a store the adapter cannot use; the operations
     /// connect too when it was not called.
@@ -225,7 +225,7 @@ pub(crate) fn digest_etag(bytes: &[u8]) -> String {
 /// Opens the adapter a URL names (I-16); the scheme alone picks it, nothing is detected.
 // § x2qrbh9jk@3qdhs
 pub fn open(url: &str, credentials: &Credentials, retry: StoreRetry) -> Result<Arc<dyn Store>> {
-    // § e9ern38bz@ehp43
+    // § e9ern38bz@nsdsw
     retry.validate()?;
     if let Some(ns) = url.strip_prefix("memory://") {
         refuse_query(url, ns)?;
@@ -259,12 +259,7 @@ pub fn open(url: &str, credentials: &Credentials, retry: StoreRetry) -> Result<A
     if url.starts_with("postgres://") {
         return sql::open_postgres(url, credentials, retry);
     }
-    if url.starts_with("mysql://") {
-        return Err(Error::ConfigError(format!(
-            "mysql:// stores are not available in this host yet; {SUPPORTED}"
-        )));
-    }
-    // § e9ern38bz.a@tw61h
+    // § e9ern38bz.a@g8a1p
     Err(Error::ConfigError(format!(
         "unknown scheme in {url:?}; {SUPPORTED}"
     )))
