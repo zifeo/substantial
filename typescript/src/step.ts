@@ -133,7 +133,7 @@ export function callStep<T>(
   args: unknown[],
   options: DeclaredStepOptions<unknown[], unknown>,
 ): Promise<T> {
-  // § wv67rmrjm@ht29e
+  // § wv67rmrjm@hrkcc
   if (typeof name !== "string") throw new InvalidArgument(`a step name is a string, not ${name}`);
   if (typeof fn !== "function") throw new InvalidArgument(`a step runs a function, not ${fn}`);
   const { retry, timeout, heartbeatTimeout, decode, undo } = options;
@@ -148,17 +148,17 @@ export function callStep<T>(
     ...(policy === undefined ? {} : { retry: policy }),
   });
   const call = makeCall({ case: "step", value: { name, options: stepOptions } });
-  // § vjy5p3exq@nqc2c
+  // § vjy5p3exq@9y7k8
   const decoded = (value: Parameters<typeof decodeValue>[0]) => {
     const json = decodeValue(value);
     return decode === undefined ? json : decode(json);
   };
   // § end vjy5p3exq
   const body: StepBody = () => fn(...args);
-  // § vvp37rp40@f1ahr
+  // § vvp37rp40@pqbem
   const heartbeatMs = (heartbeatTimeout ?? shared.heartbeatTimeout)?.ms;
   // § end vvp37rp40
-  // § a5c1mfs8d@81hv4
+  // § a5c1mfs8d@vy8ns
   const undoSpec =
     undo === undefined
       ? undefined
@@ -166,7 +166,7 @@ export function callStep<T>(
           body: (value: unknown) => () => undo(value, ...args),
           retry: policy,
           timeoutMs,
-          // § one vvp37rp40.b@jsmyd
+          // § one vvp37rp40.b@6wbrg
           heartbeatMs,
         };
   // § end a5c1mfs8d
@@ -239,13 +239,13 @@ export async function attempt(
   // § cvnf47vy8@4ags5
   const charged = [...charges];
   if (outcome === "silent") {
-    // § vvp37rp40@7vsqd
+    // § vvp37rp40@bnhts
     const silent = failure("StepTimeout", `no heartbeat within ${heartbeatMs} ms`, true);
     return { outcome: silent, charges: charged, abandoned: false };
   }
   // § v4n6ja42e@brnpd
   if (outcome !== undefined) return { outcome, charges: charged, abandoned: false };
-  // § one aym52h8ch@1d3d4, epxcjcz4s@j2y0t
+  // § one aym52h8ch@v2svs, epxcjcz4s@sz46c
   const timedOut = failure("StepTimeout", `attempt past ${timeoutMs} ms`, true);
   return { outcome: timedOut, charges: charged, abandoned: abandoned.aborted };
   // § end v4n6ja42e
@@ -255,12 +255,12 @@ async function outcomeOf(
   body: StepBody,
   running: { key: string; signal: AbortSignal; charges: layout.Amount[]; beat: () => void },
 ): Promise<run.Outcome> {
-  // § epxcjcz4s@w0dar
+  // § epxcjcz4s@5x9sj
   let value: unknown;
   try {
     value = await current.exit(() => attempts.run(running, async () => await body()));
   } catch (e) {
-    // § epxcjcz4s.a@qp6r3
+    // § epxcjcz4s.a@3r0xk
     return failure(typeName(e), messageOf(e), !(e instanceof Permanent));
   }
   let text: string;
@@ -273,7 +273,7 @@ async function outcomeOf(
   try {
     json = capped(new TextEncoder().encode(text), "the step's value");
   } catch (e) {
-    // § h8wg39cct.b@a2jfe
+    // § h8wg39cct.b@pg09q
     return failure(typeName(e), messageOf(e), false);
   }
   return create(run.OutcomeSchema, { outcome: { case: "value", value: jsonValue(json) } });

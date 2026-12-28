@@ -404,14 +404,10 @@ def _step_failed(f: layout_pb2.Failure, failure: Failure) -> SubstantialError:
 
 
 def run_failed_cause(type_: str, details: Any) -> Failure | None:
-    """The cause of a run failed with `type_`: a `StepFailed`'s wraps it in its details."""
-    # § r3sd261h4.a@nk3c8
-    if type_ != "StepFailed":
-        return None
-    cause = _wrapped(details)
-    if cause is None:
-        raise ProtocolError(f"a run failed with StepFailed with details {details!r}")
-    return cause
+    """The cause of a run failed with `type_`: a `StepFailed`'s wraps it in its details, but
+    one that the code raised under that name, which has none."""
+    # § one r3sd261h4.a@vn9sn
+    return _wrapped(details) if type_ == "StepFailed" else None
 
 
 def _run_failed(f: layout_pb2.Failure) -> SubstantialError:

@@ -165,6 +165,10 @@ name = "s3_env"
 required-features = ["s3"]
 
 [[test]]
+name = "races"
+required-features = ["testing"]
+
+[[test]]
 name = "redis"
 required-features = ["redis"]
 

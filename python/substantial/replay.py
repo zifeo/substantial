@@ -13,7 +13,7 @@ from datetime import timedelta
 from typing import Any, NoReturn
 
 from substantial import observe
-from substantial._proto import agent, boundary, json_value, layout, run
+from substantial._proto import agent, boundary, json_value, layout, run, unicode
 from substantial.clock import Clock, Inbox
 from substantial.context import Context
 from substantial.core import Core
@@ -206,7 +206,7 @@ async def _drive(
         # An error of the code that is no end: the replay is blocked with it.
         blocked: Failure | None = None
         while True:
-            # § k3zma9hjs@d7d04
+            # § k3zma9hjs@htrk1
             blocked = _fail_code(shared, blocked)
             if code is not None and blocked is None:
                 await executor.run()
@@ -373,14 +373,15 @@ def _fail_code(shared: Shared, blocked: Failure | None) -> Failure | None:
 def _block(r: Replay, workflow: Workflow, shared: Shared, f: Failure) -> agent.ReplayEnd:
     """Reports the replay blocked with `f`, its code and attempts stopped: nothing more is
     recorded, and the run is tried again after a backoff."""
-    # § esrj9sk56.e@nkw69
+    # § esrj9sk56.e@n9dkw
     if f.type == "NonDeterminism" and not f.message.endswith(NEW_VERSION):
         f = dataclasses.replace(f, message=f"{f.message}; {NEW_VERSION}")
     # § yp7fv5sa7.c@914rk
     log.warning("run %s blocked: %s", shared.run, f)
     r.tell(observe.Blocked(workflow=workflow.name, run=shared.run, error=f))
     # § end yp7fv5sa7.c
-    return agent.ReplayEnd(blocked=layout.Failure(type=f.type, message=f.message, retryable=False))
+    error = layout.Failure(type=f.type, message=unicode(f.message), retryable=False)
+    return agent.ReplayEnd(blocked=error)
 
 
 async def _commit(
@@ -462,7 +463,7 @@ def _spawn_attempt(
     timeout_ms = e.timeout_ms if e.HasField("timeout_ms") else None
 
     async def run_attempt() -> tuple[int, int, run.Outcome, list[layout.Amount]]:
-        # § yp7fv5sa7.a@fqm7r
+        # § yp7fv5sa7.a@5pyyh
         started = shared.clock.seconds()
         # Unless it reaches its outcome: cancelled by a shutdown, a lost claim or a crash.
         ended = "abandoned"
@@ -506,7 +507,7 @@ def _ends(e: BaseException) -> bool:
 def _end_run(shared: Shared, code: asyncio.Task) -> Failure | None:
     """Records the end of the code, its value, its failure, its cancellation or its
     continuation; or returns the failure that blocks the run."""
-    # § esrj9sk56@t92en
+    # § esrj9sk56@m04x6
     if code.cancelled():
         # § esrj9sk56.b@21kjt
         return Failure("CancelledError", "")
@@ -514,7 +515,7 @@ def _end_run(shared: Shared, code: asyncio.Task) -> Failure | None:
     if (e := code.exception()) is None:
         end = run.End(completed=layout.Completed(value=json_value(code.result())))
     elif isinstance(e, Cancelled):
-        end = run.End(cancelled=layout.Cancelled(reason=e.reason))
+        end = run.End(cancelled=layout.Cancelled(reason=unicode(e.reason)))
     elif isinstance(e, ContinuedAsNew):
         continued = run.End.Continued(input=json_value(e.input))
         if e.workflow is not None:
@@ -529,8 +530,10 @@ def _end_run(shared: Shared, code: asyncio.Task) -> Failure | None:
         return failure_of(e)
     else:
         f = failure_of(e)
-        failure = layout.Failure(type=f.type, message=f.message, retryable=f.retryable)
-        # § one r3sd261h4.b@fzb2s
+        failure = layout.Failure(
+            type=unicode(f.type), message=unicode(f.message), retryable=f.retryable
+        )
+        # § one r3sd261h4.b@azrxv
         if isinstance(e, StepFailed) and e._details is not None:
             failure.details.CopyFrom(e._details)
         elif isinstance(e, StepFailed):

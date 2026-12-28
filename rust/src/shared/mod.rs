@@ -24,18 +24,26 @@ pub const fn days(n: u64) -> Duration {
     Duration::from_secs(n * 86_400)
 }
 
-/// The milliseconds of a duration the code gives, taken to the microsecond. One past u64 is past
-/// the longest a call carries, so it saturates to a value the scheduler refuses with
-/// `InvalidArgument`.
+/// The longest duration a call carries, in milliseconds.
+pub(crate) const LONGEST_MS: u64 = (1 << 53) - 1;
+
+/// The milliseconds of a duration the code gives, taken to the microsecond.
 pub(crate) fn call_millis(d: Duration) -> Result<u64> {
     let micros = (d.as_nanos() + 500) / 1000;
-    // § b60bm4szk.a@cn7ps
+    // § b60bm4szk.a@5c0kh
     if !micros.is_multiple_of(1000) {
         return Err(Error::InvalidArgument(format!(
             "a duration is a whole number of milliseconds, not {d:?}"
         )));
     }
-    Ok(u64::try_from(micros / 1000).unwrap_or(u64::MAX))
+    // § one b60bm4szk@z804q
+    match u64::try_from(micros / 1000) {
+        Ok(ms) if ms <= LONGEST_MS => Ok(ms),
+        _ => Err(Error::InvalidArgument(format!(
+            "a duration of {} ms is longer than the longest, {LONGEST_MS} ms",
+            micros / 1000
+        ))),
+    }
 }
 
 /// An error that fails a step at once, attempts left or not.

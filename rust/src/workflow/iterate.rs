@@ -12,6 +12,22 @@ use super::{AsWorkflow, argument_json, decode, input_object, json};
 use crate::error::{Continuation, Error, Result};
 use crate::proto::boundary::v1::{self as b, call::Call, called::Called};
 
+/// The state a compression carries, an object as the first one is.
+fn state_json(state: &impl Serialize) -> Result<Vec<u8>> {
+    let json = super::to_json(state).map_err(|e| {
+        Error::NotCompressible(format!(
+            "the state of iterate does not serialize to JSON: {e}"
+        ))
+    })?;
+    match json.first() {
+        Some(b'{') => Ok(json),
+        _ => Err(Error::NotCompressible(format!(
+            "the state of iterate is a JSON object, not {}",
+            String::from_utf8_lossy(&json)
+        ))),
+    }
+}
+
 impl Context {
     /// Runs `body` from `init`, or from the state a previous run of the chain carried, until it
     /// breaks with the last state. At each boundary past the threshold, the run continues as new
@@ -59,12 +75,8 @@ impl Context {
             workflow: None,
             version: None,
             input: self.shared.input(),
-            // § hy3f1z5jj.c@y4p90
-            state: Some(super::to_json(state).map_err(|e| {
-                Error::NotCompressible(format!(
-                    "the state of iterate does not serialize to JSON: {e}"
-                ))
-            })?),
+            // § hy3f1z5jj.c@4s2pg
+            state: Some(state_json(state)?),
             // § end hy3f1z5jj.c
             highest: upgrade,
         }))

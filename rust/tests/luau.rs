@@ -602,6 +602,54 @@ async fn what_has_no_end_is_stopped_by_a_bound() {
     assert!(error.message.contains("than the memory"), "{error}");
 }
 
+/// Its messages go to the next `receive`, and the error of a function that a stopped branch waited
+/// with blocks the run, whichever branch is first.
+#[tokio::test]
+async fn a_branch_that_stopped_loses_nothing() {
+    let env = env().await;
+    let source = "return function(c)
+        local jobs = {}
+        while #jobs < 2 do
+          local job = c:race({
+            function() return c:receive('job') end,
+            function() c:sleep(1) return false end,
+          })
+          if job then table.insert(jobs, job) end
+        end
+        return jobs
+      end";
+    let run = started(&env, &kit(), source, json!({})).await;
+    for job in ["first", "second"] {
+        env.advance(Duration::from_millis(2_500)).await.unwrap();
+        run.send("job", job).await.unwrap();
+        env.settle().await.unwrap();
+    }
+    // § one p6tzbmjaq.b@qtzj2
+    assert_eq!(run.result().await.unwrap(), json!(["first", "second"]));
+    env.close().await;
+
+    let ended = value(
+        "return c:race({
+           function() c:wait_until(function() error('never asked') end) end,
+           function() return 1 end,
+         })",
+    );
+    assert_eq!(ended.await, json!(1));
+    // Asked once as it starts, then when the message comes, which ends the other branch too.
+    let fails = "function()
+        local asked = 0
+        c:wait_until(function() asked = asked + 1 if asked > 1 then error('odd') end end)
+      end";
+    let ends = "function() return c:receive('note') end";
+    for branches in [[fails, ends], [ends, fails]] {
+        let race = format!("c:race({{ {} }})", branches.join(", "));
+        let body = format!("c:send(c:chain(), 'note', 1) return {race}");
+        let error = blocks(&kit(), &body).await;
+        assert_eq!(error.kind, "LuauError", "{body}");
+        assert!(error.message.contains("odd"), "{error}");
+    }
+}
+
 /// A branch that lost, or that another's failure stopped, waits for nothing anymore: its receive would
 /// refuse the next one, as two that wait at once for one name.
 #[tokio::test]

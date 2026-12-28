@@ -56,7 +56,7 @@ pub fn wasm_workflow(args: TokenStream, item: TokenStream) -> TokenStream {
 #[doc(hidden)]
 #[proc_macro_attribute]
 pub fn wasm_step(args: TokenStream, item: TokenStream) -> TokenStream {
-    // § c7aw13gws@bmr22
+    // § c7aw13gws@h74nj
     wasm::step(args.into(), item.into())
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
@@ -66,7 +66,7 @@ pub fn wasm_step(args: TokenStream, item: TokenStream) -> TokenStream {
 #[doc(hidden)]
 #[proc_macro]
 pub fn wasm_export(item: TokenStream) -> TokenStream {
-    // § c7aw13gws.b@xyh60
+    // § c7aw13gws.b@mxv8c
     wasm::export(item.into())
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()

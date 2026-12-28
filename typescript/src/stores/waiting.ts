@@ -237,6 +237,7 @@ async function woken(
         pause.cancel();
       }
     }
+    if (signal?.aborted) throw new Refused(`${what}: abandoned`);
     return false;
   } finally {
     signal?.removeEventListener("abort", abandon);

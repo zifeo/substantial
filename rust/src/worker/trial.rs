@@ -89,7 +89,8 @@ pub(crate) async fn trial(
     let executor = Executor::new();
     loop {
         // The code goes to where it waits, so that every call the history answers is made.
-        let polled = code.as_mut().map(|future| executor.run(future.as_mut()));
+        let polled =
+            (code.as_mut()).map(|future| shared.run_code(|| executor.run(future.as_mut())));
         if let Some(Poll::Ready(result)) = polled {
             code = None;
             if !shared.diverged() {

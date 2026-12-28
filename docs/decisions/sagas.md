@@ -24,6 +24,10 @@ A step declares how it is undone, and a rollback or a saga runs the undos of the
 
 - (c) In Python a saga left by `asyncio.CancelledError`, as when a replay closes its code, lets the error through at once.
 
+- (d) A saga undoes the steps ended in the sagas opened inside it that are still open, too.
+
+A step that fails beside an inner saga leaves the outer one while the inner has not ended. In Python and TypeScript the inner one goes on: its later steps are its own.
+
 ## An undo that fails
 
 **§ <a id="j5gf2r47g">j5gf2r47g</a> An undo with no attempt left stops the rollback or the saga, which raises `UndoFailed` naming the undo's step.**

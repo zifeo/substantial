@@ -1092,6 +1092,32 @@ async fn the_time_of_the_code_counts_anew_from_each_verb_it_calls() {
     worker.shutdown().await.unwrap();
 }
 
+/// A `receive` that a branch of the module dropped takes no message.
+#[tokio::test]
+async fn a_receive_a_wasm_workflow_gave_up_takes_no_message() {
+    let module = Module::new(&component("edges"), BOUNDS, |_| Ok(())).unwrap();
+    let sub = internal::create(on_memory().store).await.unwrap();
+    let workflow = module.workflow("edges");
+    let worker = script(&sub, workflow.clone()).start().unwrap();
+    for edge in ["ticking", "ticking-timed"] {
+        let input = serde_json::json!({ "edge": edge });
+        let run = sub.start(&workflow, input).id(edge).await.unwrap();
+        // The second is sent once a receive lost, whenever the ticks fall.
+        for (job, timers) in [("first", 2), ("second", 4), ("third", 0)] {
+            let ticks = async || {
+                let history = run.history().await.unwrap();
+                history.iter().filter(|e| e.kind == "fired").count() >= timers
+            };
+            eventually("a tick", ticks).await;
+            run.send("job", job).await.unwrap();
+        }
+        // § one p6tzbmjaq.b@eaekr
+        let jobs = run.result().timeout(LONG).await.unwrap();
+        assert_eq!(jobs, "first second third", "{edge}");
+    }
+    worker.shutdown().await.unwrap();
+}
+
 /// Takes half a second of the clock for each line logged, and next to nothing of the processor.
 struct SlowLog(Arc<AtomicU32>);
 

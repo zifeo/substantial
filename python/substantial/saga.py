@@ -54,7 +54,8 @@ class Saga:
     async def __aenter__(self) -> None:
         if self._id is not None:
             raise RuntimeError("a saga is entered once")
-        self._id = self._shared.expect(run.Call(saga_begin=boundary.Empty()), "saga")
+        begin = run.Call.SagaBegin(parent=SAGA.get())
+        self._id = self._shared.expect(run.Call(saga_begin=begin), "saga")
         self._token = SAGA.set(self._id)
 
     async def __aexit__(

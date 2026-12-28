@@ -241,12 +241,14 @@ class Context:
         if counts.timed:
             # § p6tzbmjaq.a@56crz
             raise _both_pending(name)
-        received = self._shared.future(run.Call(receive=name), decode_json)
+        received = self._shared.receive(name, decode_json)
         counts.taken += 1
         counts.plain += 1
 
-        def done(_: object) -> None:
+        def done(fut: asyncio.Future) -> None:
             counts.plain -= 1
+            if fut.cancelled():
+                counts.taken -= 1
 
         received.add_done_callback(done)
         return received
@@ -258,7 +260,7 @@ class Context:
             counts.timed -= 1
 
     async def _receive_claimed(self, name: str, timeout: timedelta, counts: Receives) -> Any:
-        # § p6tzbmjaq@75sfb
+        # § p6tzbmjaq@7h92e
         if not counts.bound:
 
             def count(_: run.Message) -> None:
@@ -266,21 +268,29 @@ class Context:
 
             self._shared.bind([name], count, counts=True)
             counts.bound = True
-        claimed = False
+        claimed = given_up = False
 
         # Claiming in the predicate keeps two receives woken by one message from both taking it.
         def claim() -> bool:
             nonlocal claimed
-            if not claimed and counts.delivered > counts.taken:
+            if not claimed and not given_up and counts.delivered > counts.taken:
                 counts.taken += 1
                 claimed = True
             return claimed
 
-        if not claim():
-            await self.wait_until(claim, timeout=timeout)
-        if not claimed:
-            raise WaitTimeout(f"no message {name!r} within {timeout}")
-        return await self._shared.future(run.Call(receive=name), decode_json)
+        try:
+            if not claim():
+                await self.wait_until(claim, timeout=timeout)
+            if not claimed:
+                raise WaitTimeout(f"no message {name!r} within {timeout}")
+            return await self._shared.receive(name, decode_json)
+        except asyncio.CancelledError:
+            # § one p6tzbmjaq.b@j4yxm
+            given_up = True
+            if claimed:
+                claimed = False
+                counts.taken -= 1
+            raise
 
     @overload
     def handle(self, name: str, fn: Callable[[Any], object]) -> None: ...

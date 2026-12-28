@@ -187,10 +187,15 @@ message Call {
   message ShouldContinue {
     bool highest = 1;
   }
+  message SagaBegin {
+    // The saga open around this one, if any, whose failure undoes the steps this one ended too.
+    optional uint64 parent = 1;
+  }
   message SagaEnd {
     uint64 saga = 1;
     bool failed = 2;
     // The saga open around this one, if any: ended without an error, its steps become that saga's.
+    // One that ended first counts as none.
     optional uint64 parent = 3;
   }
   oneof call {
@@ -207,7 +212,7 @@ message Call {
     string child_result = 11;
     Send send = 12;
     layout.v1.Published publish = 13;
-    Empty saga_begin = 14;
+    SagaBegin saga_begin = 14;
     SagaEnd saga_end = 15;
     Empty rollback = 16;
     layout.v1.Value iterate = 17;
@@ -227,6 +232,9 @@ message Call {
     // An error of the code that is no end, its last call: next commits the steps that ended and were
     // not recorded yet, if any, then answers blocked with it.
     layout.v1.Failure block = 25;
+    // The code gave up a call before it took its outcome: a receive takes no message anymore, and one
+    // it was given goes to the next. Another call goes on.
+    uint64 forget = 26;
   }
 }
 

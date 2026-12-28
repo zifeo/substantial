@@ -81,6 +81,23 @@ async fn edges(c: s::Context, input: Input) -> s::Result<String> {
             let step: Vec<f64> = give(given).await?;
             Ok([message, bits(&step)].concat().join(" "))
         }
+        // Takes three jobs, and drops the receive that lost to a tick.
+        "ticking" | "ticking-timed" => {
+            let mut jobs = Vec::new();
+            while jobs.len() < 3 {
+                let job = c.receive::<String>("job");
+                let job = match input.edge.as_str() {
+                    "ticking" => job,
+                    _ => job.timeout(s::minutes(5)),
+                };
+                let ticked = std::pin::pin!(c.sleep(ms(200)));
+                match futures::future::select(job.into_future(), ticked).await {
+                    futures::future::Either::Left((job, _)) => jobs.push(job?),
+                    futures::future::Either::Right((slept, _)) => slept?,
+                }
+            }
+            Ok(jobs.join(" "))
+        }
         // The step of the world's first version, which modules built with it call.
         "first-step" => {
             let options = wit::StepOptions {

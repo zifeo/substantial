@@ -341,7 +341,7 @@ impl<O> Run<O> {
                         .error
                         .ok_or_else(|| Error::Protocol("failed without an error".into()))?,
                 )?;
-                let cause = run_failed_cause(&error.kind, error.details.clone())?;
+                let cause = run_failed_cause(&error.kind, error.details.clone());
                 failed(RunStatus::Failed, error, cause)
             }
             Status::Cancelled => {

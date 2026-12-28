@@ -458,7 +458,7 @@ export class Run<O = unknown> {
     const timedOut = () => this.#timedOut(timeout, blocked);
     // Cuts the whole wait at the deadline: the read or listing in flight is abandoned, and no
     // other starts.
-    // § hnjtggsx7@ca5yt
+    // § hnjtggsx7@ra7jk
     const cut = new AbortController();
     const expired = new Promise<never>((_, reject) => {
       cut.signal.addEventListener("abort", () => reject(cut.signal.reason), { once: true });
@@ -524,7 +524,7 @@ export class Run<O = unknown> {
       for (;;) {
         // § y025f8qen@rmyhq
         if (!same || ended === undefined) {
-          // § y025f8qen.b@exd8z
+          // § y025f8qen.b@xx89w
           const read = await this.#ended(last, head, signal);
           head = undefined;
           if (read.done) return read.value as O;

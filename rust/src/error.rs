@@ -498,10 +498,8 @@ fn run_failed(f: layout::Failure) -> Error {
     let (status, error, cause) = match (d.status.as_str(), d.error, d.reason) {
         ("failed", Some(e), _) => {
             let e = Failure::from(e);
-            match run_failed_cause(&e.kind, e.details.clone()) {
-                Ok(cause) => (crate::client::RunStatus::Failed, e, cause),
-                Err(e) => return e,
-            }
+            let cause = run_failed_cause(&e.kind, e.details.clone());
+            (crate::client::RunStatus::Failed, e, cause)
         }
         ("cancelled", _, Some(reason)) => (
             crate::client::RunStatus::Cancelled,
@@ -523,23 +521,16 @@ fn run_failed(f: layout::Failure) -> Error {
     }
 }
 
-/// The cause of a run failed with `kind`: a `StepFailed`'s wraps it in its details.
+/// The cause of a run failed with `kind`: a `StepFailed`'s wraps it in its details, but one that the
+/// code raised under that name, which has none.
 pub(crate) fn run_failed_cause(
     kind: &str,
     details: Option<serde_json::Value>,
-) -> Result<Option<Box<Failure>>> {
-    // § r3sd261h4.a@ecgh8
-    if kind != "StepFailed" {
-        return Ok(None);
-    }
-    let shown = format!("{details:?}");
-    let parsed = details.map(serde_json::from_value::<StepFailedDetails>);
-    match parsed {
-        Some(Ok(d)) => Ok(Some(Box::new(d.error.into()))),
-        _ => Err(Error::Protocol(format!(
-            "a run failed with StepFailed with details {shown}"
-        ))),
-    }
+) -> Option<Box<Failure>> {
+    // § one r3sd261h4.a@406ks
+    let details = details.filter(|_| kind == "StepFailed")?;
+    let wrapped = serde_json::from_value::<StepFailedDetails>(details).ok()?;
+    Some(Box::new(wrapped.error.into()))
 }
 
 /// A `StepFailed`'s failure as a run ends with it, its cause in its details as the core writes

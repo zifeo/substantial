@@ -73,7 +73,7 @@ export function agentConfig(
     workflows: workflows.served().map(({ retention, linger, ...served }) => ({
       ...served,
       ...(retention === undefined ? {} : { retention: retentionOf(retention) }),
-      // § one q6qn4p3r6.a@6f2y2
+      // § one q6qn4p3r6.a@efapm
       lingerMs: BigInt((linger ?? s.linger).ms),
     })),
     concurrency: s.concurrency,

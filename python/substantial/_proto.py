@@ -79,6 +79,12 @@ def check_json(value: object, *, canonical: bool = False) -> None:
             )
 
 
+def unicode(text: str) -> str:
+    """`text`, of an error or a reason, with what is not Unicode escaped: a file name may hold half
+    of a surrogate pair, which protobuf refuses."""
+    return text.encode("utf-8", "backslashreplace").decode()
+
+
 def json_value(data: bytes) -> layout.Value:
     return layout.Value(json=checked(data))
 

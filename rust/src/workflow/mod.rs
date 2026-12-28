@@ -28,6 +28,8 @@ use serde::de::DeserializeOwned;
 pub use as_workflow::{AsWorkflow, IntoWorkflows};
 pub(crate) use canonical::{argument_json, input_object, to_json};
 pub use child::{ChainResult, Child, SendFromWorkflow, StartChild};
+#[cfg(feature = "wasm-runner")]
+pub(crate) use context::Receipt;
 pub use context::{Context, Receive, WaitUntil};
 pub use iterate::Iterate;
 pub use log::Log;
@@ -111,7 +113,7 @@ impl<O: Serialize + Send + 'static> Workflow<O> {
         F: Fn(Context, I) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<O>> + Send + 'static,
     {
-        // § px8dv58y7.a@4hsj9
+        // § px8dv58y7.a@x603a
         if let Err(e) = crate::names::check_key("workflow name", name) {
             panic!("{e}");
         }

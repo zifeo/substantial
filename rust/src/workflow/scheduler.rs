@@ -16,6 +16,8 @@ use crate::core::RunMachine;
 use crate::error::{Error, Failure, NEW_VERSION, Result};
 use crate::proto::boundary::v1::{self as b, ErrorKind, called::Called, next::Next, resolution};
 use crate::proto::layout::v1::{self as layout, Time};
+use crate::shared::LONGEST_MS;
+use crate::workflow::failure_of;
 
 /// One attempt of a step: its JSON value, or its failure.
 pub(crate) type StepBody =
@@ -110,6 +112,8 @@ pub(crate) struct Shared {
     step_timeout: std::time::Duration,
     /// The workflow's heartbeat timeout, for the steps that set none.
     heartbeat_timeout: Option<Duration>,
+    /// Whether the code runs: what it drops then it gives up, where a replay that ends drops all.
+    in_code: AtomicBool,
     /// Whether the replay walked the whole recorded history, so that the code's logs are written
     /// (I-14): set from each answer of the run machine.
     live: AtomicBool,
@@ -160,6 +164,7 @@ impl Shared {
             input,
             step_timeout,
             heartbeat_timeout,
+            in_code: AtomicBool::new(false),
             live: AtomicBool::new(run_input.history.is_empty()),
         })
     }
@@ -219,8 +224,32 @@ impl Shared {
         &self.clock
     }
 
+    /// Runs `code`, the code of the replay.
+    pub(crate) fn run_code<T>(&self, code: impl FnOnce() -> T) -> T {
+        self.in_code.store(true, Ordering::Relaxed);
+        let ran = code();
+        self.in_code.store(false, Ordering::Relaxed);
+        ran
+    }
+
+    pub(crate) fn in_code(&self) -> bool {
+        self.in_code.load(Ordering::Relaxed)
+    }
+
+    /// The code gave up the receive `call`: it takes no message anymore, and one it was given and the
+    /// code did not take goes to the next.
+    pub(crate) fn forget(&self, call: u64) {
+        // § p6tzbmjaq.b@gf49j
+        let mut state = self.lock();
+        state.slots.remove(&call);
+        // Of a run that diverged or ended meanwhile, nothing is given anymore.
+        let _ = state.machine.call(b::call::Call::Forget(call), self.now());
+        // § end p6tzbmjaq.b
+    }
+
     /// Makes a call of the code. `INVALID` for a call carrying the code's own names or values is
-    /// the code's argument and goes back to it; any other core error is fatal to the replay.
+    /// the code's argument and goes back to it; one for any other call blocks the run with it, as
+    /// trying again gives the same; any other core error is fatal to the replay.
     pub(crate) fn call(&self, call: b::call::Call) -> Result<Called> {
         self.call_full(call).map(|(called, _)| called)
     }
@@ -275,7 +304,13 @@ impl Shared {
             Err(Error::Core {
                 kind: ErrorKind::Invalid,
                 message,
-            }) if named => Err(Error::InvalidArgument(message)),
+            }) => {
+                if !named {
+                    let refused = failure_of(&Error::InvalidArgument(message.clone()));
+                    state.code_failure.get_or_insert(refused);
+                }
+                Err(Error::InvalidArgument(message))
+            }
             Err(e @ Error::ValueTooLarge { .. }) if named => Err(e),
             Err(Error::NonDeterminism(message)) => {
                 let message = format!("{message}; {NEW_VERSION}");
@@ -287,7 +322,7 @@ impl Shared {
                 kind: ErrorKind::Ended,
                 ..
             }) => {
-                // § vkpvtd54g.a@tcfyc
+                // § vkpvtd54g.a@ht36g
                 state.core_ended = true;
                 state.waits.clear();
                 Err(history_too_large())
@@ -428,6 +463,16 @@ impl Shared {
         self.lock().waits.push((call, predicate));
     }
 
+    /// The code gave up the wait `call`, if it is one: nothing asks its predicate anymore.
+    fn unwait(&self, call: u64) {
+        let mut state = self.lock();
+        let at = state.waits.iter().position(|(id, _)| *id == call);
+        let given = at.map(|i| state.waits.remove(i));
+        // Dropped unlocked, as in `release`.
+        drop(state);
+        drop(given);
+    }
+
     pub(crate) fn step_body(&self, call: u64) -> Option<PendingStep> {
         self.lock().steps.get(&call).cloned()
     }
@@ -558,6 +603,18 @@ pub(crate) struct CallFuture {
     call: Option<b::call::Call>,
     step: Option<StepSpec>,
     pending: Option<u64>,
+    /// Whether the call is a receive whose outcome the code did not take yet.
+    receives: bool,
+}
+
+impl Drop for CallFuture {
+    fn drop(&mut self) {
+        match self.pending {
+            Some(call) if self.shared.in_code() && self.receives => self.shared.forget(call),
+            Some(call) if self.shared.in_code() => self.shared.unwait(call),
+            _ => {}
+        }
+    }
 }
 
 pub(crate) enum Answer {
@@ -567,13 +624,10 @@ pub(crate) enum Answer {
     Resolved(Option<layout::Value>),
 }
 
-/// The longest duration a call carries, in milliseconds.
-const LONGEST_MS: u64 = (1 << 53) - 1;
-
 /// `InvalidArgument` for a call carrying a duration past `LONGEST_MS`.
 fn check_durations(call: &b::call::Call) -> Result<()> {
     use b::call::Call;
-    // § b60bm4szk@g0s4h
+    // § b60bm4szk@nwpja
     let durations: Vec<u64> = match call {
         Call::SleepMs(ms) => vec![*ms],
         Call::Wait(w) => w.timeout_ms.into_iter().collect(),
@@ -599,6 +653,7 @@ impl CallFuture {
     pub(crate) fn new(shared: Arc<Shared>, call: b::call::Call, step: Option<StepSpec>) -> Self {
         Self {
             shared,
+            receives: matches!(call, b::call::Call::Receive(_)),
             call: Some(call),
             step,
             pending: None,
@@ -645,6 +700,8 @@ impl Future for CallFuture {
         match slot.result.take() {
             Some(result) => {
                 state.slots.remove(&id);
+                drop(state);
+                self.receives = false;
                 Poll::Ready(result.map(Answer::Resolved))
             }
             None => {

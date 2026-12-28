@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any, Self
 
-from substantial._proto import dumps, json_value, layout, plan
+from substantial._proto import dumps, json_value, layout, plan, unicode
 from substantial.child import effective_budget, input_object
 from substantial.clock import REAL, Clock
 from substantial.copies import (
@@ -590,12 +590,12 @@ class Run[R]:
         check_key("run id", self.chain)
         check_str("a reason", reason)
         at = self._sub._clock.now()
-        # § wtwx1e769.c@a7q6g
+        # § wtwx1e769.c@1pzec
         ord = self._sub._ulid(at.ms)
         data = plan.CancelPlan(
             prefix="",
             chain=self.chain,
-            reason=reason,
+            reason=unicode(reason),
             id=ord,
             now=at,
             ord=ord,
@@ -903,7 +903,7 @@ class Run[R]:
         )
         if case == "not_ended":
             return False, value
-        # § hnjtggsx7.a@zg122
+        # § hnjtggsx7.a@5gz68
         if case == "no_chain":
             raise self._not_found()
         if case == "failed":

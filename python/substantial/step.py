@@ -11,7 +11,7 @@ from contextvars import ContextVar
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Protocol, overload
 
-from substantial._proto import dumps, json_value, layout, run
+from substantial._proto import dumps, json_value, layout, run, unicode
 from substantial.clock import Clock, Heartbeat, Late
 from substantial.cost import MAX
 from substantial.durations import millis
@@ -270,7 +270,9 @@ def step(
 
 
 def _failure(type_: str, message: str, retryable: bool) -> run.Outcome:
-    return run.Outcome(error=layout.Failure(type=type_, message=message, retryable=retryable))
+    return run.Outcome(
+        error=layout.Failure(type=type_, message=unicode(message), retryable=retryable)
+    )
 
 
 async def attempt(
@@ -294,10 +296,10 @@ async def attempt(
         # Late, or cancelled: by a cancel that resolved its call, a shutdown, a dropped replay.
         running.abandoned = not isinstance(ended, run.Outcome)
     if ended == "timeout":
-        # § one aym52h8ch@w1msv, v4n6ja42e@92pfd
+        # § one aym52h8ch@5fda6, v4n6ja42e@y0gn3
         outcome = _failure("StepTimeout", f"attempt past {timeout_ms} ms", True)
     elif ended == "silent":
-        # § one vvp37rp40@j3jh5
+        # § one vvp37rp40@4bhg5
         outcome = _failure("StepTimeout", f"no heartbeat within {heartbeat_ms} ms", True)
     else:
         outcome = ended
@@ -307,14 +309,14 @@ async def attempt(
 
 
 async def _outcome(body: StepBody) -> run.Outcome:
-    # § epxcjcz4s@namsc
+    # § epxcjcz4s@8c948
     try:
         value = await body()
         # A sync function such as `lambda: charge(card)` may return a coroutine to await.
         if inspect.isawaitable(value):
             value = await value
     except Permanent as e:
-        # § epxcjcz4s.a@c1pa3
+        # § epxcjcz4s.a@6d50q
         return _failure(type(e).__name__, str(e), False)
     # An abandoned body that unwinds, its outcome dropped: an outcome all the same, so that no task
     # is left with an error no one reads.
@@ -327,5 +329,5 @@ async def _outcome(body: StepBody) -> run.Outcome:
     try:
         return run.Outcome(value=json_value(data))
     except ValueTooLarge as e:
-        # § h8wg39cct.b@30k9y
+        # § h8wg39cct.b@ph14j
         return _failure(type(e).__name__, str(e), False)

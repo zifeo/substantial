@@ -118,11 +118,11 @@ pub fn step(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
 
         #[doc(hidden)]
         #[allow(non_snake_case)]
-        #vis fn #entry() -> ::substantial::__macro::StepEntry {
+        #vis const fn #entry() -> ::substantial::__macro::StepEntry {
             #f
             ::substantial::__macro::StepEntry {
                 name: #name,
-                // § ztt9a58wy@benzb
+                // § ztt9a58wy@p51vk
                 attempt: |__args| ::std::boxed::Box::pin(async move {
                     let (#(#args,)*): (#(#owned,)*) = ::substantial::__macro::decode_arguments(&__args)?;
                     ::substantial::__macro::step_outcome(#body(#lent).await)
@@ -178,14 +178,21 @@ pub fn checked(item: TokenStream) -> syn::Result<TokenStream> {
 
 pub fn export(item: TokenStream) -> syn::Result<TokenStream> {
     let Export { workflow, steps } = syn::parse2(item)?;
-    let entries = steps.iter().map(|s| {
-        let mut path = s.clone();
-        let last = path.segments.last_mut().expect("a path has a segment");
-        last.ident = entry_name(&last.ident);
-        quote!(#path())
-    });
+    let entries: Vec<TokenStream> = (steps.iter())
+        .map(|s| {
+            let mut path = s.clone();
+            let last = path.segments.last_mut().expect("a path has a segment");
+            last.ident = entry_name(&last.ident);
+            quote!(#path())
+        })
+        .collect();
     Ok(quote! {
         const _: () = {
+            const _: () = ::core::assert!(
+                ::substantial::__macro::distinct(&[#(#entries),*]),
+                "two steps of `export!` have the same name, by which the runner calls them",
+            );
+
             struct __SubstantialModule;
 
             impl ::substantial::__bindings::exports::substantial::wasm::workflow::Guest

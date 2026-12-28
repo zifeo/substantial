@@ -48,7 +48,15 @@ Substantial 0.7.0 stores runs in SQLite and Postgres in every host, makes fewer 
 ### Fixed
 
 - In a Wasm workflow, a `Permanent` error returned through `anyhow` is final, as in the Rust host. The step was tried again.
-- In a Wasm workflow, a duration that is not a whole number of milliseconds raises `InvalidArgument`, as in every host. It was cut to the millisecond below.
+- In a Wasm workflow, a duration that is not a whole number of milliseconds, once taken to the microsecond, raises `InvalidArgument`, as in every host. It was cut to the millisecond below.
+- A message no longer goes to a `receive` that the code gave up, dropped by `select!` in Rust or cancelled in Python: it was lost, in the loop the documentation gave as an example. In TypeScript, where a promise cannot be dropped, the reference says how to write that loop. A run in progress that lost a message so is blocked with `NonDeterminism`: reset it before the message.
+- A saga that goes on after the one around it failed, as beside a step that failed in `Promise.all` or `gather`, ends as any other. Its run was tried again without end, its steps repeated and no block told.
+- A saga that fails undoes the steps ended in the sagas still open inside it. They were left done.
+- `sleep_until` a time before 1970 fires at once, as any time that has passed, and a sleep past the year 9999 ends then. The run was tried again without end.
+- A state of `iterate` that is no JSON object, as a variant without fields of an enum, blocks a Rust run with `NotCompressible` at a compression. It was tried again without end, its steps repeated.
+- In Python, an error whose text holds what is not Unicode, as a file name may, is recorded, that part escaped. The step was tried again without end.
+- A run failed by `Fail("StepFailed", ..)` is read by its clients and its parent, without a cause.
+- Two steps of one name in `export!` do not compile. The first ran in place of the second.
 - A Wasm workflow that calls `patched` loads. The runner refused its module with a `ConfigError`.
 - A changed workflow that ends before the history of its run does blocks it with `NonDeterminism`, as any call the history does not hold. The run read as suspended while its worker tried it again without end, its log alone telling why.
 - In Rust, a message that its handler cannot take blocks the run when it came before `c.handle`, as when it comes after. It ended the run failed for good, or was passed over by code that ignored the error of `c.handle`.

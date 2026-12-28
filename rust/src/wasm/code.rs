@@ -18,7 +18,7 @@ use crate::code_time::{CodeTime, Timed};
 use crate::error::{Error, Failure, Result};
 use crate::shared::cost::Budget;
 use crate::workflow::schedule::Fires;
-use crate::workflow::{Context, Handlers, Retry, failure_of, message_decode};
+use crate::workflow::{Context, Handlers, Receipt, Retry, failure_of, message_decode};
 
 /// A failure as the world gives it, its details JSON text.
 #[derive(ComponentType, Lift, Lower, Clone, Debug, PartialEq)]
@@ -195,6 +195,8 @@ pub(super) struct ModuleCall {
     ended: Option<Result<String>>,
     /// Of a `wait-until`: whether the code said that its condition holds.
     holds: Option<Arc<AtomicBool>>,
+    /// Of a `receive`: what gives its message back if the code drops the call before it took it.
+    receipt: Option<Arc<Mutex<Option<Receipt>>>>,
 }
 
 /// The fires of a schedule, which one call at a time asks for the next.
@@ -326,7 +328,7 @@ impl Module {
         input: serde_json::Value,
         time: Arc<CodeTime>,
     ) -> Result<serde_json::Value> {
-        // § c53nbqaa7.a@kh9ph
+        // § c53nbqaa7.a@8bvdx
         // The run's history names no module: the one given replays its code against it.
         let state = CodeState {
             ctx,
@@ -390,7 +392,7 @@ async fn wait(
         wasmtime::bail!("a wait on no call, which nothing would end");
     }
     // § end gtezqzzdn.c
-    // § gtezqzzdn@ptqa9
+    // § gtezqzzdn@p4wxw
     let ended = std::future::poll_fn(|cx| {
         let table = &mut store.data_mut().table;
         let mut ended = Vec::new();
@@ -443,14 +445,16 @@ async fn start(
             future: None,
             ended: Some(ended),
             holds: None,
+            receipt: None,
         },
         Poll::Pending => ModuleCall {
             future: Some(future),
             ended: None,
             holds: None,
+            receipt: None,
         },
     };
-    // § bjjzh59f9.b@pcq62
+    // § bjjzh59f9.b@a9st1
     // From the return to the code: the runner's own time in the call is not the code's.
     // silcrow:follow
     CodeTime::recorded(&store.data().time);
@@ -479,7 +483,7 @@ async fn step(
         store.data().module.clone(),
     );
     // The arguments cross to the step's instance: checked here, as every value is.
-    // § ea0fw6qrw@cmz5g
+    // § ea0fw6qrw@yj6kf
     let given = match module_value(&args) {
         Ok(given) => given,
         Err(e) => {
@@ -556,7 +560,14 @@ pub(super) fn linker(
         "[method]call.take",
         |mut store, (call,): (Resource<ModuleCall>,)| {
             let state = store.data_mut();
-            let taken = match state.table.get_mut(&call)?.ended.take() {
+            let call = state.table.get_mut(&call)?;
+            if call.ended.is_some()
+                && let Some(receipt) = call.receipt.take()
+                && let Some(receipt) = receipt.lock().expect("never poisoned").take()
+            {
+                receipt.keep();
+            }
+            let taken = match call.ended.take() {
                 None => None,
                 Some(Ok(value)) => Some(Ok(value)),
                 Some(Err(e)) => Some(Err(state.raise(e))),
@@ -738,15 +749,21 @@ pub(super) fn linker(
         |mut store, (name, timeout): (String, Option<u64>)| {
             let ctx = store.data().ctx.clone();
             Box::new(async move {
-                start(&mut store, async move {
+                let held = Arc::<Mutex<Option<Receipt>>>::default();
+                let holds = held.clone();
+                let (call,) = start(&mut store, async move {
                     let receive = ctx.receive::<serde_json::Value>(&name);
-                    let received = match timeout {
-                        Some(ms) => receive.timeout(Duration::from_millis(ms)).await?,
-                        None => receive.await?,
+                    let receive = match timeout {
+                        Some(ms) => receive.timeout(Duration::from_millis(ms)),
+                        None => receive,
                     };
+                    let (received, receipt) = receive.held().await?;
+                    *holds.lock().expect("never poisoned") = Some(receipt);
                     as_text(&received)
                 })
-                .await
+                .await?;
+                store.data_mut().table.get_mut(&call)?.receipt = Some(held);
+                Ok((call,))
             })
         },
     )?;
@@ -756,7 +773,7 @@ pub(super) fn linker(
             let ctx = store.data().ctx.clone();
             Box::new(async move {
                 start(&mut store, async move {
-                    // § one ea0fw6qrw.b@nm3nf
+                    // § one ea0fw6qrw.b@dqwdf
                     let value = module_value(&value).map_err(|e| {
                         Error::InvalidArgument(format!("the message is not JSON: {e}"))
                     })?;
@@ -794,7 +811,7 @@ pub(super) fn linker(
     i.func_wrap("publish", |mut store, (key, value): (String, String)| {
         store.data().time.recorded();
         let state = store.data_mut();
-        // § one ea0fw6qrw.b@0g3m9
+        // § one ea0fw6qrw.b@yz2ys
         let published = module_value(&value)
             .map_err(|e| Error::InvalidArgument(format!("the published value is not JSON: {e}")))
             .and_then(|value| state.ctx.publish(&key, value));
@@ -933,7 +950,7 @@ pub(super) fn linker(
             Ok(())
         },
     )?;
-    // § mry4d64zv.a@b8gdw
+    // § mry4d64zv.a@egdrv
     let mut attempt = linker.instance(&named(ATTEMPT))?;
     for name in ["step-key", "charge", "heartbeat"] {
         attempt.func_new(name, move |_, _, _, _| {

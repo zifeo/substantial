@@ -88,6 +88,30 @@ pub struct StepEntry {
     pub undo: Option<fn(String) -> Attempt>,
 }
 
+/// Whether each of `steps` has a name of its own, for `export!` to tell as it compiles.
+pub const fn distinct(steps: &[StepEntry]) -> bool {
+    let mut i = 0;
+    while i < steps.len() {
+        let mut j = i + 1;
+        while j < steps.len() {
+            if same(steps[i].name.as_bytes(), steps[j].name.as_bytes()) {
+                return false;
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+    true
+}
+
+const fn same(a: &[u8], b: &[u8]) -> bool {
+    let mut i = 0;
+    while i < a.len() && i < b.len() && a[i] == b[i] {
+        i += 1;
+    }
+    i == a.len() && i == b.len()
+}
+
 /// The arguments of an attempt; ones that do not decode fail it at once.
 pub fn decode_arguments<T: DeserializeOwned>(args: &str) -> std::result::Result<T, StepError> {
     serde_json::from_str(args).map_err(|e| {
@@ -144,4 +168,21 @@ pub fn run_step(
     };
     // § end .:ztt9a58wy.d
     block_on(attempt(args))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_steps_of_one_name_are_told() {
+        let step = |name| StepEntry {
+            name,
+            attempt: |_| unreachable!("no attempt runs"),
+            undo: None,
+        };
+        assert!(distinct(&[]));
+        assert!(distinct(&[step("a"), step("ab"), step("b")]));
+        assert!(!distinct(&[step("a"), step("b"), step("a")]));
+    }
 }

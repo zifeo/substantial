@@ -36,7 +36,7 @@ A run's end is recorded, so every replay must reach it the same way: an error of
 
 - (f) A bug of the code blocks the run once the steps that ended before it are recorded, undos included, so no try repeats them, and what the code did after them is not recorded, so a fix may change it.
 
-A fix keeps the steps that ended, as it keeps every recorded one. A saga that a bug left has run its undos, so the fixed code must still undo it: code that no longer does diverges, which tells that its effects are undone. In a Lua script a bug undoes nothing: it stops the script where it stands, and the corrected one goes on inside its saga ([Luau scripts](luau-workflows.md)).
+A fix keeps the steps that ended, as it keeps every recorded one. A saga that a bug left has run its undos, so the fixed code must still undo it: code that no longer does diverges, which tells that its effects are undone. In a Lua script a bug undoes nothing, nor does a Wasm module that traps: the code stops where it stands, and the corrected one goes on inside its saga ([Luau scripts](luau-workflows.md)).
 
 An `UndoFailed` the code catches is no different from any error it catches. A result over the size cap blocks the run ([h8wg39cct.e](values.md#h8wg39cct)), and a `StepFailed` the code lets through keeps the core's details ([r3sd261h4](errors.md#r3sd261h4)).
 

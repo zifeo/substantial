@@ -20,7 +20,7 @@ use crate::shared::call_millis;
 use crate::shared::cost::Budget;
 use crate::worker::replay::ends;
 use crate::workflow::schedule::Fires;
-use crate::workflow::{Handlers, failure, refusing};
+use crate::workflow::{Context, Handlers, failure, refusing};
 
 /// The names of a context, which no step may take.
 pub(super) const NAMES: [&str; 28] = [
@@ -197,7 +197,7 @@ fn done(what: Result<()>) -> Result<Value> {
 
 /// Adds the verbs of the context to `context`, with the steps of `script`, and those of a child,
 /// which take its chain first, to `child`; to `prelude`, what it alone calls.
-// § one xvqmavert@1np7j
+// § one xvqmavert@dy8kd
 pub(super) fn add(
     lua: &Lua,
     host: &Host,
@@ -372,7 +372,9 @@ pub(super) fn add(
             if let Some(timeout) = Options::new(o, &["timeout"])?.timeout()? {
                 wait = wait.timeout(timeout);
             }
+            let untold = Untold(host.ctx.clone(), failed.clone());
             Ok(Box::pin(async move {
+                let _untold = untold;
                 let held = wait.await?;
                 match failed.lock().expect("never poisoned").take() {
                     Some(failure) => Err(Error::Code(failure)),
@@ -405,13 +407,13 @@ pub(super) fn add(
         c.waits(name, move |host, args: MultiValue| {
             let args = arguments(&host.objects, &args)?;
             let given = serde_json::to_vec(&args).map_err(|e| invalid(e.to_string()))?;
-            // § one xvqmavert.b@adgxb
+            // § one xvqmavert.b@j6ypg
             let body =
                 (step.body)(args.clone()).map_err(|e| invalid(format!("c:{called}: {e}")))?;
             let mut attempts = host.ctx.step_of::<Value>(&called, given, body);
             if let Some((takes, undo)) = step.undo.clone() {
                 attempts = attempts.undo_of(move |value| {
-                    // § one a5c1mfs8d@hwejp
+                    // § one a5c1mfs8d@rbedn
                     let given = [value].into_iter().chain(args.iter().cloned());
                     let body = undo(given.take(takes).collect());
                     body.unwrap_or_else(|e| refusing(failure("Json", e, false)))
@@ -455,6 +457,18 @@ pub(super) fn add(
             send(host, &chain, &name, &value, o)
         },
     )
+}
+
+/// The error of a function given to `wait_until`, until the wait raises it: in a branch stopped
+/// before, it blocks the run as it would have.
+struct Untold(Context, Arc<Mutex<Option<Failure>>>);
+
+impl Drop for Untold {
+    fn drop(&mut self) {
+        if let Some(failure) = self.1.lock().expect("never poisoned").take() {
+            self.0.fail_code(failure);
+        }
+    }
 }
 
 /// Binds functions of the script to the messages of their names.
@@ -651,24 +665,22 @@ fn iterate(
 ) -> mlua::Result<Function> {
     let upgrade =
         Options::new(options, &["upgrade"])?.get::<bool>("upgrade", "boolean")? == Some(true);
-    let state_of = |host: &Host, state: &Lua_| {
-        to_object(&host.objects, state)
-            .map_err(|what| invalid(format!("the state of iterate is {what}")))
-    };
-    let mut first = Some(
-        (host.ctx)
-            .iteration(state_of(host, &first)?)
-            .map_err(raise)?,
-    );
+    let first = to_object(&host.objects, &first)
+        .map_err(|what| invalid(format!("the state of iterate is {what}")))?;
+    let mut first = Some(host.ctx.iteration(first).map_err(raise)?);
     let (host, held) = (host.clone(), Arc::new(Mutex::new(None::<Lua_>)));
     lua.create_function_mut(move |lua, _: MultiValue| {
-        // § bbacdefae@a6r6d
+        // § bbacdefae@r4k0c
         host.check(lua, "iterate")?;
         let last = held.lock().expect("never poisoned").take();
         let state = match (first.take(), last) {
             (Some(first), _) => first,
             (None, Some(last)) => {
-                let state = state_of(&host, &last)?;
+                let state = to_object(&host.objects, &last).map_err(|what| {
+                    raise(Error::NotCompressible(format!(
+                        "the state of iterate is {what}"
+                    )))
+                })?;
                 host.ctx.boundary(&state, upgrade).map_err(raise)?;
                 state
             }
