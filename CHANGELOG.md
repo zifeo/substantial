@@ -47,6 +47,7 @@ Substantial 0.7.0 stores runs in SQLite and Postgres in every host, makes fewer 
 
 ### Fixed
 
+- In Rust, a workflow whose code passes more than about a hundred values through channels of tokio between two verbs goes on. Its run waited without end.
 - In a Wasm workflow, a `Permanent` error returned through `anyhow` is final, as in the Rust host. The step was tried again.
 - In a Wasm workflow, a duration that is not a whole number of milliseconds, once taken to the microsecond, raises `InvalidArgument`, as in every host. It was cut to the millisecond below.
 - A message no longer goes to a `receive` that the code gave up, dropped by `select!` in Rust or cancelled in Python: it was lost, in the loop the documentation gave as an example. In TypeScript, where a promise cannot be dropped, the reference says how to write that loop. A run in progress that lost a message so is blocked with `NonDeterminism`: cancel it, then reset it to the event before the message with `retry(keep=n)`.
