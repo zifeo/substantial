@@ -5,10 +5,10 @@
 // A native link would miss the host's imports, so a native build holds nothing.
 #![cfg(target_family = "wasm")]
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use substantial as s;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(tag = "past", rename_all = "kebab-case")]
 enum Past {
     CodeTime,
@@ -17,6 +17,15 @@ enum Past {
     StepMemory,
     /// The code spins `spins` iterations, `segments` times, with a verb between two.
     Segments {
+        spins: u64,
+        segments: u32,
+    },
+    /// The code starts a child its host refuses, again and again.
+    Refused,
+    /// The code waits for a condition that already holds, again and again.
+    Held,
+    /// The code spins `spins` iterations, `segments` times, with a wait that times out between two.
+    TimedOut {
         spins: u64,
         segments: u32,
     },
@@ -79,6 +88,20 @@ async fn bounds(c: s::Context, past: Past) -> s::Result<String> {
             for _ in 0..segments {
                 spin_for(spins);
                 c.random().await?;
+            }
+            Ok(format!("{segments} segments"))
+        }
+        Past::Refused => loop {
+            let _refused = c.start(&bounds, Past::Within).id("").await;
+        },
+        Past::Held => loop {
+            c.wait_until(|| true).await?;
+        },
+        Past::TimedOut { spins, segments } => {
+            for _ in 0..segments {
+                spin_for(spins);
+                let timeout = std::time::Duration::from_millis(1);
+                c.wait_until(|| false).timeout(timeout).await?;
             }
             Ok(format!("{segments} segments"))
         }

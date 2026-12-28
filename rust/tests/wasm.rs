@@ -718,22 +718,26 @@ async fn a_wasm_workflow_past_its_bounds_traps_and_its_worker_goes_on() {
     let step_time = start("step-time").await.unwrap();
     let step_memory = start("step-memory").await.unwrap();
     let code_memory = start("code-memory").await.unwrap();
+    let refused = start("refused").await.unwrap();
+    let held = start("held").await.unwrap();
     let within = start("within").await.unwrap();
-    // § bjjzh59f9.b@wbstg
-    let error = blocked(&sub, &workflow, code_time.chain()).await;
-    assert_eq!(error.kind, "WasmTrap", "{}: {error:?}", ns.name);
+    // § bjjzh59f9.b@gwafx
+    for past in [&code_time, &refused, &held] {
+        let error = blocked(&sub, &workflow, past.chain()).await;
+        assert_eq!(error.kind, "WasmTrap", "{}: {error:?}", ns.name);
+    }
     // § end bjjzh59f9.b
-    // § bjjzh59f9.c@bh0r2
+    // § bjjzh59f9.c@3cf4p
     let cause = step_time.result().timeout(LONG).await.unwrap();
     assert_eq!(cause, "StepTimeout", "{}", ns.name);
     // § end bjjzh59f9.c
-    // § bjjzh59f9.a@3azb3
+    // § bjjzh59f9.a@psfzs
     let cause = step_memory.result().timeout(LONG).await.unwrap();
     assert_eq!(cause, "WasmTrap", "{}", ns.name);
     let error = blocked(&sub, &workflow, code_memory.chain()).await;
     assert_eq!(error.kind, "WasmTrap", "{}: {error:?}", ns.name);
     // § end bjjzh59f9.a
-    // § jy9pjegjy.b@fphfa
+    // § jy9pjegjy.b@b48rn
     // A step tried thrice if it failed retryably.
     let kinds = kinds(&step_memory).await;
     assert!(
@@ -1077,13 +1081,21 @@ async fn the_time_of_the_code_counts_anew_from_each_verb_it_calls() {
     let sub = internal::create(ns.store).await.unwrap();
     let workflow = module.workflow("bounds");
     let worker = script(&sub, workflow.clone()).start().unwrap();
-    // § bjjzh59f9.b@9ew5v
+    // § bjjzh59f9.b@522tt
     let segments = serde_json::json!({"past": "segments", "spins": 50_000, "segments": 600});
     let segments = sub.start(&workflow, segments).id("segments").await.unwrap();
     let whole = serde_json::json!({"past": "segments", "spins": 30_000_000, "segments": 1});
     let whole = sub.start(&workflow, whole).id("whole").await.unwrap();
+    let timed_out = serde_json::json!({"past": "timed-out", "spins": 1_000_000, "segments": 40});
+    let timed_out = sub
+        .start(&workflow, timed_out)
+        .id("timed-out")
+        .await
+        .unwrap();
     let ended = segments.result().timeout(LONG).await.unwrap();
     assert_eq!(ended, "600 segments");
+    let ended = timed_out.result().timeout(LONG).await.unwrap();
+    assert_eq!(ended, "40 segments");
     assert_eq!(
         blocked(&sub, &workflow, whole.chain()).await.kind,
         "WasmTrap"
@@ -1154,7 +1166,7 @@ async fn the_time_of_the_code_is_the_processors_and_not_the_clocks() {
     let worker = script(&sub, workflow.clone()).start().unwrap();
     let input = serde_json::json!({"past": "logged", "spins": 100_000});
     let run = sub.start(&workflow, input).id("logged").await.unwrap();
-    // § bjjzh59f9.b@75j5p
+    // § bjjzh59f9.b@thka8
     let ended = run.result().raise_on_block().timeout(LONG).await.unwrap();
     assert_eq!(ended, "logged");
     // § end bjjzh59f9.b

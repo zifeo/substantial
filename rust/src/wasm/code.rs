@@ -1,6 +1,6 @@
 //! The instance of a replay, which runs a Wasm workflow's code with Substantial's verbs.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -14,7 +14,7 @@ use wasmtime::component::{ComponentType, Lift, Linker, Lower, Resource, Resource
 use wasmtime::{Engine, Store, StoreContextMut, UpdateDeadline};
 
 use super::{ATTEMPT, CONTEXT, Module, PANICS, module_value, trapped};
-use crate::code_time::{CodeTime, Timed};
+use crate::code_time::{CodeTime, Timed, recorded};
 use crate::error::{Error, Failure, Result};
 use crate::shared::cost::Budget;
 use crate::workflow::schedule::Fires;
@@ -189,10 +189,20 @@ pub(super) enum End {
     Cancelled(String),
 }
 
+/// A verb that may answer with nothing recorded.
+#[derive(Clone, Copy)]
+enum Reads {
+    /// Of a condition of the code.
+    Condition,
+    /// Of a chain, for the first time or not: only the first answer is recorded.
+    Chain { first: bool },
+}
+
 /// A call of the code: its future until it ends, then its outcome until the code takes it.
 pub(super) struct ModuleCall {
     future: Option<BoxFuture<'static, Result<String>>>,
     ended: Option<Result<String>>,
+    reads: Option<Reads>,
     /// Of a `wait-until`: whether the code said that its condition holds.
     holds: Option<Arc<AtomicBool>>,
     /// Of a `receive`: what gives its message back if the code drops the call before it took it.
@@ -216,6 +226,10 @@ pub(super) struct CodeState {
     delivered: Arc<Mutex<Vec<WitMessage>>>,
     /// How many times the code bound handlers.
     bound: u32,
+    /// The chains the code asked for, whose first answer is recorded.
+    asked: HashSet<String>,
+    /// What the run had consumed when a verb last answered.
+    heard: u64,
     /// The sagas the code opened and did not end.
     sagas: HashMap<u64, Context>,
 }
@@ -262,6 +276,21 @@ fn details_of(e: &Error) -> Option<serde_json::Value> {
 }
 
 impl CodeState {
+    // § bjjzh59f9.b@ywy2j
+    /// Whether the run recorded something for a call that answered `answer`.
+    fn records(&mut self, reads: Option<Reads>, answer: &Result<String>) -> bool {
+        let heard = self.ctx.heard();
+        let consumed = std::mem::replace(&mut self.heard, heard) != heard;
+        let news = match reads {
+            None => true,
+            Some(Reads::Chain { first }) => first || consumed,
+            // One that did not hold saw its timeout pass.
+            Some(Reads::Condition) => consumed || matches!(answer, Ok(held) if held == "false"),
+        };
+        recorded(answer, news)
+    }
+    // § end bjjzh59f9.b
+
     fn raise(&mut self, e: Error) -> Raised {
         let cause = match &e {
             Error::StepFailed { cause, .. }
@@ -328,7 +357,7 @@ impl Module {
         input: serde_json::Value,
         time: Arc<CodeTime>,
     ) -> Result<serde_json::Value> {
-        // § c53nbqaa7.a@8bvdx
+        // § c53nbqaa7.a@8658h
         // The run's history names no module: the one given replays its code against it.
         let state = CodeState {
             ctx,
@@ -340,12 +369,14 @@ impl Module {
             time: time.clone(),
             delivered: Arc::default(),
             bound: 0,
+            asked: HashSet::new(),
+            heard: 0,
             sagas: HashMap::new(),
         };
         let mut store = Store::new(&self.0.engine, state);
         store.limiter(|s| &mut s.memory);
         let (code_time, every_tick) = (self.0.code_time, 1);
-        // § bjjzh59f9.b@aefnw
+        // § bjjzh59f9.b@e84an
         store.set_epoch_deadline(every_tick);
         store.epoch_deadline_callback(move |_| {
             Ok(match time.spent() > code_time {
@@ -354,15 +385,15 @@ impl Module {
             })
         });
         // § end bjjzh59f9.b
-        // § s3vk5gvsj@gmsqn
+        // § s3vk5gvsj@2kctw
         let instance = self.0.code.instantiate_async(&mut store).await;
         // § end s3vk5gvsj
         let trap = |store: &mut Store<CodeState>, e: wasmtime::Error| {
-            // § jy9pjegjy.a@c5pmz
+            // § jy9pjegjy.a@rh24t
             Error::Code(trapped(store.data_mut().panic.take(), &e))
         };
         let instance = instance.map_err(|e| trap(&mut store, e))?;
-        // § one jf9zy7nf7.a@djre2
+        // § one jf9zy7nf7.a@jghbe
         let run = instance
             .get_typed_func::<(String,), (std::result::Result<String, End>,)>(
                 &mut store,
@@ -370,7 +401,7 @@ impl Module {
             )
             .map_err(|e| Error::ConfigError(format!("the module's run: {e:#}")))?;
         let input = serde_json::to_string(&input)?;
-        // § one gmrzmgpca@snty5
+        // § one gmrzmgpca@3qqez
         match run.call_async(&mut store, (input,)).await {
             Ok((Ok(output),)) => Ok(module_value(&output)?),
             Ok((Err(End::Failed(f)),)) => Err(store.data_mut().ended_with(f)),
@@ -387,21 +418,22 @@ async fn wait(
     heard: bool,
 ) -> wasmtime::Result<(Vec<u32>,)> {
     let before = store.data().ctx.heard();
-    // § gtezqzzdn.c@w9nsa
+    let mut news = false;
+    // § gtezqzzdn.c@t4rxq
     if calls.is_empty() {
         wasmtime::bail!("a wait on no call, which nothing would end");
     }
     // § end gtezqzzdn.c
-    // § gtezqzzdn@p4wxw
+    // § gtezqzzdn@05wkg
     let ended = std::future::poll_fn(|cx| {
-        let table = &mut store.data_mut().table;
         let mut ended = Vec::new();
         for (i, call) in calls.iter().enumerate() {
-            let pending = match table.get_mut(call) {
+            let state = store.data_mut();
+            let pending = match state.table.get_mut(call) {
                 Ok(pending) => pending,
                 Err(e) => return Poll::Ready(Err(wasmtime::Error::from(e))),
             };
-            // § gtezqzzdn.c@pc2an
+            // § gtezqzzdn.c@bykex
             if pending.future.is_none() && pending.ended.is_none() {
                 return Poll::Ready(Err(wasmtime::format_err!(
                     "a wait on a call already taken, which nothing would end"
@@ -411,15 +443,19 @@ async fn wait(
             if let Some(future) = pending.future.as_mut()
                 && let Poll::Ready(outcome) = future.as_mut().poll(cx)
             {
+                let reads = pending.reads;
                 pending.future = None;
+                news |= state.records(reads, &outcome);
+                let pending = state.table.get_mut(call).expect("found above");
                 pending.ended = Some(outcome);
             }
-            // § one gtezqzzdn.b@n6q0b
+            let pending = store.data().table.get(call).expect("found above");
+            // § one gtezqzzdn.b@62dpy
             if pending.ended.is_some() {
                 ended.push(u32::try_from(i).expect("a wait names fewer than 2^32 calls"));
             }
         }
-        // § one mnzvwcyf2@5hjz2
+        // § one mnzvwcyf2@ywbr0
         match ended.is_empty() && !(heard && store.data().ctx.heard() != before) {
             true => Poll::Pending,
             false => Poll::Ready(Ok(ended)),
@@ -427,7 +463,11 @@ async fn wait(
     })
     .await?;
     // § end gtezqzzdn
-    store.data().time.recorded();
+    // § one bjjzh59f9.b@p0020
+    // A wait that ended tells nothing by itself: one on a condition that holds ends at once.
+    if news || store.data().ctx.heard() != before {
+        store.data().time.recorded();
+    }
     Ok((ended,))
 }
 
@@ -436,29 +476,50 @@ async fn start(
     store: &mut StoreContextMut<'_, CodeState>,
     future: impl Future<Output = Result<String>> + Send + 'static,
 ) -> wasmtime::Result<(Resource<ModuleCall>,)> {
+    made(store, None, future).await
+}
+
+/// As `start`, a verb that reads the chain `chain`.
+async fn read(
+    store: &mut StoreContextMut<'_, CodeState>,
+    chain: String,
+    future: impl Future<Output = Result<String>> + Send + 'static,
+) -> wasmtime::Result<(Resource<ModuleCall>,)> {
+    let first = store.data_mut().asked.insert(chain);
+    made(store, Some(Reads::Chain { first }), future).await
+}
+
+async fn made(
+    store: &mut StoreContextMut<'_, CodeState>,
+    reads: Option<Reads>,
+    future: impl Future<Output = Result<String>> + Send + 'static,
+) -> wasmtime::Result<(Resource<ModuleCall>,)> {
     let mut future: BoxFuture<'static, Result<String>> = Box::pin(future);
-    // § gtezqzzdn.a@r1h1p
+    // § gtezqzzdn.a@y6a9s
     let first = std::future::poll_fn(|cx| Poll::Ready(future.as_mut().poll(cx))).await;
     // § end gtezqzzdn.a
-    let pending = match first {
-        Poll::Ready(ended) => ModuleCall {
-            future: None,
-            ended: Some(ended),
-            holds: None,
-            receipt: None,
-        },
-        Poll::Pending => ModuleCall {
-            future: Some(future),
-            ended: None,
-            holds: None,
-            receipt: None,
-        },
+    // § bjjzh59f9.b@3fs10
+    // From the return to the code: the runner's own time in the call is not the code's. What a verb
+    // refuses, or answers with nothing recorded, is, or a loop of it would never end.
+    let recorded = match &first {
+        Poll::Ready(answer) => store.data_mut().records(reads, answer),
+        Poll::Pending => reads.is_none(),
     };
-    // § bjjzh59f9.b@a9st1
-    // From the return to the code: the runner's own time in the call is not the code's.
-    // silcrow:follow
-    CodeTime::recorded(&store.data().time);
+    if recorded {
+        store.data().time.recorded();
+    }
     // § end bjjzh59f9.b
+    let (future, ended) = match first {
+        Poll::Ready(ended) => (None, Some(ended)),
+        Poll::Pending => (Some(future), None),
+    };
+    let pending = ModuleCall {
+        future,
+        ended,
+        reads,
+        holds: None,
+        receipt: None,
+    };
     Ok((store.data_mut().table.push(pending)?,))
 }
 
@@ -483,7 +544,7 @@ async fn step(
         store.data().module.clone(),
     );
     // The arguments cross to the step's instance: checked here, as every value is.
-    // § ea0fw6qrw@yj6kf
+    // § ea0fw6qrw@gzs6s
     let given = match module_value(&args) {
         Ok(given) => given,
         Err(e) => {
@@ -592,7 +653,7 @@ pub(super) fn linker(
         Box::new(async move {
             let holds = Arc::new(AtomicBool::new(false));
             let told = holds.clone();
-            let (call,) = start(&mut store, async move {
+            let (call,) = made(&mut store, Some(Reads::Condition), async move {
                 let wait = ctx.wait_until(move || told.load(Ordering::SeqCst));
                 let held = match timeout {
                     Some(ms) => wait.timeout(Duration::from_millis(ms)).await?,
@@ -773,7 +834,7 @@ pub(super) fn linker(
             let ctx = store.data().ctx.clone();
             Box::new(async move {
                 start(&mut store, async move {
-                    // § one ea0fw6qrw.b@dqwdf
+                    // § one ea0fw6qrw.b@e069g
                     let value = module_value(&value).map_err(|e| {
                         Error::InvalidArgument(format!("the message is not JSON: {e}"))
                     })?;
@@ -809,12 +870,14 @@ pub(super) fn linker(
         Box::new(async move { start(&mut store, async move { as_text(&ctx.uuid().await?) }).await })
     })?;
     i.func_wrap("publish", |mut store, (key, value): (String, String)| {
-        store.data().time.recorded();
         let state = store.data_mut();
-        // § one ea0fw6qrw.b@yz2ys
+        // § one ea0fw6qrw.b@qp5ms
         let published = module_value(&value)
             .map_err(|e| Error::InvalidArgument(format!("the published value is not JSON: {e}")))
             .and_then(|value| state.ctx.publish(&key, value));
+        if published.is_ok() {
+            state.time.recorded();
+        }
         Ok((published.map_err(|e| state.raise(e)),))
     })?;
     i.func_wrap("patched", |mut store, (id,): (String,)| {
@@ -848,17 +911,22 @@ pub(super) fn linker(
     i.func_wrap_async("child", |mut store, (chain,): (String,)| {
         let ctx = store.data().ctx.clone();
         Box::new(async move {
-            start(&mut store, async move {
+            read(&mut store, chain.clone(), async move {
                 as_text(&ctx.child::<serde_json::Value>(&chain).await?.chain())
             })
             .await
         })
     })?;
     i.func_wrap_async("child-result", |mut store, (chain,): (String,)| {
-        let child = store.data().ctx.held::<serde_json::Value>(chain);
-        Box::new(
-            async move { start(&mut store, async move { as_text(&child.result().await?) }).await },
-        )
+        let child = store.data().ctx.held::<serde_json::Value>(chain.clone());
+        Box::new(async move {
+            read(
+                &mut store,
+                chain,
+                async move { as_text(&child.result().await?) },
+            )
+            .await
+        })
     })?;
     i.func_wrap_async(
         "child-cancel",
@@ -882,7 +950,7 @@ pub(super) fn linker(
         |mut store, (chain, timeout): (String, Option<u64>)| {
             let ctx = store.data().ctx.clone();
             Box::new(async move {
-                start(&mut store, async move {
+                read(&mut store, chain.clone(), async move {
                     let result = ctx.result::<serde_json::Value>(&chain);
                     let ended = match timeout {
                         Some(ms) => result.timeout(Duration::from_millis(ms)).await?,
@@ -950,7 +1018,7 @@ pub(super) fn linker(
             Ok(())
         },
     )?;
-    // § mry4d64zv.a@egdrv
+    // § mry4d64zv.a@03ek1
     let mut attempt = linker.instance(&named(ATTEMPT))?;
     for name in ["step-key", "charge", "heartbeat"] {
         attempt.func_new(name, move |_, _, _, _| {

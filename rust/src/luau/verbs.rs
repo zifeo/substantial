@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use super::Loaded;
 use super::value::{NULL, kind, to_json, to_lua, to_object};
 use super::vm::{Host, Objects};
+use crate::code_time::recorded;
 use crate::error::{Error, Failure, Result};
 use crate::shared::call_millis;
 use crate::shared::cost::Budget;
@@ -57,19 +58,11 @@ pub(super) const NAMES: [&str; 28] = [
 /// The verbs that may answer with nothing recorded.
 const READS: [&str; 3] = ["child", "result", "wait_until"];
 
-/// Whether the run recorded something for `verb`, which answered so: a loop of the others never ends.
-fn recorded(host: &Host, verb: &str, first: bool, answer: &Result<Value>) -> bool {
-    match answer {
-        Ok(value) if READS.contains(&verb) => {
-            // A `wait_until` that did not hold saw its timeout pass.
-            first || host.heard() || (verb == "wait_until" && *value == Value::Bool(false))
-        }
-        Ok(_) | Err(Error::StepFailed { .. } | Error::WaitTimeout { .. }) => true,
-        Err(Error::RunNotFound { .. } | Error::RunEnded { .. } | Error::RunFailed { .. }) => {
-            first || !READS.contains(&verb)
-        }
-        Err(_) => false,
-    }
+/// Whether what `verb` answered is news to the run: the others of `READS` may have recorded nothing.
+fn news(host: &Host, verb: &str, first: bool, answer: &Result<Value>) -> bool {
+    // A `wait_until` that did not hold saw its timeout pass.
+    let passed = verb == "wait_until" && matches!(answer, Ok(Value::Bool(false)));
+    !READS.contains(&verb) || first || passed || host.heard()
 }
 
 type Answer = BoxFuture<'static, Result<Value>>;
@@ -166,7 +159,7 @@ impl Verbs<'_> {
                 let (weak, verb, waiting) = (lua.weak(), verb.clone(), host.clone());
                 waiting.waits(&lua, async move {
                     let answer = started?.await;
-                    if recorded(&host, &verb, first, &answer) {
+                    if recorded(&answer, news(&host, &verb, first, &answer)) {
                         host.time.recorded();
                     }
                     to_lua(&weak.upgrade(), &host.objects, &answer.map_err(raise)?)
