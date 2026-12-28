@@ -22,13 +22,16 @@ class Probe {
   readonly workflow: Workflow<Record<string, never>, number>;
   readonly #abort = new AbortController();
 
-  constructor(ms: (attempt: number) => number) {
+  /** Each attempt lasts `ms`, and until `most` attempts ran at once, however slow the store. */
+  constructor(ms: (attempt: number) => number, most = 1) {
     const probe = step("probe", async () => {
       const attempt = ++this.attempts;
       this.inFlight += 1;
       this.most = Math.max(this.most, this.inFlight);
       try {
-        await sleep(ms(attempt), undefined, { signal: this.#abort.signal }).catch(() => {});
+        const { signal } = this.#abort;
+        await sleep(ms(attempt), undefined, { signal }).catch(() => {});
+        while (this.most < most && !signal.aborted) await sleep(10);
       } finally {
         this.inFlight -= 1;
       }
@@ -45,7 +48,7 @@ class Probe {
 
 eachAdapter("concurrency bounds the replays at once", async (store, adapter) => {
   const concurrency = adapter === "memory" ? 1 : 2;
-  using probe = new Probe(() => 100);
+  using probe = new Probe(() => 100, concurrency);
   const sub = await createOn(store);
   const runs = [];
   for (let i = 0; i < 4; i++) runs.push(await sub.start(probe.workflow));
