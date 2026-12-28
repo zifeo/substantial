@@ -2629,7 +2629,7 @@ dependencies = [
 
 [[package]]
 name = "substantial"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "anyhow",
  "aws-credential-types",
@@ -2676,7 +2676,7 @@ dependencies = [
 
 [[package]]
 name = "substantial-macros"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2685,7 +2685,7 @@ dependencies = [
 
 [[package]]
 name = "substantial-wasm-sdk"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "anyhow",
  "chrono",
