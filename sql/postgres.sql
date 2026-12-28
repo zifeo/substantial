@@ -1,7 +1,7 @@
 -- The statements of the Postgres store, shared by every host, each under its name.
 -- $1 is the namespace and $2 the key. Instants are milliseconds since the epoch.
 
--- § fzg7hw4g5.a@0qtsr
+-- § fzg7hw4g5.a@j35xw
 -- name: schema
 CREATE SCHEMA IF NOT EXISTS substantial;
 CREATE TABLE substantial.version (version integer NOT NULL);
@@ -50,7 +50,7 @@ SELECT set_config('synchronous_commit', 'on', false),
   current_setting('synchronous_standby_names') <> '' AS synchronous;
 
 -- $3 the new ETag, $4 the days it is kept or null, $5 the parts.
--- § fzg7hw4g5.b@9yc27
+-- § fzg7hw4g5.b@73yxb
 -- A create that waited for a delete or another create holds a snapshot older than the parts it
 -- finds, so it writes over them instead of comparing with what it saw.
 -- name: create
@@ -100,7 +100,7 @@ SELECT EXISTS (SELECT FROM won);
 
 -- § end fzg7hw4g5.b
 
--- § xkscr444q.a@r6zcr
+-- § xkscr444q.a@sc3ak
 -- name: get
 SELECT o.etag, string_agg(p.data, ''::bytea ORDER BY p.n) AS data
 FROM substantial.objects o JOIN substantial.parts p USING (ns, key)

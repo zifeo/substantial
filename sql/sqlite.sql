@@ -2,7 +2,7 @@
 -- ?1 is the namespace, always empty as the database is one, and ?2 the key. Instants are
 -- milliseconds since the epoch.
 
--- § fzg7hw4g5.a@13qy7
+-- § fzg7hw4g5.a@pfjzv
 -- name: schema
 CREATE TABLE version (version INTEGER NOT NULL);
 INSERT INTO version VALUES (1);
