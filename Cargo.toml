@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["rust", "rust/wasm-sdk", "rust/macros"]
+members = ["rust", "rust/wasm-sdk", "rust/macros", "guestbox", "guestbox/engines/*"]
+exclude = ["guestbox/guests/shell", "guestbox/prepare"]
 
 [workspace.package]
 edition = "2024"
@@ -23,4 +24,8 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.regalloc2]
+opt-level = 3
+
+# The runtime catches the errors of the scripts; unoptimized, a hundred thousand take seconds.
+[profile.dev.package.wasmtime]
 opt-level = 3

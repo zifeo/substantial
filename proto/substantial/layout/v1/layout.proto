@@ -2,7 +2,7 @@
 // marker, substantial.json, and its empty markers is one of these messages in protobuf binary
 // encoding: runs/<id> a Run, a message's due entry a Message. The core alone encodes them, for every
 // host, so the bytes are the same everywhere: no map fields, whose order would vary.
-// § sqbjc1adw@fpm8c
+// § sqbjc1adw@a8q90
 syntax = "proto3";
 
 package substantial.layout.v1;
@@ -262,6 +262,13 @@ message BudgetExceeded {
   string meter = 1;
   uint64 limit = 2;
   uint64 used = 3;
+  // The steps in flight then, which go on: none of them raised it.
+  repeated StepCall running = 4;
+}
+
+message StepCall {
+  string name = 1;
+  uint64 occurrence = 2;
 }
 
 // The next run's start is built from this event alone, so whoever does the effects needs no more.

@@ -66,7 +66,7 @@ export function charge(currency: string, nano: bigint): void {
     const shown = typeof nano === "bigint" ? `${nano}n` : String(nano);
     throw new InvalidArgument(`a charge is a bigint from 0n to ${MAX}n, not ${shown}`);
   }
-  // § one cvnf47vy8@5hs71
+  // § one cvnf47vy8@mz3v9
   running.charges.push(create(layout.AmountSchema, { currency, nano }));
 }
 
@@ -255,7 +255,7 @@ async function outcomeOf(
   body: StepBody,
   running: { key: string; signal: AbortSignal; charges: layout.Amount[]; beat: () => void },
 ): Promise<run.Outcome> {
-  // § epxcjcz4s@dvwvh
+  // § epxcjcz4s@a05n3
   let value: unknown;
   try {
     value = await current.exit(() => attempts.run(running, async () => await body()));

@@ -92,11 +92,11 @@ What every verb does to the store, how many round trips it waits for, what happe
 | `changes`, since the current run | 0 | 1 | 0 | 0 | 1 | get the head |
 | `snapshot`, a run that waits on 1 child, 1 message unread | 0 | 5 | 2 | 0 | 7 | get the head of each chain, then list the messages of each and get each one found, then get each head again: a worker that wrote one meanwhile makes it `NotAtRest` |
 | `import`, that snapshot, a chain that is not there | 7 | 2 | 0 | 0 | 9 | get each chain's head, missing; for each its head, its rest marker and a due entry that wakes it; the pointer of a run that is not its chain's first |
-| `import`, the same again | 4 | 2 | 0 | 2 | 8 | the heads, the same, then the hints again, which an import cut halfway may lack, and the deletes of those it may have left |
-| `import`, over the copy it goes on from | 5 | 2 | 0 | 1 | 8 | as the first, the parent's head by a cas, 1 of the PUT, and the delete of the rest marker it no longer needs |
+| `import`, the same again | 4 | 3 | 0 | 2 | 9 | the heads, the same, then the key of each later run the chain passed, here 1, deleted if an import cut halfway left a pointer there, and the hints again, which it may lack, with the deletes of those it may have left |
+| `import`, over the copy it goes on from | 5 | 3 | 0 | 1 | 9 | as the first, the parent's head by a cas, 1 of the PUT, the key of each later run the chain passed, here 1, and the delete of a blocked marker the child may have left |
 | `retry` | 5 | 1 | 0 | 0 | 6 | get the head, its cas pending with the failed run's archive, the archive (`archives/<chain>` for a first run), the retry's pointer and its due entry, the cas that clears the pending; 2 of the PUT are cas |
 | `retry(keep=)`, a reset of a completed run, the second of its chain | 5 | 1 | 0 | 0 | 6 | get the head, its cas pending, the reset run's archive written over its pointer (a cas), the new run's pointer and its due entry, the cas that clears the pending; 3 of the PUT are cas |
-| `retry`, a failure that ran undos: `InvalidArgument` | 0 | 1 | 0 | 0 | 1 | get the head, whose last segment holds an undo |
+| `retry`, a failure that ran undos: `InvalidArgument` | 0 | 1 | 0 | 0 | 1 | get the head, whose history holds an undo of its failure |
 
 - **Reading by id.** Every verb reads one key, `runs/<id>`: the chain's head for a chain's id; for a later run's id, its pointer then the chain's head, 1 GET more, or its archive once the chain went past it. No listing follows a chain.
 - **`result` polls.** Each poll gets the head, one key. The interval doubles from 10 ms up to 30 s, in every host: polls at 0, 10, 30, 70, 150, 310, 630, 1,270, 2,550, 5,110, 10,230, 20,470 and 40,950 ms, then every 30 s, `13 + floor((T - 40.95) / 30)` polls in `T` seconds past 41 s (measured: 10 in 6 s). A chain removed by its expiry ends the wait with `RunNotFound` at the next poll. **Waiting an hour costs 131 GET, $0.000052 on S3; a day 2,891 GET, $0.0012.** On a store whose listings wait, `result` does not poll (see [Stores whose listings wait](#stores-whose-listings-wait)). With a timeout, one more get just before it tells what blocks the run, if it is answered in time. `raise_on_block` adds none where listings do not wait; where they do, it reads the head at each of its commits.
@@ -423,14 +423,14 @@ Measured with small values (an integer per step, an empty input):
 
 A Redis store performs the operations of every table above, each answer waiting for fsyncs on the primary and its replicas: its commands, latency, memory and failovers are in [Redis stores](redis.md).
 
-## The runners as a library of their own
+## The scripts and their sandbox
 
-The Rust host holds the runners. Each does two jobs: it runs a script in a sandbox, with a memory and a processor time, and it gives the script Substantial's verbs. The first job knows nothing of workflows, so it can leave the host as a crate of its own, under its own name, for any program that runs the code of others: an agent's tools, a rule engine, a plugin. This is the direction after 0.7.0, and Substantial then becomes its first user.
+A script runner does two jobs: it runs a script in a sandbox, with a memory and a processor time, and it gives the script Substantial's verbs. The first job knows nothing of workflows, so it is a crate of its own, [Guestbox](../guestbox/README.md), for any program that runs the code of others.
 
-- **What the crate holds.** The engines, the bounds, the values that cross, the functions the embedder gives, and the errors with the script's line. A script is a machine of turns: it starts with a source and an input, each turn gives back the calls it makes or its end, and the embedder answers them. The machine stops where it waits, so an embedder may drop it and replay it, or keep it.
-- **What stays in Substantial.** The verbs, the history, replays, sagas, and which calls are recorded.
-- **What it promises.** The same script with the same answers makes the same calls. A script reaches only what the embedder gives. No script passes its bounds, and none stops the program.
-- **What must hold before it is published.** Every engine runs in WebAssembly, or the crate says which one does not: Luau is linked natively today, so a memory bug of its C++ would reach the program. One suite of attacks runs on every engine, on Linux, macOS and Windows. An outside review reads the boundary, and there is an address for reporting a flaw.
+- **What Guestbox holds.** The engines, each a WebAssembly module, the bounds, the values that cross, the functions the embedder gives, and the errors with the script's line. A script is a machine of turns: it starts with a source and an input, each turn gives back the calls it makes or its end, and the embedder answers them.
+- **What Substantial holds**, in `rust/src/script`. The verbs, the history, replays, sagas, and which calls are recorded. `rust/src/script/preludes` gives each language the verbs in its own form. A process loads them into the engine once, and every script starts from there.
+- **When an engine is compiled.** The build script of `substantial` compiles it for the target, as the core: the program holds no compiler. Each engine is a crate of Guestbox, which the feature of its language brings, so a program downloads none it does not run.
+- **What a replay costs.** It starts the engine from its prepared memory, runs the script from its start, and drops it.
 
 ## Keeping this document true
 

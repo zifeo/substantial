@@ -1,0 +1,10 @@
+[package]
+name = "guestbox-javascript"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+license = "MPL-2.0"
+repository = "https://github.com/zifeo/substantial"
+readme = "../../README.md"
+description = "The engine of Guestbox for JavaScript: QuickJS-NG in WebAssembly"
+include = ["src/lib.rs", "engine.wasm"]

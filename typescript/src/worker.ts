@@ -256,7 +256,7 @@ export class Worker {
 
   static {
     wakeWorker = (worker) => worker.#wake();
-    // § one c46hgkfse@j1b4e
+    // § one c46hgkfse@kbxmq
     wakeWorkerOn = (worker, workflow) => worker.#events.push({ kind: "wakeWorkflow", workflow });
     restartWorker = (worker, incarnation) => worker.#start(incarnation, true);
     leaveWorker = (worker, graceMs) => worker.#leave(graceMs);

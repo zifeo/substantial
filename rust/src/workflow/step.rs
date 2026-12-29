@@ -164,7 +164,7 @@ pub(crate) fn failure(kind: &str, message: String, retryable: bool) -> Failure {
 }
 
 /// A step each of whose attempts fails so.
-#[cfg(any(feature = "wasm-runner", feature = "luau-runner"))]
+#[cfg(any(feature = "wasm-runner", feature = "script-runner"))]
 pub(crate) fn refusing(f: Failure) -> StepBody {
     Arc::new(move || {
         let f = f.clone();
@@ -256,7 +256,7 @@ impl Context {
     /// The step `name`, whose attempts run `body`, which gives its outcome as the run machine
     /// takes it: the step of a runner, a Wasm workflow's or a script's. `args`, its arguments as
     /// JSON, are recorded with its outcomes.
-    #[cfg(any(feature = "wasm-runner", feature = "luau-runner"))]
+    #[cfg(any(feature = "wasm-runner", feature = "script-runner"))]
     pub(crate) fn step_of<T>(&self, name: &str, args: Vec<u8>, body: StepBody) -> Step<T> {
         Step {
             ctx: self.clone(),
@@ -311,7 +311,7 @@ impl<T> Step<T> {
     }
 
     /// `undo` with what a runner's undo runs, given the step's value.
-    #[cfg(any(feature = "wasm-runner", feature = "luau-runner"))]
+    #[cfg(any(feature = "wasm-runner", feature = "script-runner"))]
     pub(crate) fn undo_of(
         mut self,
         f: impl Fn(serde_json::Value) -> StepBody + Send + Sync + 'static,

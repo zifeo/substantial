@@ -29,6 +29,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # The engines of the scripts, which the tests of `main` built and saved.
+      - uses: actions/cache/restore@v6
+        with:
+          fail-on-cache-miss: true
+          path: guestbox/engines/*/engine.wasm
+          key: engines-${{ hashFiles('guestbox/guests/**', 'guestbox/prepare/**') }}
       - uses: jdx/mise-action@v5
         with:
           version: ${{ env.MISE_VERSION }}
@@ -37,7 +43,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: release
-      - run: cargo publish --workspace --locked --dry-run
+      # Git does not hold the engines of Python and of the shell, which their crates carry.
+      - run: cargo publish --workspace --locked --dry-run --allow-dirty
 
   python:
     needs:
@@ -137,6 +144,12 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@v7
+      # The engines of the scripts, which the tests of `main` built and saved.
+      - uses: actions/cache/restore@v6
+        with:
+          fail-on-cache-miss: true
+          path: guestbox/engines/*/engine.wasm
+          key: engines-${{ hashFiles('guestbox/guests/**', 'guestbox/prepare/**') }}
       - uses: jdx/mise-action@v5
         with:
           version: ${{ env.MISE_VERSION }}
@@ -149,14 +162,15 @@ jobs:
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          for crate in substantial-macros substantial-wasm-sdk substantial; do
-            # Every name starts with "subs", hence the su/bs index path.
-            if curl -sf "https://index.crates.io/su/bs/$crate" | jq -se --arg v "$version" 'any(.[]; .vers == $v)' >/dev/null; then
+          for crate in guestbox-javascript guestbox-luau guestbox-python guestbox-shell guestbox substantial-macros substantial-wasm-sdk substantial; do
+            # Guestbox and its engines have versions of their own.
+            version="$(cargo metadata --no-deps --format-version 1 | jq -r --arg c "$crate" '.packages[] | select(.name == $c).version')"
+            if curl -sf "https://index.crates.io/${crate:0:2}/${crate:2:2}/$crate" | jq -se --arg v "$version" 'any(.[]; .vers == $v)' >/dev/null; then
               echo "$crate $version is already on crates.io, skipping."
               continue
             fi
-            cargo publish --locked -p "$crate"
+            # Git does not hold the engines of Python and of the shell, which their crates carry.
+            cargo publish --locked --allow-dirty -p "$crate"
           done
 
   pypi:

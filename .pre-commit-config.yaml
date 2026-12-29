@@ -6,6 +6,8 @@ repos:
     rev: v6.0.0
     hooks:
       - id: check-added-large-files
+        # The engines of the scripts, as the core: `guestbox/guests/build.sh` makes them.
+        exclude: ^guestbox/engines/.*\.wasm$
         args:
           - --maxkb=768
       - id: check-ast

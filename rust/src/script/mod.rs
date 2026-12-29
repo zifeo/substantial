@@ -1,78 +1,56 @@
-//! The Luau runner: workflows written in Luau, run from their source and replayed against the
-//! core as the host's own code. No step compiles them, and nothing is read from a file.
+//! The script runners: workflows written in Luau, JavaScript or Python, run from their source and
+//! replayed against the core as the host's own code. No step compiles them, and nothing is read from
+//! a file. Each runs in a sandbox of WebAssembly, [Guestbox](https://crates.io/crates/guestbox).
 //!
 //! An embedder says in a [`Kit`] what its scripts find beside Substantial's verbs: steps, plain
-//! functions and modules. A script returns its workflow, a function of the context and the
-//! input:
-//!
-//! ```luau
-//! return function(c, input)
-//!   local scout = c:start("order", { task = "scout" })
-//!   c:wait_until(function() return scout:done() end, { timeout = minutes(5) })
-//!   return c:sh("git rev-parse HEAD")
-//! end
-//! ```
+//! functions and modules. The kit of each language is in its own module: `substantial::luau`,
+//! `substantial::javascript`, `substantial::python`.
 
 mod call;
-mod order;
-mod value;
+mod drive;
+mod failures;
+mod language;
 mod verbs;
-mod vm;
 
 use std::collections::BTreeMap;
+use std::marker::PhantomData;
 use std::sync::Arc;
 use std::time::Duration;
 
 use futures::future::BoxFuture;
+use guestbox::{Guest, World};
 use serde_json::Value;
 
 use self::call::{Body, Call};
 pub use self::call::{Function, StepFunction};
+pub use self::language::Language;
+use self::language::Tongue;
+pub(crate) use self::language::sealed::Spoken;
 use crate::error::{Error, Result};
 use crate::names::check_step_name;
 use crate::workflow::{Context, Retry, Workflow};
 
-/// The globals of a script, beside the functions of its kit.
-const GLOBALS: [&str; 36] = [
-    "_VERSION",
-    "__walk",
-    "assert",
-    "bit32",
-    "buffer",
-    "days",
-    "error",
-    "fail",
-    "getmetatable",
-    "hours",
-    "ipairs",
-    "math",
-    "minutes",
-    "next",
-    "null",
-    "object",
-    "os",
-    "pairs",
-    "pcall",
-    "print",
-    "rawequal",
-    "rawget",
-    "rawlen",
-    "rawset",
-    "require",
-    "select",
-    "setmetatable",
-    "string",
-    "table",
-    "tonumber",
-    "tostring",
-    "type",
-    "typeof",
-    "utf8",
-    "vector",
-    "xpcall",
-];
-
 pub use crate::code_time::Limits;
+
+/// The kits of the languages, each under the name of its module.
+macro_rules! languages {
+    ($($feature:literal $name:ident $tongue:ident),* $(,)?) => {$(
+        #[cfg(feature = $feature)]
+        #[derive(Clone, Copy, Debug)]
+        pub enum $name {}
+
+        #[cfg(feature = $feature)]
+        impl Spoken for $name {
+            const TONGUE: Tongue = Tongue::$tongue;
+        }
+    )*};
+}
+
+languages! {
+    "javascript-runner" JavaScript JavaScript,
+    "luau-runner" Luau Luau,
+    "python-runner" Python Python,
+}
 
 /// The settings of a step of a [`Kit`]: where `None`, those of its workflow or of the worker.
 #[derive(Clone, Copy, Debug, Default)]
@@ -96,8 +74,7 @@ struct KitStep {
 /// What the scripts of an embedder find beside Substantial's verbs, and the bounds they run
 /// within. Making a script of it is a `ConfigError` for a name given twice, one a script cannot
 /// call, or one it already has.
-#[derive(Clone)]
-pub struct Kit {
+pub struct Kit<L> {
     limits: Limits,
     steps: BTreeMap<String, KitStep>,
     functions: BTreeMap<String, Call>,
@@ -107,9 +84,25 @@ pub struct Kit {
     types: String,
     /// The first thing wrong with what it was given.
     wrong: Option<String>,
+    language: PhantomData<L>,
 }
 
-impl Kit {
+impl<L> Clone for Kit<L> {
+    fn clone(&self) -> Self {
+        Self {
+            limits: self.limits,
+            steps: self.steps.clone(),
+            functions: self.functions.clone(),
+            modules: self.modules.clone(),
+            signatures: self.signatures.clone(),
+            types: self.types.clone(),
+            wrong: self.wrong.clone(),
+            language: PhantomData,
+        }
+    }
+}
+
+impl<L: Language> Kit<L> {
     pub fn new(limits: Limits) -> Self {
         Self {
             limits,
@@ -119,6 +112,7 @@ impl Kit {
             signatures: BTreeMap::new(),
             types: String::new(),
             wrong: None,
+            language: PhantomData,
         }
     }
 
@@ -128,8 +122,9 @@ impl Kit {
         }
     }
 
-    /// Adds the step `name`, which a script calls as `c:<name>(..)`: `f` runs once, its value
-    /// recorded, so it may have any effect. Its arguments are JSON, a missing one read as `null`.
+    /// Adds the step `name`, which a script calls as a method of its context: `f` runs once, its
+    /// value recorded, so it may have any effect. Its arguments are JSON, a missing one read as
+    /// `null`.
     pub fn step<M, F: StepFunction<M>>(self, name: &str, f: F) -> Self {
         self.step_with(name, StepOptions::default(), f)
     }
@@ -141,9 +136,10 @@ impl Kit {
         options: StepOptions,
         f: F,
     ) -> Self {
-        let callable = is_name(name) && !verbs::NAMES.contains(&name);
-        self.check(callable && check_step_name(name).is_ok(), || {
-            format!("a script cannot call a step as c:{name}()")
+        let callable = L::TONGUE.is_method(name) && check_step_name(name).is_ok();
+        self.check(callable, || {
+            let call = L::TONGUE.call(name);
+            format!("a script cannot call a step as {call}()")
         });
         let step = KitStep {
             body: f.body(),
@@ -173,7 +169,7 @@ impl Kit {
     /// Adds the global function `name`, which runs again at every replay: it gives the same value
     /// for the same arguments, and has no effect. Its arguments are as a step's.
     pub fn function<M, F: Function<M>>(mut self, name: &str, f: F) -> Self {
-        self.check(is_name(name) && !GLOBALS.contains(&name), || {
+        self.check(L::TONGUE.is_function(name), || {
             format!("a script cannot call a function as {name}()")
         });
         let new = self.functions.insert(name.to_owned(), f.call()).is_none();
@@ -181,7 +177,7 @@ impl Kit {
         self
     }
 
-    /// Adds the module that `require("<name>")` gives, from its Luau source.
+    /// Adds the module that a script imports as `name`, from its source.
     pub fn module(mut self, name: &str, source: &str) -> Self {
         self.check(is_file(name), || format!("the module name {name:?} {FILE}"));
         let new = self.modules.insert(name.to_owned(), source.into());
@@ -191,11 +187,17 @@ impl Kit {
         self
     }
 
-    /// The type of a step or a function in `definitions`, such as `(command: string) -> string`,
-    /// `(...any) -> any` without it.
+    /// The type of a step or a function in `definitions`, in the language of the scripts:
+    /// `(command: string) -> string` in Luau, `(command: string) => string` in TypeScript,
+    /// `(command: str) -> str` in Python. A step's is that of its value, which `definitions` makes a
+    /// promise or a future where the language has them.
     pub fn signature(mut self, name: &str, signature: &str) -> Self {
+        let signature = signature.trim();
+        self.check(L::TONGUE.reads(signature), || {
+            format!("the signature of {name:?} is no function's: {signature:?}")
+        });
         self.signatures
-            .insert(name.to_owned(), signature.trim().to_owned());
+            .insert(name.to_owned(), signature.to_owned());
         self
     }
 
@@ -207,30 +209,23 @@ impl Kit {
         self
     }
 
-    /// The definitions of all a script finds, for a type checker of Luau: Substantial's verbs and
-    /// functions, and this kit's.
+    /// The definitions of all a script finds, for the editor and the type checker of its language:
+    /// Substantial's verbs and functions, and this kit's. They are a `.d.luau`, a `.d.ts` or a
+    /// `__builtins__.pyi`.
     pub fn definitions(&self) -> String {
-        // § gymgpvmf8@apnqh
-        let signature = |name: &String| {
-            let given = self.signatures.get(name).map(String::as_str);
-            given.unwrap_or("(...any) -> any")
-        };
-        let steps: String = (self.steps.keys())
-            .map(|name| format!("  {name}: {},\n", method(signature(name))))
-            .collect();
-        let functions: String = (self.functions.keys())
-            .map(|name| format!("declare {name}: {}\n", signature(name)))
-            .collect();
-        let own = include_str!("definitions.d.luau").replace("  -- steps\n", &steps);
-        format!("{}{own}{functions}", self.types)
-        // § end gymgpvmf8
+        let signature = |name: &'_ String| self.signatures.get(name).map_or("", String::as_str);
+        L::TONGUE.types(
+            &self.types,
+            (self.steps.keys()).map(|name| (name.as_str(), signature(name))),
+            (self.functions.keys()).map(|name| (name.as_str(), signature(name))),
+        )
     }
 
-    /// The script `source`, which returns its workflow, a function of the context and the input.
+    /// The script `source`, which gives its workflow, a function of the context and the input.
     /// `name` is what its errors call it, such as `flow.luau`. `ConfigError`, naming the line,
-    /// for a source that does not compile, fails as it loads or returns no function.
-    pub fn script(&self, name: &str, source: &str) -> Result<Script> {
-        // § cx659q59m@9rdg8
+    /// for a source that does not compile, fails as it loads or gives no function.
+    pub fn script(&self, name: &str, source: &str) -> Result<Script<L>> {
+        // § cx659q59m@ra96m
         let mut kit = self.clone();
         let positive = self.limits.memory > 0 && !self.limits.code_time.is_zero();
         kit.check(positive, || {
@@ -249,35 +244,18 @@ impl Kit {
         if let Some(wrong) = kit.wrong {
             return Err(Error::ConfigError(wrong));
         }
-        let modules = (self.modules.iter())
-            .map(|(name, source)| Ok((name.clone(), vm::compile(name, source)?)))
-            .collect::<Result<_>>()?;
-        let script = Script(Arc::new(Loaded {
+        let loaded = Loaded {
+            tongue: L::TONGUE,
             limits: self.limits,
             steps: self.steps.clone(),
             functions: self.functions.clone(),
-            modules,
+            modules: self.modules.clone(),
             name: name.to_owned(),
-            code: vm::compile(name, source)?,
-        }));
-        script.check()?;
-        Ok(script)
+            source: source.to_owned(),
+        };
+        loaded.check()?;
+        Ok(Script(Arc::new(loaded), PhantomData))
         // § end cx659q59m
-    }
-}
-
-/// `(a: A) -> B` as the type of a method of the context.
-fn method(signature: &str) -> String {
-    // `<T>(a: T) -> T`, of any type.
-    if signature.starts_with('<')
-        && let Some(at) = signature.find('(')
-    {
-        return format!("{}{}", &signature[..at], method(&signature[at..]));
-    }
-    match signature.strip_prefix('(').map(str::trim_start) {
-        Some(rest) if rest.starts_with(')') => format!("(self: Context{rest}"),
-        Some(rest) => format!("(self: Context, {rest}"),
-        None => signature.to_owned(),
     }
 }
 
@@ -290,33 +268,90 @@ fn is_file(name: &str) -> bool {
     (1..=200).contains(&name.len()) && name.bytes().all(allowed)
 }
 
-/// Whether Luau reads `name` as a name.
-fn is_name(name: &str) -> bool {
-    const KEYWORDS: [&str; 21] = [
-        "and", "break", "do", "else", "elseif", "end", "false", "for", "function", "if", "in",
-        "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while",
-    ];
-    !name.is_empty()
-        && !name.starts_with(|c: char| c.is_ascii_digit())
-        && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
-        && !KEYWORDS.contains(&name)
+/// A script checked, with the kit it was made from. Cheap to clone.
+pub struct Script<L>(Arc<Loaded>, PhantomData<L>);
+
+impl<L> Clone for Script<L> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone(), PhantomData)
+    }
 }
 
-/// A script compiled, with the kit it was made from. Cheap to clone.
-#[derive(Clone)]
-pub struct Script(Arc<Loaded>);
-
 struct Loaded {
+    tongue: Tongue,
     limits: Limits,
     steps: BTreeMap<String, KitStep>,
     functions: BTreeMap<String, Call>,
-    /// The bytecode of each module.
-    modules: BTreeMap<String, Vec<u8>>,
+    modules: BTreeMap<String, Arc<str>>,
     name: String,
-    code: Vec<u8>,
+    source: String,
 }
 
-impl Script {
+impl Loaded {
+    // § one ewmweve2j@8h3je
+    fn limits(&self) -> guestbox::Limits {
+        guestbox::Limits {
+            memory: self.limits.memory,
+            compute: self.limits.code_time,
+            // A script says no more than it may hold.
+            // § one ewmweve2j.b@an5aq
+            text: self.limits.memory,
+        }
+    }
+
+    /// Runs `f` with the engine and the script as it takes it, given `input`.
+    fn with<T>(
+        &self,
+        input: &Value,
+        f: impl FnOnce(&Guest, &guestbox::Script<'_>) -> std::result::Result<T, guestbox::Error>,
+    ) -> Result<T> {
+        let calls = verbs::calls(self);
+        let calls: Vec<&str> = calls.iter().map(String::as_str).collect();
+        let given = guestbox::Script {
+            name: &self.name,
+            source: &self.source,
+            input,
+            calls: &calls,
+            // § one nq6x404d6.a@0tycd
+            modules: (self.modules.iter())
+                .map(|(name, source)| (name.as_str(), &**source))
+                .collect(),
+        };
+        f(self.tongue.engine()?, &given).map_err(|e| Error::ConfigError(e.to_string()))
+    }
+
+    /// Loads the script once, so that one that cannot is refused before a run starts.
+    fn check(&self) -> Result<()> {
+        let world = verbs::functions::without_a_run(self);
+        let end = self.with(&Value::Null, |guest, script| {
+            guest.check(script, self.limits(), world)
+        })?;
+        match failures::Raised::default().ended(self, end, |_, _| {}) {
+            Ok(_) => Ok(()),
+            Err(Error::Code(f)) => {
+                // The error of a module says its own place.
+                let own = f.message.strip_prefix(&format!("{}: ", self.name));
+                let module = |said: &&str| {
+                    let at = said.split_once(':').map(|(name, _)| name);
+                    at.is_some_and(|name| self.modules.contains_key(name))
+                };
+                let said = own.filter(module).unwrap_or(&f.message);
+                Err(Error::ConfigError(said.to_owned()))
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    // § one jf7z8nn5j@v8n62
+    /// Starts the script for a replay.
+    fn start(&self, input: &Value, world: World) -> Result<(guestbox::Running, guestbox::Turn)> {
+        self.with(input, |guest, script| {
+            guest.start(script, self.limits(), world)
+        })
+    }
+}
+
+impl<L: Language> Script<L> {
     /// The script's workflow, served under `name`: give it to a worker as any workflow, and set
     /// its version, step timeout, retention or budget on it.
     ///
@@ -332,8 +367,8 @@ impl Script {
     /// [`Script::workflow`] runs. A workflow of the embedder's own calls it to run a script that
     /// its input holds: every replay of the run finds the same one.
     pub fn run(&self, c: Context, input: Value) -> BoxFuture<'static, Result<Value>> {
-        // § one g45dkhq03@xschv
-        let script = self.clone();
-        Box::pin(async move { script.replay(c, input).await })
+        // § one g45dkhq03@08ba3
+        let script = self.0.clone();
+        Box::pin(async move { drive::Drive::start(script, c, &input)?.await })
     }
 }

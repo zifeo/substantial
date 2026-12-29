@@ -51,13 +51,13 @@ impl Context {
     }
 
     /// Notes that `error` left a script at `place`, for the failure it ends or blocks the run with.
-    #[cfg(feature = "luau-runner")]
+    #[cfg(feature = "script-runner")]
     pub(crate) fn raised_at(&self, error: &Error, place: String) {
         self.shared.raised_at(error, place);
     }
 
     /// Notes that the script calls a verb at `place`.
-    #[cfg(feature = "luau-runner")]
+    #[cfg(feature = "script-runner")]
     pub(crate) fn called_at(&self, place: String) {
         self.shared.called_at(place);
     }
@@ -69,13 +69,13 @@ impl Context {
     }
 
     /// Blocks the run with `f`, found out of the code's reach.
-    #[cfg(any(feature = "luau-runner", feature = "wasm-runner"))]
+    #[cfg(feature = "wasm-runner")]
     pub(crate) fn fail_code(&self, f: crate::error::Failure) {
         self.shared.fail_code(f);
     }
 
     /// How many messages and ends of children the replay consumed so far.
-    #[cfg(any(feature = "luau-runner", feature = "wasm-runner"))]
+    #[cfg(any(feature = "script-runner", feature = "wasm-runner"))]
     pub(crate) fn heard(&self) -> u64 {
         self.shared.heard()
     }

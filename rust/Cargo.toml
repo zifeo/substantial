@@ -27,9 +27,14 @@ postgres = ["dep:tokio-postgres", "dep:tokio-postgres-rustls", "dep:rustls", "de
 # `substantial::wasm`, the Wasm runner: Wasm workflows, compiled to WebAssembly components,
 # loaded at run time. It brings wasmtime's compiler, Cranelift, into the program.
 wasm-runner = ["dep:cpu-time", "wasmtime/cranelift", "wasmtime/component-model", "wasmtime/async"]
-# `substantial::luau`, the Luau runner: workflows written in Luau, run from their source. It builds
-# Luau, so it needs a C++ compiler.
-luau-runner = ["dep:mlua", "dep:cpu-time"]
+# The script runners: workflows run from their source, in Luau (`substantial::luau`), JavaScript
+# (`substantial::javascript`) or Python (`substantial::python`), each in a sandbox of WebAssembly. The
+# engine of a language is compiled once, by the build script.
+luau-runner = ["script-runner", "guestbox/luau"]
+javascript-runner = ["script-runner", "guestbox/javascript"]
+python-runner = ["script-runner", "guestbox/python"]
+# What they share, of no use alone.
+script-runner = ["dep:guestbox"]
 
 [dependencies]
 serde = { version = "1.0.229", features = ["derive"] }
@@ -53,8 +58,8 @@ chrono-tz = "0.10.4"
 cpu-time = { version = "1", optional = true }
 crc16 = { version = "0.4", optional = true }
 futures = "0.3.31"
+guestbox = { version = "0.1.0", path = "../guestbox", optional = true }
 hex = "0.4.3"
-mlua = { version = "0.12.3", optional = true, features = ["async", "luau", "send"] }
 prost = "0.14"
 rand = "0.10"
 redis = { version = "1.8.5", optional = true, default-features = false, features = ["script", "tokio-comp", "tokio-rustls-comp"] }
@@ -65,7 +70,7 @@ rustls-native-certs = { version = "0.8.5", optional = true }
 serde_jcs = { version = "1", features = ["raw_value"] }
 sha1 = { version = "0.11", optional = true }
 sha2 = "0.11"
-thiserror = "2"
+thiserror = "2.0.17"
 tokio = { version = "1.51", features = ["fs", "macros", "rt", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-postgres = { version = "0.7.19", optional = true }
 tokio-postgres-rustls = { version = "0.14", optional = true, default-features = false, features = ["aws-lc-rs"] }
@@ -75,6 +80,7 @@ url = "2.5"
 wasmtime = { version = "52.0.1", default-features = false, features = ["runtime", "std"] }
 
 [build-dependencies]
+guestbox = { version = "0.1.0", path = "../guestbox", optional = true, features = ["compile"] }
 prost-build = "0.14"
 protox = "0.10"
 wasmtime = { version = "52.0.1", default-features = false, features = ["cranelift", "std"] }
@@ -191,6 +197,11 @@ required-features = ["postgres"]
 [[test]]
 name = "wasm"
 required-features = ["wasm-runner"]
+
+[[test]]
+name = "scripts"
+path = "tests/scripts/main.rs"
+required-features = ["javascript-runner", "python-runner", "testing"]
 
 [[test]]
 name = "luau"

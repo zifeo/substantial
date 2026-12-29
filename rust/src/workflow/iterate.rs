@@ -108,7 +108,7 @@ impl Context {
     }
 
     /// As `continue_as_new_to`, into the workflow a script or a module names.
-    #[cfg(any(feature = "luau-runner", feature = "wasm-runner"))]
+    #[cfg(any(feature = "script-runner", feature = "wasm-runner"))]
     pub(crate) fn continue_as_new_named(
         &self,
         workflow: String,

@@ -1,0 +1,11 @@
+[package]
+name = "guestbox-shell"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+license = "MPL-2.0"
+repository = "https://github.com/zifeo/substantial"
+readme = "../../README.md"
+description = "The engine of Guestbox for a shell: bashkit in WebAssembly"
+# Too large for git, which does not hold it: `guests/build.sh` writes it.
+include = ["src/lib.rs", "engine.wasm"]

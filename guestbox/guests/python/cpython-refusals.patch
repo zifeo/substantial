@@ -1,0 +1,244 @@
+--- a/Include/internal/pycore_time.h
++++ b/Include/internal/pycore_time.h
+@@ -135,2 +135,6 @@
+ // Create a timestamp from a number of seconds in double.
++// The error of a time the host refuses, and the current second or that error.
++extern void _PyTime_Refused(void);
++extern int _PyTime_Seconds(time_t *result);
++
+ extern int _PyTime_FromSecondsDouble(
+--- a/Modules/_datetimemodule.c
++++ b/Modules/_datetimemodule.c
+@@ -3341,3 +3341,5 @@
+         time_t t;
+-        time(&t);
++        if (_PyTime_Seconds(&t) < 0) {
++            return NULL;
++        }
+ 
+--- a/Modules/_randommodule.c
++++ b/Modules/_randommodule.c
+@@ -116,2 +116,3 @@
+     int index;
++    bool unseeded;  /* Its first use takes a seed from the system. */
+     uint32_t state[N];
+@@ -186,2 +187,4 @@
+ 
++static int random_seed_urandom(RandomObject *self);
++
+ static PyObject *
+@@ -190,2 +193,5 @@
+ {
++    if (self->unseeded && random_seed_urandom(self) < 0) {
++        return NULL;
++    }
+     uint32_t a=genrand_uint32(self)>>5, b=genrand_uint32(self)>>6;
+@@ -212,2 +218,3 @@
+     self->index = mti;
++    self->unseeded = false;
+     return;
+@@ -263,32 +270,2 @@
+ static int
+-random_seed_time_pid(RandomObject *self)
+-{
+-    PyTime_t now;
+-    if (PyTime_Time(&now) < 0) {
+-        return -1;
+-    }
+-
+-    uint32_t key[5];
+-    key[0] = (uint32_t)(now & 0xffffffffU);
+-    key[1] = (uint32_t)(now >> 32);
+-
+-#if defined(MS_WINDOWS) && !defined(MS_WINDOWS_DESKTOP) && !defined(MS_WINDOWS_SYSTEM)
+-    key[2] = (uint32_t)GetCurrentProcessId();
+-#elif defined(HAVE_GETPID)
+-    key[2] = (uint32_t)getpid();
+-#else
+-    key[2] = 0;
+-#endif
+-
+-    if (PyTime_Monotonic(&now) < 0) {
+-        return -1;
+-    }
+-    key[3] = (uint32_t)(now & 0xffffffffU);
+-    key[4] = (uint32_t)(now >> 32);
+-
+-    init_by_array(self, key, Py_ARRAY_LENGTH(key));
+-    return 0;
+-}
+-
+-static int
+ random_seed(RandomObject *self, PyObject *arg)
+@@ -303,11 +280,3 @@
+     if (arg == NULL || arg == Py_None) {
+-       if (random_seed_urandom(self) < 0) {
+-            PyErr_Clear();
+-
+-            /* Reading system entropy failed, fall back on the worst entropy:
+-               use the current time and process identifier. */
+-            if (random_seed_time_pid(self) < 0) {
+-                return -1;
+-            }
+-        }
++        self->unseeded = true;
+         return 0;
+@@ -421,2 +390,5 @@
+ 
++    if (self->unseeded && random_seed_urandom(self) < 0) {
++        return NULL;
++    }
+     state = PyTuple_New(N+1);
+@@ -488,2 +460,3 @@
+     self->index = (int)index;
++    self->unseeded = false;
+     for (i = 0; i < N; i++)
+@@ -516,2 +489,6 @@
+         return PyLong_FromLong(0);
++
++    if (self->unseeded && random_seed_urandom(self) < 0) {
++        return NULL;
++    }
+ 
+--- a/Modules/timemodule.c
++++ b/Modules/timemodule.c
+@@ -160,11 +160,4 @@
+ 
+-    clock_t ticks = clock();
+-    if (ticks == (clock_t)-1) {
+-        PyErr_SetString(PyExc_RuntimeError,
+-                        "the processor time used is not available "
+-                        "or its value cannot be represented");
+-        return -1;
+-    }
+-    *tp = _PyTimeFraction_Mul(ticks, base);
+-    return 0;
++    /* wasi-libc's clock() is the monotonic clock, and hides that it is refused. */
++    return PyTime_Monotonic(tp);
+ }
+@@ -233,3 +226,3 @@
+     if (ret != 0) {
+-        PyErr_SetFromErrno(PyExc_OSError);
++        _PyTime_Refused();
+         return NULL;
+@@ -255,3 +248,3 @@
+     if (ret != 0) {
+-        PyErr_SetFromErrno(PyExc_OSError);
++        _PyTime_Refused();
+         return NULL;
+@@ -515,3 +508,5 @@
+     if (ot == NULL || ot == Py_None) {
+-        whent = time(NULL);
++        if (_PyTime_Seconds(&whent) < 0) {
++            return 0;
++        }
+     }
+@@ -885,3 +880,6 @@
+     if (tup == NULL) {
+-        time_t tt = time(NULL);
++        time_t tt;
++        if (_PyTime_Seconds(&tt) < 0) {
++            return NULL;
++        }
+         if (_PyTime_localtime(tt, &buf) != 0)
+@@ -1044,3 +1042,6 @@
+     if (tup == NULL) {
+-        time_t tt = time(NULL);
++        time_t tt;
++        if (_PyTime_Seconds(&tt) < 0) {
++            return NULL;
++        }
+         if (_PyTime_localtime(tt, &buf) != 0)
+@@ -1569,3 +1570,3 @@
+     if (clock_gettime(clk_id, &ts)) {
+-        PyErr_SetFromErrno(PyExc_OSError);
++        _PyTime_Refused();
+         return -1;
+--- a/Python/bootstrap_hash.c
++++ b/Python/bootstrap_hash.c
+@@ -258,3 +258,7 @@
+             if (raise) {
+-                PyErr_SetFromErrno(PyExc_OSError);
++                PyObject *args = Py_BuildValue("(is)", errno, "the embedder gives no chance");
++                if (args) {
++                    PyErr_SetObject(PyExc_OSError, args);
++                    Py_DECREF(args);
++                }
+             }
+--- a/Python/pytime.c
++++ b/Python/pytime.c
+@@ -562,2 +562,12 @@
+ #ifdef HAVE_CLOCK_GETTIME
++void
++_PyTime_Refused(void)
++{
++    PyObject *args = Py_BuildValue("(is)", errno, "the embedder gives no time");
++    if (args) {
++        PyErr_SetObject(PyExc_OSError, args);
++        Py_DECREF(args);
++    }
++}
++
+ static int
+@@ -1002,3 +1012,3 @@
+         if (raise_exc) {
+-            PyErr_SetFromErrno(PyExc_OSError);
++            _PyTime_Refused();
+         }
+@@ -1036,3 +1046,3 @@
+         if (raise_exc) {
+-            PyErr_SetFromErrno(PyExc_OSError);
++            _PyTime_Refused();
+         }
+@@ -1066,4 +1076,16 @@
+         *result = 0;
++        return -1;
++    }
++    return 0;
++}
++
++
++int
++_PyTime_Seconds(time_t *result)
++{
++    PyTime_t now;
++    if (PyTime_Time(&now) < 0) {
+         return -1;
+     }
++    *result = (time_t)(now / 1000000000 - (now % 1000000000 < 0));
+     return 0;
+@@ -1222,3 +1244,3 @@
+         if (raise_exc) {
+-            PyErr_SetFromErrno(PyExc_OSError);
++            _PyTime_Refused();
+         }
+@@ -1249,3 +1271,3 @@
+         if (raise_exc) {
+-            PyErr_SetFromErrno(PyExc_OSError);
++            _PyTime_Refused();
+             return -1;
+@@ -1265,3 +1287,3 @@
+         if (clock_getres(clk_id, &res) != 0) {
+-            PyErr_SetFromErrno(PyExc_OSError);
++            _PyTime_Refused();
+             return -1;
+@@ -1334,3 +1356,3 @@
+             errno = error;
+-            PyErr_SetFromErrno(PyExc_OSError);
++            _PyTime_Refused();
+             return -1;
+@@ -1360,3 +1382,3 @@
+         }
+-        PyErr_SetFromErrno(PyExc_OSError);
++        _PyTime_Refused();
+         return -1;
+@@ -1377,3 +1399,3 @@
+             errno = error;
+-            PyErr_SetFromErrno(PyExc_OSError);
++            _PyTime_Refused();
+             return -1;
+@@ -1392,3 +1414,3 @@
+ #endif
+-        PyErr_SetFromErrno(PyExc_OSError);
++        _PyTime_Refused();
+         return -1;

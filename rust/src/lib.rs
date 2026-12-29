@@ -14,7 +14,7 @@ mod client;
 mod clock;
 #[cfg(all(
     not(target_family = "wasm"),
-    any(feature = "luau-runner", feature = "wasm-runner")
+    any(feature = "script-runner", feature = "wasm-runner")
 ))]
 mod code_time;
 #[cfg(not(target_family = "wasm"))]
@@ -23,8 +23,6 @@ mod core;
 mod cost;
 #[cfg(not(target_family = "wasm"))]
 mod error;
-#[cfg(all(not(target_family = "wasm"), feature = "luau-runner"))]
-pub mod luau;
 #[cfg(not(target_family = "wasm"))]
 mod names;
 #[cfg(not(target_family = "wasm"))]
@@ -33,6 +31,15 @@ pub mod observe;
 mod plan;
 #[cfg(not(target_family = "wasm"))]
 mod proto;
+#[cfg(all(
+    not(target_family = "wasm"),
+    any(
+        feature = "javascript-runner",
+        feature = "luau-runner",
+        feature = "python-runner"
+    )
+))]
+pub mod script;
 #[cfg(not(target_family = "wasm"))]
 mod settings;
 #[cfg(not(target_family = "wasm"))]
@@ -50,6 +57,63 @@ pub mod wasm;
 mod worker;
 #[cfg(not(target_family = "wasm"))]
 mod workflow;
+
+/// The scripts of one language: the kit of `script`, made for it.
+macro_rules! runner {
+    ($(#[$doc:meta])* $module:ident $feature:literal $language:ident) => {
+        $(#[$doc])*
+        #[cfg(all(not(target_family = "wasm"), feature = $feature))]
+        pub mod $module {
+            pub use crate::script::{Function, Limits, StepFunction, StepOptions, $language};
+
+            /// What the scripts of an embedder find beside Substantial's verbs.
+            pub type Kit = crate::script::Kit<$language>;
+            /// A script checked, with the kit it was made from.
+            pub type Script = crate::script::Script<$language>;
+        }
+    };
+}
+
+runner! {
+    /// The Luau runner. A script returns its workflow, a function of the context and the input:
+    ///
+    /// ```luau
+    /// return function(c, input)
+    ///   local scout = c:start("order", { task = "scout" })
+    ///   c:wait_until(function() return scout:done() end, { timeout = minutes(5) })
+    ///   return c:sh("git rev-parse HEAD")
+    /// end
+    /// ```
+    luau "luau-runner" Luau
+}
+
+runner! {
+    /// The JavaScript runner. A script exports its workflow, a function of the context and the input:
+    ///
+    /// ```js
+    /// export default async (c, input) => {
+    ///   const scout = await c.start("order", { task: "scout" });
+    ///   await c.waitUntil(() => scout.done(), { timeout: minutes(5) });
+    ///   return c.sh("git rev-parse HEAD");
+    /// };
+    /// ```
+    ///
+    /// One of TypeScript is compiled to JavaScript before.
+    javascript "javascript-runner" JavaScript
+}
+
+runner! {
+    /// The Python runner. A script defines its workflow, `main`, a function of the context and the
+    /// input:
+    ///
+    /// ```python
+    /// async def main(c, input):
+    ///     scout = await c.start("order", {"task": "scout"})
+    ///     await c.wait_until(scout.done, timeout=minutes(5))
+    ///     return await c.sh("git rev-parse HEAD")
+    /// ```
+    python "python-runner" Python
+}
 
 #[cfg(not(target_family = "wasm"))]
 pub use client::{
