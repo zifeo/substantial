@@ -9,4 +9,5 @@ mod prelude;
 mod reach;
 mod shell;
 mod target;
+mod types;
 mod web;

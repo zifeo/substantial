@@ -33,7 +33,7 @@ jobs:
       - uses: actions/cache/restore@v6
         with:
           fail-on-cache-miss: true
-          path: guestbox/engines/*/engine.wasm
+          path: guestbox/engines/*/*.wasm
           key: engines-${{ hashFiles('guestbox/guests/**', 'guestbox/prepare/**') }}
       - uses: jdx/mise-action@v5
         with:
@@ -43,17 +43,18 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: release
-      # Git does not hold the engines of Python and of the shell, which their crates carry.
+      # Git does not hold every engine: the crates carry those of the cache.
       - run: cargo publish --workspace --locked --dry-run --allow-dirty
       # The engines for a host in another language, and what an editor reads as it writes a script.
       - name: Gather the engines with their notices, and the types of a script
         run: |
           version="${GITHUB_REF_NAME#v}"
           mkdir assets
-          for language in javascript luau python shell; do
-            cp "guestbox/engines/$language/engine.wasm" "assets/guestbox-$language-$version.wasm"
-            cp "guestbox/engines/$language/LICENSES.md" "assets/guestbox-$language-$version-LICENSES.md"
+          for engine in javascript luau python shell; do
+            cp "guestbox/engines/$engine/engine.wasm" "assets/guestbox-$engine-$version.wasm"
+            cp "guestbox/engines/$engine/LICENSES.md" "assets/guestbox-$engine-$version-LICENSES.md"
           done
+          cp guestbox/engines/luau/types.wasm "assets/guestbox-luau-types-$version.wasm"
           cp rust/src/script/types/luau.d.luau assets/substantial-script.d.luau
           cp rust/src/script/types/javascript.d.ts assets/substantial-script.d.ts
           cp rust/src/script/types/python.pyi assets/substantial-script.pyi
@@ -170,7 +171,7 @@ jobs:
       - uses: actions/cache/restore@v6
         with:
           fail-on-cache-miss: true
-          path: guestbox/engines/*/engine.wasm
+          path: guestbox/engines/*/*.wasm
           key: engines-${{ hashFiles('guestbox/guests/**', 'guestbox/prepare/**') }}
       - uses: jdx/mise-action@v5
         with:
@@ -190,7 +191,7 @@ jobs:
               echo "$crate $version is already on crates.io, skipping."
               continue
             fi
-            # Git does not hold the engines of Python and of the shell, which their crates carry.
+            # Git does not hold every engine: the crates carry those of the cache.
             cargo publish --locked --allow-dirty -p "$crate"
           done
 

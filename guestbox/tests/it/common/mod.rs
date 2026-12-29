@@ -4,10 +4,10 @@
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-use guestbox::{Bound, Call, End, Failure, Guest, Limits, Raised, Script, Turn, World};
+use guestbox::{Bound, Call, Checker, End, Failure, Guest, Limits, Raised, Script, Turn, World};
 use serde_json::{Value, json};
 
 pub const LIMITS: Limits = Limits {
@@ -20,32 +20,41 @@ pub const LIMITS: Limits = Limits {
 pub const CALLS: [&str; 5] = ["double", "echo", "fail", "never", "sleep"];
 
 /// Compiled once for every test, each of which may be a process of its own: CPython takes seconds.
-fn load(language: &str) -> Guest {
-    let path = format!(
-        "{}/engines/{language}/engine.wasm",
-        env!("CARGO_MANIFEST_DIR")
-    );
+/// `open` loads it from its file.
+fn load<T>(language: &str, open: impl Fn(&Path) -> Result<T, guestbox::Error>) -> T {
+    let file = match language {
+        "luau-types" => "luau/types.wasm".to_owned(),
+        language => format!("{language}/engine.wasm"),
+    };
+    let path = format!("{}/engines/{file}", env!("CARGO_MANIFEST_DIR"));
     let wasm = std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}, run guests/build.sh"));
     let mut hasher = DefaultHasher::new();
     wasm.hash(&mut hasher);
     let kept = Path::new(env!("CARGO_TARGET_TMPDIR"));
     let compiled = kept.join(format!("{language}-{:x}.cwasm", hasher.finish()));
-    // SAFETY: written below, by this test or by another.
-    let open = || unsafe { Guest::open(&compiled) };
     // One that other settings compiled is refused, and made again.
-    open().unwrap_or_else(|_| {
+    open(&compiled).unwrap_or_else(|_| {
         let own = compiled.with_extension(std::process::id().to_string());
         std::fs::write(&own, Guest::precompile(&wasm).unwrap()).unwrap();
         std::fs::rename(&own, &compiled).unwrap();
-        open().unwrap()
+        open(&compiled).unwrap()
     })
+}
+
+/// The type checker of Luau, compiled once.
+pub fn checker() -> &'static Checker {
+    static CHECKER: OnceLock<Checker> = OnceLock::new();
+    // SAFETY: `load` wrote it, in this test or in another.
+    CHECKER.get_or_init(|| load("luau-types", |path| unsafe { Checker::open(path) }))
 }
 
 /// The guest of `language`, compiled once.
 pub fn guest(language: &str) -> &'static Guest {
     static GUESTS: Mutex<BTreeMap<String, &'static Guest>> = Mutex::new(BTreeMap::new());
     let mut guests = GUESTS.lock().unwrap_or_else(|e| e.into_inner());
-    (guests.entry(language.to_owned())).or_insert_with(|| Box::leak(Box::new(load(language))))
+    // SAFETY: `load` wrote it, in this test or in another.
+    let load = || load(language, |path| unsafe { Guest::open(path) });
+    (guests.entry(language.to_owned())).or_insert_with(|| Box::leak(Box::new(load())))
 }
 
 pub fn javascript() -> &'static Guest {

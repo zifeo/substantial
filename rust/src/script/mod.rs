@@ -14,10 +14,13 @@ mod verbs;
 
 use std::collections::BTreeMap;
 use std::marker::PhantomData;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use futures::future::BoxFuture;
+#[cfg(feature = "luau-types")]
+pub use guestbox::Mistake;
 use guestbox::{Guest, World};
 use serde_json::Value;
 
@@ -211,7 +214,7 @@ impl<L: Language> Kit<L> {
 
     /// The definitions of all a script finds, for the editor and the type checker of its language:
     /// Substantial's verbs and functions, and this kit's. They are a `.d.luau`, a `.d.ts` or a
-    /// `__builtins__.pyi`.
+    /// `__builtins__.pyi`: `write_types` puts them where an editor reads them.
     pub fn definitions(&self) -> String {
         let signature = |name: &'_ String| self.signatures.get(name).map_or("", String::as_str);
         L::TONGUE.types(
@@ -221,11 +224,37 @@ impl<L: Language> Kit<L> {
         )
     }
 
+    /// Writes `definitions` in `folder`, that of the scripts, under the name their editor reads:
+    /// `substantial-script.d.luau`, `substantial-script.d.ts` or `__builtins__.pyi`. The first time, it
+    /// also writes the settings by which the editor checks them strictly, `.luaurc` or `jsconfig.json`,
+    /// where the folder has none. Gives the file of the definitions. `ConfigError` where that file is
+    /// there and another wrote it.
+    pub fn write_types(&self, folder: impl AsRef<Path>) -> Result<PathBuf> {
+        L::TONGUE.write(folder.as_ref(), &self.definitions())
+    }
+
     /// The script `source`, which gives its workflow, a function of the context and the input.
     /// `name` is what its errors call it, such as `flow.luau`. `ConfigError`, naming the line,
     /// for a source that does not compile, fails as it loads or gives no function.
     pub fn script(&self, name: &str, source: &str) -> Result<Script<L>> {
-        // § cx659q59m@ra96m
+        // § cx659q59m@85cdq
+        self.takes(name)?;
+        let loaded = Loaded {
+            tongue: L::TONGUE,
+            limits: self.limits,
+            steps: self.steps.clone(),
+            functions: self.functions.clone(),
+            modules: self.modules.clone(),
+            name: name.to_owned(),
+            source: source.to_owned(),
+        };
+        loaded.check()?;
+        Ok(Script(Arc::new(loaded), PhantomData))
+        // § end cx659q59m
+    }
+
+    /// Refuses a kit that something is wrong with, and a script it cannot call `name`.
+    fn takes(&self, name: &str) -> Result<()> {
         let mut kit = self.clone();
         let positive = self.limits.memory > 0 && !self.limits.code_time.is_zero();
         kit.check(positive, || {
@@ -241,21 +270,50 @@ impl<L: Language> Kit<L> {
                 format!("a signature for {name:?}, which is no step or function")
             });
         }
-        if let Some(wrong) = kit.wrong {
-            return Err(Error::ConfigError(wrong));
-        }
-        let loaded = Loaded {
-            tongue: L::TONGUE,
-            limits: self.limits,
-            steps: self.steps.clone(),
-            functions: self.functions.clone(),
-            modules: self.modules.clone(),
-            name: name.to_owned(),
-            source: source.to_owned(),
+        kit.wrong
+            .map_or(Ok(()), |wrong| Err(Error::ConfigError(wrong)))
+    }
+}
+
+#[cfg(feature = "luau-types")]
+impl Kit<Luau> {
+    /// The mistakes in the types of the script `source` and of the modules it imports, by
+    /// `definitions`: a step called by a wrong name or with a wrong argument, say. `name` is what its
+    /// mistakes call it, such as `flow.luau`. Nothing of the script runs. `ConfigError` for definitions
+    /// that do not load, and for a check that passes the bounds of the kit.
+    pub fn check_types(&self, name: &str, source: &str) -> Result<Vec<Mistake>> {
+        // § d927pmp6q@wjcqs
+        self.takes(name)?;
+        let definitions = self.definitions();
+        let script = guestbox::Typed {
+            name,
+            source,
+            modules: modules(&self.modules),
+            definitions: &definitions,
+            // § one d927pmp6q.b@pfb2p
+            entry: Some("(c: Context, input: any) -> ...any"),
         };
-        loaded.check()?;
-        Ok(Script(Arc::new(loaded), PhantomData))
-        // § end cx659q59m
+        // § one d927pmp6q.a@4bhs2
+        let mistakes = language::checker()?.check(&script, limits(self.limits));
+        mistakes.map_err(|e| Error::ConfigError(e.to_string()))
+        // § end d927pmp6q
+    }
+}
+
+fn modules(modules: &BTreeMap<String, Arc<str>>) -> BTreeMap<&str, &str> {
+    (modules.iter())
+        .map(|(name, source)| (name.as_str(), &**source))
+        .collect()
+}
+
+// § one ewmweve2j@xq6jf
+fn limits(limits: Limits) -> guestbox::Limits {
+    guestbox::Limits {
+        memory: limits.memory,
+        compute: limits.code_time,
+        // A script says no more than it may hold.
+        // § one ewmweve2j.b@34c09
+        text: limits.memory,
     }
 }
 
@@ -288,17 +346,6 @@ struct Loaded {
 }
 
 impl Loaded {
-    // § one ewmweve2j@8h3je
-    fn limits(&self) -> guestbox::Limits {
-        guestbox::Limits {
-            memory: self.limits.memory,
-            compute: self.limits.code_time,
-            // A script says no more than it may hold.
-            // § one ewmweve2j.b@an5aq
-            text: self.limits.memory,
-        }
-    }
-
     /// Runs `f` with the engine and the script as it takes it, given `input`.
     fn with<T>(
         &self,
@@ -312,10 +359,8 @@ impl Loaded {
             source: &self.source,
             input,
             calls: &calls,
-            // § one nq6x404d6.a@0tycd
-            modules: (self.modules.iter())
-                .map(|(name, source)| (name.as_str(), &**source))
-                .collect(),
+            // § one nq6x404d6.a@8kfnx
+            modules: modules(&self.modules),
         };
         f(self.tongue.engine()?, &given).map_err(|e| Error::ConfigError(e.to_string()))
     }
@@ -324,7 +369,7 @@ impl Loaded {
     fn check(&self) -> Result<()> {
         let world = verbs::functions::without_a_run(self);
         let end = self.with(&Value::Null, |guest, script| {
-            guest.check(script, self.limits(), world)
+            guest.check(script, limits(self.limits), world)
         })?;
         match failures::Raised::default().ended(self, end, |_, _| {}) {
             Ok(_) => Ok(()),
@@ -342,11 +387,11 @@ impl Loaded {
         }
     }
 
-    // § one jf7z8nn5j@v8n62
+    // § one jf7z8nn5j@bsfhb
     /// Starts the script for a replay.
     fn start(&self, input: &Value, world: World) -> Result<(guestbox::Running, guestbox::Turn)> {
         self.with(input, |guest, script| {
-            guest.start(script, self.limits(), world)
+            guest.start(script, limits(self.limits), world)
         })
     }
 }

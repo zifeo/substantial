@@ -1,0 +1,2 @@
+main:2:22: Unknown global 'oder'; consider assigning to it first
+main:2:28: Expected this to be 'number', but got 'number?'

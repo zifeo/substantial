@@ -91,6 +91,44 @@ async def main(c, input):
 }
 
 #[test]
+fn the_definitions_are_written_and_the_files_of_another_kept() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name);
+    let read = |name: &str| std::fs::read_to_string(at(name)).unwrap();
+    let javascript = typed::<JavaScript>("(n: number) => number", "(text: string) => string");
+    let python = typed::<Python>("(n: int) -> int", "(text: str) -> str");
+
+    let file = python.write_types(&folder).unwrap();
+    assert_eq!(file, at("__builtins__.pyi"));
+    assert!(read("__builtins__.pyi").ends_with(&python.definitions()));
+    let file = javascript.write_types(&folder).unwrap();
+    assert_eq!(file, at("substantial-script.d.ts"));
+    assert!(read("substantial-script.d.ts").ends_with(&javascript.definitions()));
+    let settings: Value = serde_json::from_str(&read("jsconfig.json")).unwrap();
+    assert_eq!(settings["compilerOptions"]["checkJs"], json!(true));
+
+    // Its own file is written again, and the settings stay what their author made of them.
+    std::fs::write(at("jsconfig.json"), "{}").unwrap();
+    let more = javascript.types("declare const more: number;");
+    more.write_types(&folder).unwrap();
+    assert!(read("substantial-script.d.ts").ends_with(&more.definitions()));
+    assert_eq!(read("jsconfig.json"), "{}");
+    std::fs::remove_file(at("jsconfig.json")).unwrap();
+    more.write_types(&folder).unwrap();
+    assert!(!at("jsconfig.json").exists());
+
+    std::fs::write(at("__builtins__.pyi"), "mine: int\n").unwrap();
+    let refused = python.write_types(&folder).unwrap_err();
+    assert!(
+        matches!(refused, substantial::Error::ConfigError(_)),
+        "{refused}"
+    );
+    assert_eq!(read("__builtins__.pyi"), "mine: int\n");
+    let missing = python.write_types(at("nowhere")).unwrap_err();
+    assert!(matches!(missing, substantial::Error::Io(_)), "{missing}");
+}
+
+#[test]
 fn a_kit_gives_the_types_of_its_steps_and_functions() {
     let javascript = typed::<JavaScript>("(n: number) => number", "(text: string) => string");
     let python = typed::<Python>("(n: int) -> int", "(text: str) -> str");

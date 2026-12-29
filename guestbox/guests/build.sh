@@ -31,12 +31,17 @@ fetch() {
   done < "$1"
 }
 
-# § ar0x136wt.b@rawpm
+# The type checker of Luau is in the crate of its engine.
+built() {
+  case "$1" in luau-types) echo ../engines/luau/types.wasm ;; *) echo "../engines/$1/engine.wasm" ;; esac
+}
+
+# § ar0x136wt.b@4a1qm
 compare() {
   local sum
   # rustc gives other bytes on each system: a lockfile names the sources of a guest in Rust.
   [ ! -e "$1/Cargo.lock" ] || return 0
-  sum=$(digest "../engines/$1/engine.wasm")
+  sum=$(digest "$(built "$1")")
   if [ -n "${RECORD:-}" ]; then
     { grep -v " $1.wasm$" SHA256SUMS || true; echo "$sum  $1.wasm"; } | sort -k2 > dist/sums
     mv dist/sums SHA256SUMS
@@ -58,7 +63,7 @@ fetch sources
 for language in "${languages[@]}"; do
   engine "$language"
   cargo run --quiet --release --manifest-path ../prepare/Cargo.toml -- \
-    "dist/$language.raw.wasm" "../engines/$language/engine.wasm"
+    "dist/$language.raw.wasm" "$(built "$language")"
   compare "$language"
-  echo "$language: $(wc -c < "../engines/$language/engine.wasm") bytes"
+  echo "$language: $(wc -c < "$(built "$language")") bytes"
 done

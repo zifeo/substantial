@@ -26,7 +26,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           fail-on-cache-miss: true
-          path: &engines-path guestbox/engines/*/engine.wasm
+          path: &engines-path guestbox/engines/*/*.wasm
           key: &engines-key engines-${{ hashFiles('guestbox/guests/**', 'guestbox/prepare/**') }}
       - uses: jdx/mise-action@v5
         with:
@@ -59,7 +59,7 @@ jobs:
       - run: cargo clippy -p substantial --target wasm32-unknown-unknown --lib --example bounds --example edges --example failures --example receive_with_timeout --example same_loop --example same_saga --example same_schedule --example same_source --example shared_verbs --example sleep_then_step --example verbs -- -D warnings
       # Beside the workspace: the tool that makes the engines of the scripts.
       - run: cargo clippy --manifest-path guestbox/prepare/Cargo.toml -- -D warnings
-      # Git does not hold the engines of Python and of the shell, which their crates carry.
+      # Git does not hold every engine: the crates carry those of the cache.
       - run: cargo package --workspace --allow-dirty
       # Whatever the job's outcome: one cut at its limit would otherwise start from nothing each time.
       - &sccache-stats
@@ -111,9 +111,11 @@ jobs:
         run: |
           rustup target add wasm32-unknown-unknown
           guestbox/guests/build.sh
+          guestbox/guests/luau-types/native.sh "$GUESTBOX_SOURCES"
       - name: Test the engines alone, on Node's WebAssembly
         run: |
           GUEST=guestbox/engines/luau/engine.wasm node --test guestbox/guests/luau/test.mjs
+          GUEST=guestbox/engines/luau/types.wasm node --test guestbox/guests/luau-types/test.mjs
           GUEST=guestbox/engines/python/engine.wasm node --stack-size=3900 --test guestbox/guests/python/test.mjs
       - name: Check that git holds the same ones
         run: git diff --exit-code guestbox

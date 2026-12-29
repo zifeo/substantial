@@ -50,7 +50,7 @@ impl Image {
         let more = self.len.saturating_sub(memory.data_size(&store)) as u64;
         if more > 0 {
             let pages = more.div_ceil(memory.page_size(&store));
-            crate::running::at_once(memory.grow_async(&mut store, pages))?;
+            crate::cell::at_once(memory.grow_async(&mut store, pages))?;
         }
         for (at, part) in &self.parts {
             memory.write(&mut store, *at, part)?;

@@ -15,7 +15,7 @@ use crate::{Error, wasi};
 
 /// The engine of a language, ready to run any number of scripts at once. Cheap to clone.
 #[derive(Clone)]
-pub struct Guest(Arc<Loaded>);
+pub struct Guest(pub(crate) Arc<Loaded>);
 
 pub(crate) struct Loaded {
     pub(crate) linked: InstancePre<Held>,
@@ -126,7 +126,7 @@ impl Guest {
         self.begin(script, limits, world, false)
     }
 
-    // § one cyfygr4fc@z897n
+    // § one cyfygr4fc@d2har
     /// Says whether `script` would start: its modules compile, it loads, and it gives its entry, which
     /// is not called. Its end is `Done` with `null`, or what is wrong with it.
     pub fn check(&self, script: &Script<'_>, limits: Limits, world: World) -> Result<End, Error> {
@@ -142,7 +142,13 @@ impl Guest {
         world: World,
         check: bool,
     ) -> Result<(Running, Turn), Error> {
-        // § pd9bc33r0@5g3ye
+        self.holds(limits)?;
+        Running::start(&self.0, script, limits, world, check)
+    }
+
+    /// Whether `limits` leave room for anything.
+    pub(crate) fn holds(&self, limits: Limits) -> Result<(), Error> {
+        // § pd9bc33r0@zagbj
         if limits.memory < self.0.least {
             return Err(Error::Limits(format!(
                 "this guest holds {} bytes before any script, and the limit is {}",
@@ -155,7 +161,7 @@ impl Guest {
                 limits.compute
             )));
         }
-        Running::start(&self.0, script, limits, world, check)
+        Ok(())
     }
 }
 

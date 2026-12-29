@@ -114,4 +114,18 @@ So a script does not clean up after a cancel: the run ends cancelled whatever it
 
 ## Types
 
-**§ <a id="gymgpvmf8">gymgpvmf8</a> The runner gives the definitions of the verbs, the steps and the functions a script finds, its embedder's included, as text for a type checker, which stays out of the runner.**
+**§ <a id="gymgpvmf8">gymgpvmf8</a> ~~The runner gives the definitions of the verbs, the steps and the functions a script finds, its embedder's included, as text for a type checker, which stays out of the runner.~~**
+
+The checker stayed out while the only one was an editor's, a program beside the embedder's own. A script written by an agent has no editor, and its embedder wants to refuse a wrong one, or hand its mistakes back, before a run meets them. Luau's checker as an engine of Guestbox is one more engine, which a program may leave out. The successor is [d927pmp6q](#d927pmp6q).
+
+**§ <a id="d927pmp6q">d927pmp6q</a> The runner gives the definitions of the verbs, the steps and the functions a script finds, its embedder's included, as text, and checks a script against them where the program asks, so only a program that asks carries a type checker.**
+
+- (a) A check that a bound stops says so, and is never told as a script without mistakes.
+
+- (b) A script that names no types is checked as the function its program calls.
+
+An editor finds such definitions under a name and in a place of its own for each language: Python's checkers read only `__builtins__.pyi`, and JavaScript's check nothing without a setting. An author should not have to learn them.
+
+**§ <a id="vvx4gk76c">vvx4gk76c</a> The kit writes its definitions, in one call, where the editor of the scripts' language reads them, with the settings by which it checks the scripts.**
+
+- (a) A file that another wrote stays as it is: where it has the name of the definitions the call is refused, and where it has that of the settings they are its own.

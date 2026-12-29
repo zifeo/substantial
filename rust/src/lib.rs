@@ -65,6 +65,8 @@ macro_rules! runner {
         #[cfg(all(not(target_family = "wasm"), feature = $feature))]
         pub mod $module {
             pub use crate::script::{Function, Limits, StepFunction, StepOptions, $language};
+            #[cfg(feature = "luau-types")]
+            pub use crate::script::Mistake;
 
             /// What the scripts of an embedder find beside Substantial's verbs.
             pub type Kit = crate::script::Kit<$language>;

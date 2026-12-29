@@ -50,7 +50,7 @@ interface Context {
   waitUntil(holds: () => boolean, options?: { timeout?: number | null }): Promise<boolean>;
   handle(name: string, handler: (value: any) => void): void;
   handle(handlers: Record<string, (value: any) => void>): void;
-  iterate<S>(first: S, options?: { upgrade?: boolean }): AsyncGenerator<S, void, void>;
+  iterate<S = any>(first: any, options?: { upgrade?: boolean }): AsyncGenerator<S, void, void>;
   schedule(options?: { upgrade?: boolean }): AsyncGenerator<Date, void, void>;
   saga<T>(steps: (c: Context) => Promise<T>): Promise<T>;
   poll<T>(attempt: () => Promise<T | null | undefined>, options: { every: number; timeout: number }): Promise<T | undefined>;

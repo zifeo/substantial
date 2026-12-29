@@ -902,7 +902,7 @@ A script in Lua runs on [Luau](https://luau.org), the Lua that Roblox built to r
 
 A script reaches the verbs, what the program gives it, and the part of its language that a replay repeats: no clock, no chance, no file, no network. A loop is written as one and compresses itself. A bug names the script's line and blocks the run, which goes on once the script is corrected. `run.try_with(script.workflow("review"))` says beforehand whether a run accepts the correction, without running anything.
 
-`definitions()` gives the types of all a script finds, for the editor and the type checker of its language. More in [Scripts](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-32-scripts) and [the notes](https://github.com/zifeo/substantial/blob/main/docs/decisions/script-workflows.md).
+`kit.write_types("scripts")` writes the types of all a script finds beside the scripts, where their editor reads them. For Lua, `kit.check_types("review.lua", &source)`, with the feature `luau-types`, gives the mistakes of a script before anything runs, such as a step called by a wrong name, each with its line: what an agent needs to correct the script it wrote. More in [Scripts](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-32-scripts) and [the notes](https://github.com/zifeo/substantial/blob/main/docs/decisions/script-workflows.md).
 
 <p align="right"><a href="#top">back to top ↑</a></p>
 

@@ -33,6 +33,8 @@ wasm-runner = ["dep:cpu-time", "wasmtime/cranelift", "wasmtime/component-model",
 luau-runner = ["script-runner", "guestbox/luau"]
 javascript-runner = ["script-runner", "guestbox/javascript"]
 python-runner = ["script-runner", "guestbox/python"]
+# `Kit::check_types` of Luau, with the type checker of its language as an engine of its own.
+luau-types = ["luau-runner", "guestbox/luau-types"]
 # What they share, of no use alone.
 script-runner = ["dep:guestbox"]
 
