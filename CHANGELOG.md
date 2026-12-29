@@ -8,7 +8,19 @@ Release notes are also published on [GitHub Releases](https://github.com/zifeo/s
 
 ## [Unreleased]
 
-## [0.8.0] - 2026-12-30
+### Added
+
+- Each GitHub release holds the engines of Guestbox as files, with their notices, the types that an editor reads for a script, and the digest of every file.
+
+### Changed
+
+- Guestbox and its engines have the version of Substantial, in place of one of their own.
+
+### Fixed
+
+- `definitions()` of a kit of JavaScript or Python types `c.patched` as a value, which it is, and `c.cost` as a call to wait for. A Python script written by those types failed on `await c.patched(..)`.
+
+## [0.8.0] - 2026-12-29
 
 Substantial 0.8.0 runs workflows written as scripts in JavaScript and Python beside Lua, all in a sandbox of WebAssembly, and fixes runs that a large result, a retry or a passed budget could block or repeat.
 

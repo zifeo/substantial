@@ -29,13 +29,13 @@ interface Context {
   now(): Promise<Date>;
   random(): Promise<number>;
   uuid(): Promise<string>;
-  cost(): any;
+  cost(): Promise<any>;
   sleep(seconds: number): Promise<void>;
   sleepUntil(at: Date): Promise<void>;
   receive<T = any>(name: string, options?: { timeout?: number | null }): Promise<T>;
   send(chain: string, name: string, value?: any, options?: { id?: string | null }): Promise<void>;
   publish(key: string, value: any): void;
-  patched(id: string): Promise<boolean>;
+  patched(id: string): boolean;
   result<T = any>(chain: string, options?: { timeout?: number | null }): Promise<T>;
   child<T = any>(chain: string): Promise<Child<T>>;
   start<T = any>(

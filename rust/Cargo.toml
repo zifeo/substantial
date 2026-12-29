@@ -58,7 +58,7 @@ chrono-tz = "0.10.4"
 cpu-time = { version = "1", optional = true }
 crc16 = { version = "0.4", optional = true }
 futures = "0.3.31"
-guestbox = { version = "0.1.0", path = "../guestbox", optional = true }
+guestbox = { version = "0.8.1", path = "../guestbox", optional = true }
 hex = "0.4.3"
 prost = "0.14"
 rand = "0.10"
@@ -80,7 +80,7 @@ url = "2.5"
 wasmtime = { version = "52.0.1", default-features = false, features = ["runtime", "std"] }
 
 [build-dependencies]
-guestbox = { version = "0.1.0", path = "../guestbox", optional = true, features = ["compile"] }
+guestbox = { version = "0.8.1", path = "../guestbox", optional = true, features = ["compile"] }
 prost-build = "0.14"
 protox = "0.10"
 wasmtime = { version = "52.0.1", default-features = false, features = ["cranelift", "std"] }

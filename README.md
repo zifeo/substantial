@@ -2,16 +2,16 @@
 
 # Substantial
 
-Brokerless durable execution for Rust, Python and TypeScript.
+Brokerless durable execution for Rust, Python, Lua and TypeScript.
 
 Write a workflow as a plain async function. Substantial records the result of each step, so after a crash, a restart or a deploy the function picks up where it was, without running recorded steps again. A step cut before its record runs again, so a step runs at least once. Retries, sleeps of days and messages from the outside wait without holding a process. The only infrastructure is a store: memory, a directory, SQLite, Postgres, Redis or S3. No broker, no server.
 
 A workflow lives in one of two places, with the same verbs, stores and history in both:
 
-- **[With an SDK](#with-an-sdk)**, it is a function of your program, in Python, Rust or TypeScript, and changes with its deploy.
-- **[With a runner](#with-a-runner)**, it reaches your program later, as data: a script in Lua, JavaScript or Python that a person or an agent wrote, or a module compiled to WebAssembly. A Rust program runs it in a sandbox.
+- **[With an SDK](#with-an-sdk)**, it is a function of your program, in Python, Rust or TypeScript: to change it, you deploy the program.
+- **[With a runner](#with-a-runner)**, it reaches a Rust program as data, without a build: a script in Lua, JavaScript or Python that a person or an agent wrote, or a module compiled to WebAssembly. It runs in a sandbox.
 
-The example is the same everywhere below. An order: charge the customer, wait for the delivery address, wait out a delay, ship.
+Both sections below run the same order: charge the customer, wait for the delivery address, wait out a delay, ship.
 
 ## With an SDK
 
@@ -62,6 +62,7 @@ shipping a-42 to 1 rue du Lac, Lausanne
 
 - `charge` and `ship` are steps: their results are recorded, and the function, replayed from its first line at every wakeup, gets them back without running them again.
 - A step can be declared, as `charge` is with its retry of up to five attempts and an exponential backoff, or wrapped inline under a name, as `c.step("ship", ...)` does with `ship`, a plain function.
+- A step cut before its record runs again: pass `s.step_key()` to your payment provider as the idempotency key, so that the customer is charged once.
 - `c.receive("address")` takes the message the client sends with `run.send`. A message sent before the workflow asks for it waits in the store until the workflow takes it.
 - `c.sleep` is a durable timer: while it waits, the run is suspended and holds no process.
 - The worker runs the workflow; the client starts it, messages it and awaits its result. They can be the same process, as here, or many processes on many machines sharing the store. Leaving `async with` stops the worker, then closes the client.
@@ -184,7 +185,7 @@ Run it with `node checkout.ts`, in a package whose `type` is `module` (`npm pkg 
 
 ## With a runner
 
-A script holds the workflow alone. The program that runs it gives it its steps, here `charge` and `ship`, and the memory and the time it may take. In `checkout.lua`:
+A script holds the workflow alone. The program that runs it gives it its steps, here `charge` and `ship`, and sets the memory it may hold and the processor time it may take between two recorded calls. In `checkout.lua`:
 
 ```lua
 return function(c, input)
@@ -211,7 +212,7 @@ export default async (c, input) => {
 };
 ```
 
-A script of TypeScript is compiled to JavaScript first.
+The runner takes JavaScript: compile a script written in TypeScript before you give it to the program.
 
 </details>
 
@@ -234,7 +235,7 @@ async def main(c, input):
 <details>
 <summary>The Rust program that runs them</summary>
 
-For Lua, with the `luau-runner` feature:
+A `Kit` holds what the scripts may call and their limits. For Lua, with the `luau-runner` feature:
 
 ```rust
 use serde_json::json;
@@ -274,7 +275,7 @@ For the others, only the kit and the file change: `substantial::javascript`, wit
 
 </details>
 
-Each prints what the SDKs do, and any client may start these runs, message them and read their result. A script is corrected while its runs wait: a worker given the new text goes on with them, without a build. A workflow in Rust can also be [compiled to WebAssembly](#wasm-workflows) and loaded the same way. More in [Runners](#runners).
+Each prints the same lines from its steps as the SDKs, then the result as JSON, and any client may start these runs, message them and read their result. A script is corrected while its runs wait: restart the worker with the new text, and they go on, as long as it makes the calls they already recorded. A workflow in Rust can also be [compiled to WebAssembly](#wasm-workflows) and loaded the same way. More in [Runners](#runners).
 
 - [With an SDK](#with-an-sdk)
 - [With a runner](#with-a-runner)
@@ -330,13 +331,21 @@ uv add "substantial[postgres]"   # with Postgres stores, or: pip install "substa
 
 The `s3` extra adds aiohttp, which sends the requests of `s3://` stores, and botocore, which signs them. The `redis` extra adds redis-py, which Redis stores need, and the `postgres` extra asyncpg, which Postgres stores need. SQLite stores need nothing more.
 
-Rust 1.98 or later, with what the example uses:
+Rust 1.98 or later, with what the SDK example uses:
 
 ```sh
 cargo add substantial
 cargo add tokio --features macros,rt-multi-thread
 cargo add serde --features derive
 cargo add anyhow
+```
+
+For the example with a runner, in Lua:
+
+```sh
+cargo add substantial --features luau-runner
+cargo add tokio --features macros,rt-multi-thread
+cargo add anyhow serde_json
 ```
 
 The snippets below also use `chrono` for dates, `futures` to read the stream of `runs`, and `serde_json`.
@@ -356,7 +365,14 @@ deno add npm:substantial
 
 ## How to read the snippets
 
-The API is the same in every host: `snake_case` in Python and Rust, `camelCase` in TypeScript. The snippets below are Python, with Rust and TypeScript folded under each, and Lua for the code of a script. A script in JavaScript or Python has the verbs under the names of the TypeScript or Python SDK. Its steps are methods of `c`, so there are no inline ones, and `c.poll` takes the function that calls one, without a name before it. They sit inside a workflow unless they start from `sub` or `run`. The Rust ones also build as [Wasm workflows](#wasm-workflows), with declared steps in place of the inline ones. In Lua, a duration is a number of seconds and a verb is called with a colon.
+The API is the same in every host: `snake_case` in Python and Rust, `camelCase` in TypeScript. The snippets below are Python, with Rust and TypeScript folded under each, and Lua for the code of a script. A snippet sits inside a workflow unless it starts from `sub` or `run`. The Rust ones also build as [Wasm workflows](#wasm-workflows), with declared steps in place of the inline ones.
+
+A script has the verbs under the names of its language's SDK, and differs in four ways:
+
+- Its steps are methods of `c`, given by the program: there is no `c.step`, and `c.poll` takes the function that calls a step, without a name before it.
+- A duration is a number of seconds, or `minutes(n)`, `hours(n)`, `days(n)`. In Python, it may also be a `timedelta`.
+- In Lua, a verb is called with a colon, `c:sleep(5)`.
+- In JavaScript, `c.saga(async (c) => ..)` gives a `c` of its own, whose steps it undoes, and `c.continueAsNewTo(workflow, input)` goes on as another workflow.
 
 The library is imported as `s` (`import substantial as s`, `import * as s from "substantial"`, `use substantial as s;`): `s.` declares workflows and steps, and `c.`, the workflow's context, acts inside a run.
 
@@ -726,7 +742,7 @@ Every language opens every store with the same guarantees, so workers and client
 
 ## Runners
 
-An SDK runs the workflows of your own code. A runner takes one that arrives later, as data: a file, a row, a text an agent just wrote. It runs in a sandbox, within a memory and a time you set, on the same history as any workflow, so clients, messages, children and stores do not see the difference. Each runner is a feature of the Rust crate, off by default, and a worker may serve all of them at once.
+An SDK runs the workflows of your own code. A runner takes one that arrives later, as data: a file, a row, a text an agent just wrote. It runs in a sandbox, within the memory you set and the processor time you allow between two verbs that its run records, on the same history as any workflow, so clients, messages, children and stores do not see the difference. Each runner is a feature of the Rust crate, off by default, and a worker may serve all of them at once.
 
 | | [SDK](#with-an-sdk) | [Wasm runner](#wasm-workflows) | [Script runners](#scripts) |
 | --- | --- | --- | --- |
@@ -736,7 +752,7 @@ An SDK runs the workflows of your own code. A runner takes one that arrives late
 | Its steps are | functions beside it | functions of the module, which reach what the worker gives them | functions the worker gives |
 | It suits | the workflows of your product | large workflows shipped as projects of their own | one procedure written for one task, by a person or an agent |
 
-All have the verbs of the Rust host: steps with their retry and undo, side by side or not, sleeps, messages and handlers, children, `wait_until`, loops, continuations, polls, schedules, sagas, versions and cost. The tests run the same workflow in Rust, in Wasm and in each language of scripts, and have each go on from the history the others recorded.
+All have the verbs of the Rust host: steps with their retry and undo, side by side or not, sleeps, messages and handlers, children, `wait_until`, loops, continuations, polls, schedules, sagas, versions and cost. The tests compare them in pairs: a workflow in Lua or JavaScript with the same one in Rust, and one in Python with the same one in JavaScript, each going on from the history the other recorded. A Wasm workflow records the same events as the Rust one built from its source.
 
 ### Wasm workflows
 
@@ -811,7 +827,7 @@ return function(c, input)
 end
 ```
 
-The program says what its scripts find beside Substantial's verbs, here a step `sh`, and the memory and the processor time they run within. A step runs outside the sandbox, with the rights of the program: `sh` gives a script the whole machine, so give it only to scripts you trust. `agent`, which the script starts, is any workflow, of the program or of another. It needs the `luau-runner` feature:
+The program says what its scripts find beside Substantial's verbs, here a step `sh`, the memory they may hold and the processor time they may take between two verbs that a run records. A step runs outside the sandbox, with the rights of the program: `sh` gives a script the whole machine, so give it only to scripts you trust. `agent`, which the script starts, is any workflow, of the program or of another. It needs the `luau-runner` feature:
 
 ```rust
 use substantial::luau::{Kit, Limits};
@@ -827,6 +843,10 @@ let review = script.workflow("review");
 let worker = sub.worker((review.clone(), agent)).preset(s::Preset::Script).start()?;
 let run = sub.start(&review, serde_json::json!({ "turns": 3 })).await?;
 ```
+
+A script that arrives after its worker started runs within a workflow of the program's own, which takes the text from its input, makes a script of it with `Kit::script` and calls `script.run(c, input)`. One workflow then serves every script.
+
+The step `sh` above also needs the `process` feature of tokio.
 
 `c:saga` undoes the steps that a failure leaves behind, with the undo the program gives beside each, and `c:all` runs steps side by side:
 
@@ -858,7 +878,7 @@ In JavaScript and in Python, the workflow has the names of that language's host:
 export default async (c, input) => {
   const seat = await c.reserve_seat(input.show);
   await Promise.all([c.print_ticket(seat), c.send_receipt(input.email)]);
-  await c.waitUntil(() => false, { timeout: days(1) });
+  await c.sleep(days(1));
   return seat;
 };
 ```
@@ -876,7 +896,7 @@ async def main(c, input):
 
 The kit is the same, from `substantial::javascript` with the `javascript-runner` feature, or from `substantial::python` with `python-runner`. JavaScript runs on QuickJS-NG and Python on CPython with its standard library, the parts that need a file, a thread or a network left out. A script of TypeScript is compiled to JavaScript before the program gives it to the kit.
 
-Every script runs inside WebAssembly, in a sandbox that is a crate of its own, [Guestbox](https://github.com/zifeo/substantial/tree/main/guestbox): a flaw of a language's engine stays in the memory of the script.
+Every script runs inside WebAssembly, in a sandbox that is a crate of its own, [Guestbox](https://github.com/zifeo/substantial/tree/main/guestbox): a flaw of a language's engine stays in the memory of the script. A flaw of wasmtime, which runs the sandbox, would still reach the program: run the worker of hostile scripts in a virtual machine or gVisor.
 
 A script in Lua runs on [Luau](https://luau.org), the Lua that Roblox built to run the code of strangers. The syntax of Lua 5.1 is all a script needs, as in the examples here. What Luau adds is there for who wants it: `+=`, `continue`, text with values inside, and types that an editor checks, in a file named `.luau`.
 

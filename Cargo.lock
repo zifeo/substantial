@@ -1227,7 +1227,7 @@ dependencies = [
 
 [[package]]
 name = "guestbox"
-version = "0.1.0"
+version = "0.8.1"
 dependencies = [
  "cpu-time",
  "guestbox-javascript",
@@ -1243,19 +1243,19 @@ dependencies = [
 
 [[package]]
 name = "guestbox-javascript"
-version = "0.1.0"
+version = "0.8.1"
 
 [[package]]
 name = "guestbox-luau"
-version = "0.1.0"
+version = "0.8.1"
 
 [[package]]
 name = "guestbox-python"
-version = "0.1.0"
+version = "0.8.1"
 
 [[package]]
 name = "guestbox-shell"
-version = "0.1.0"
+version = "0.8.1"
 
 [[package]]
 name = "h2"
