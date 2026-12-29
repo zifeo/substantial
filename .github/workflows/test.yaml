@@ -115,7 +115,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      <<: *rust-env
+      RUSTC_WRAPPER: sccache
+      SCCACHE_CACHE_SIZE: 1G
+      CARGO_INCREMENTAL: 0
       JOBS: 4
       GUESTBOX_SOURCES: ${{ github.workspace }}/guestbox/guests/dist/sources
     defaults:
