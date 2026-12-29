@@ -31,7 +31,9 @@ test("a call suspends the script, and its answer goes on", () => {
 test("values cross as the native runner has them", () => {
   const same = { a: 1, b: [1, null, 2.5], c: {}, d: [], e: "é\u0000\"\\\n😀", f: true, g: -7, h: 1e300, i: 0.1 };
   assert.deepEqual(done("return input", same), same);
+  // § one qtna1qrs3.b@e47fb
   assert.equal(done("return input.missing == nil and input.x == nil and input.l[1] == null", { x: null, l: [null] }), true);
+  // § one qtna1qrs3.a@h6h6w
   assert.deepEqual(done("return { object(), {}, { b = 1, a = 2 } }"), [{}, [], { a: 2, b: 1 }]);
   assert.equal(done("return 2^53 - 1"), 2 ** 53 - 1);
   assert.equal(done("return -0.0"), 0);
@@ -42,6 +44,7 @@ test("values cross as the native runner has them", () => {
 test("a value JSON cannot hold is named, and where", () => {
   const says = (value) => failed(`return ${value}`).error.message;
   assert.equal(says("{ a = { print } }"), "the script returns a function, which is not JSON at a[1]");
+  // § one qtna1qrs3@bmj5h
   assert.equal(says("{ 1, x = 2 }"), "the script returns a table with both named fields and items");
   assert.equal(says("{ [1] = 1, [3] = 3 }"), "the script returns a list without its item 2");
   assert.equal(says("0/0"), "the script returns the number NaN");
@@ -165,6 +168,7 @@ test("the time and the chance are the embedder's, or refused", () => {
   assert.equal(typeof done("math.randomseed(3) return math.random(1, 6)"), "number");
 });
 
+// § one p1qc187cw@1nj5r
 test("a walk has the order of the keys, and refuses keys without one", () => {
   const walk = "local s = '' for k in %s do s ..= tostring(k) .. ' ' end return s";
   const table = "{ 5, 6, b = 1, a = 2, [true] = 3, [0.5] = 4 }";
@@ -175,7 +179,9 @@ test("a walk has the order of the keys, and refuses keys without one", () => {
   for (const values of ["{ [{}] = 1 }", "pairs({ [print] = 1 })"])
     assert.match(failed(walk.replace("%s", values)).error.message, /no order of their own/);
   assert.match(failed("return next({ [{}] = 1 })").error.message, /no order of their own/);
+  // § one c6z2qbtq0.a@vft1w
   assert.match(open().start(main("setmetatable({}, { __mode = 'k' })")).end.Failed.error.message, /weak references/);
+  // § one c6z2qbtq0@nv030
   assert.equal(done("return `{ {} } {print} {null}` .. tostring({})"), "table function nulltable");
 });
 

@@ -212,6 +212,26 @@ static uint64_t turn(void) {
     return give(out, len);
 }
 
+// Compiles every module, for a script that is checked: one that it never imports is wrong too.
+static bool check_modules(void) {
+    JSPropertyEnum *names;
+    uint32_t n, i = 0;
+    if (JS_GetOwnPropertyNames(cx, &names, &n, sources, JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY)) die("the modules");
+    for (; i < n; i++) {
+        const char *name = JS_AtomToCString(cx, names[i].atom);
+        if (load(cx, name, NULL, JS_UNDEFINED)) {
+            JS_FreeCString(cx, name);
+            continue;
+        }
+        JSValue wrong[2] = {JS_NewString(cx, name), JS_GetException(cx)};
+        JS_FreeCString(cx, name);
+        JS_FreeValue(cx, ask("fail_in", 2, wrong));
+        break;
+    }
+    JS_FreePropertyEnum(cx, names, n);
+    return i == n;
+}
+
 EXPORT("guest_start") uint64_t guest_start(const char *at, size_t len) {
     JS_UpdateStackTop(rt);
     JSValue given = JS_NewStringLen(cx, at, len);
@@ -220,8 +240,10 @@ EXPORT("guest_start") uint64_t guest_start(const char *at, size_t len) {
     JSValue name = JS_GetPropertyStr(cx, start, "name"), source = JS_GetPropertyStr(cx, start, "source");
     size_t n;
     const char *file = JS_ToCString(cx, name), *text = JS_ToCStringLen(cx, &n, source);
-    JSValue module[2];
-    if (start_module(file, text, n, module)) {
+    JSValue module[2], check = JS_GetPropertyStr(cx, start, "check");
+    if (JS_ToBool(cx, check) && !check_modules()) {
+        // It said what is wrong.
+    } else if (start_module(file, text, n, module)) {
         JS_FreeValue(cx, ask("run", 2, module));
     } else {
         JSValue e = JS_GetException(cx);

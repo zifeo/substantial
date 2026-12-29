@@ -40,7 +40,7 @@ pub use poll::Poll;
 pub use schedule::{Cron, Schedule};
 pub(crate) use step::{LiveAttempt, with_attempt};
 pub use step::{Step, charge, heartbeat, step_key};
-#[cfg(feature = "luau-runner")]
+#[cfg(feature = "script-runner")]
 pub(crate) use step::{failure, outcome, refusing};
 pub use var::Var;
 

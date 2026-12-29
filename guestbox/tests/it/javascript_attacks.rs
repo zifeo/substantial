@@ -41,7 +41,7 @@ fn no_script_passes_its_bounds() {
             .unwrap()
             .end
         {
-            Some(End::Stopped(bound)) => bound,
+            Some(End::Stopped { bound, .. }) => bound,
             other => panic!("{body}: {other:?}"),
         }
     };
@@ -85,7 +85,10 @@ fn a_recursion_without_end_stays_in_the_script() {
         let ran = run_with(&source, Value::Null, LIMITS, World::default());
         match ran.end() {
             End::Failed { .. } => {}
-            End::Stopped(Bound::Stack | Bound::Compute | Bound::Memory) => {}
+            End::Stopped {
+                bound: Bound::Stack | Bound::Compute | Bound::Memory,
+                ..
+            } => {}
             other => panic!("{body}: {other:?}"),
         }
     }
@@ -104,7 +107,7 @@ fn a_script_gives_no_more_text_than_its_bound() {
     ] {
         let source = format!("export default async (host) => {{ {body} }}");
         let ran = run_with(&source, Value::Null, limits, World::default());
-        assert_eq!(*ran.end(), End::Stopped(Bound::Text), "{body}");
+        assert_eq!(*ran.bound(), Bound::Text, "{body}");
     }
 }
 

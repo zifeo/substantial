@@ -3,7 +3,7 @@
   const parse = JSON.parse, write = JSON.stringify, NativeDate = Date, isSafeInteger = Number.isSafeInteger;
   // A script may replace any method it finds: what is kept here is reached by none.
   const waiting = Object.create(null), rests = [];
-  let next = 0, calls = "", dropped = "", end = null, sleeps = false;
+  let next = 0, calls = "", dropped = "", end = null, sleeps = false, checks = false;
   let file = "script", input, given, entry = (host) => host, main;
   const joined = (list, item) => (list === "" ? item : `${list},${item}`);
 
@@ -11,7 +11,7 @@
   const base64 = Function.prototype.call.bind(Bytes.prototype.toBase64);
   // What JSON would write as an empty object, or as one of its places.
   const unwritten = [Map, Set, WeakMap, WeakSet, Promise, Error, RegExp, getPrototypeOf(Bytes), DataView, ...web.unwritten];
-  // § one zdv5x0p53.a@eqhqj
+  // § one zdv5x0p53.a@cs6n6
   const crosses = (what) =>
     function (key, value) {
       const wrong = (kind) => {
@@ -48,7 +48,7 @@
     return `[${text}]`;
   };
 
-  // § one vzwgkqdvr.a@v12z6
+  // § one vzwgkqdvr.a@725md
   class Failure extends Error {
     #call = null;
     constructor({ kind, message, details }, call = null) {
@@ -69,7 +69,7 @@
   const make = (name, args) => {
     const id = next, text = all(name, args);
     next += 1;
-    calls = joined(calls, `{"id":${id},"name":${write(name)},"args":${text}}`);
+    calls = joined(calls, `{"id":${id},"name":${write(name)},"args":${text},"line":${lineOf(new Error())}}`);
     return [id, new Promise((resolve, reject) => { waiting[id] = { resolve, reject }; })];
   };
   const call = (name) => (...args) => {
@@ -85,7 +85,7 @@
     throw new Failure(answer.Err);
   };
 
-  // § vmfvkxbj3@7x1e2
+  // § vmfvkxbj3@6x2an
   Math.random = chance;
   const GivenDate = function (...args) {
     if (new.target === undefined) return new NativeDate(wallClock()).toString();
@@ -120,13 +120,13 @@
     process: { env: variables },
     // A timer is a call the embedder answers, or a script would wait for a clock that never moves.
     setTimeout(f, ms = 0, ...args) {
-      // § one vmfvkxbj3.b@xs9fz
+      // § one vmfvkxbj3.b@sjcza
       if (!sleeps) throw new TypeError("setTimeout needs the call `sleep`, which the embedder does not give");
       const [id, slept] = make("sleep", [ms / 1000]);
       slept.then(() => f(...args));
       return id + 1;
     },
-    // § qa8xwrndm@c7em5
+    // § qa8xwrndm@q4kc4
     clearTimeout(timer) {
       if (!waiting[timer - 1]) return;
       delete waiting[timer - 1];
@@ -146,7 +146,7 @@
     const line = from < 0 ? NaN : parseInt(stack.slice(from + file.length + 1), 10);
     return Number.isNaN(line) ? null : line;
   };
-  // § one vzwgkqdvr@t9tv3
+  // § one vzwgkqdvr@qfy3d
   const fail = (e) => {
     if (end !== null) return;
     const isError = e instanceof Error;
@@ -157,6 +157,7 @@
   const enter = async (ready) => {
     try {
       await ready?.();
+      if (checks) return void (end ??= '{"Done":null}');
       const value = await main(given, input);
       end ??= `{"Done":${toText(value, () => "the script's value")}}`;
     } catch (e) {
@@ -178,13 +179,14 @@
       Object.assign(variables, start.variables);
       file = start.name;
       input = start.input;
+      checks = start.check === true;
       // Before the script, whose first line may already have replaced what the embedder's prelude uses.
       try {
         given = entry(Object.freeze(host), { atRest: (f) => { rests[rests.length] = f; }, fail });
       } catch (e) {
         fail(e);
       }
-      return { name: file, source: start.source, modules: start.modules ?? {} };
+      return { name: file, source: start.source, modules: start.modules ?? {}, check: checks };
     },
     run(evaluated, module) {
       enter(async () => {
@@ -193,7 +195,7 @@
         if (typeof main !== "function") throw new TypeError("the script exports no default function");
       });
     },
-    // § one aqwp37e26@ft5av
+    // § one aqwp37e26@ta6tf
     again(text) {
       for (const id in waiting) delete waiting[id];
       end = null;
@@ -201,13 +203,20 @@
       enter();
     },
     fail,
+    // The error of the module `name`, whose line is none of the script's.
+    fail_in(name, e) {
+      file = name;
+      const line = lineOf(e), at = line === null ? "" : `:${line}`;
+      file = null;
+      fail(Object.assign(new SyntaxError(`${name}${at}: ${e.message}`), { stack: "" }));
+    },
     answer(text) {
       const { id, result } = parse(text);
       const waits = waiting[id];
       if (!waits) return;
       delete waiting[id];
       if ("Ok" in result) return waits.resolve(result.Ok);
-      // § one vzwgkqdvr.b@0xpvb
+      // § one vzwgkqdvr.b@ccewm
       waits.reject(new Failure(result.Err, id));
     },
     // Whether something an embedder's prelude does as the script rests lets it go on.

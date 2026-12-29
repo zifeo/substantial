@@ -1,6 +1,6 @@
 # Luau workflows
 
-A person or an agent that writes one workflow for one task wants to write it, run it and correct it, without a toolchain. A Wasm workflow ([Wasm workflows](wasm-workflows.md)) is compiled before it runs, which suits code published once and run many times. A script suits the other case: a source text is the workflow, and it runs as it is. Luau is chosen among the languages that embed in a Rust program: its calls suspend from inside a function, so a script waits without `async` or `await`, its types are written in the source and checked by its own tools, and its library builds into the program. The cost is a C++ compiler when the program is built, so the runner is the feature `luau-runner`, off by default.
+A person or an agent that writes one workflow for one task wants to write it, run it and correct it, without a toolchain. A Wasm workflow ([Wasm workflows](wasm-workflows.md)) is compiled before it runs, which suits code published once and run many times. A script suits the other case: a source text is the workflow, and it runs as it is. Luau is chosen among the languages that embed in a Rust program: its calls suspend from inside a function, so a script waits without `async` or `await`, and its types are written in the source and checked by its own tools. JavaScript and Python have runners of the same form, and what the three share is in [the script notes](script-workflows.md).
 
 The runner replays a script against the core as the host replays its own code, in the Rust host alone. The Python and TypeScript hosts already run source text.
 
@@ -36,15 +36,19 @@ A replay runs the code again, on another machine or another day. Whatever answer
 
 - (a) `require` gives the modules its embedder gives, by their exact names.
 
-- (b) The text of a table or a function is its type, without its address.
+- (b) ~~The text of a table or a function is its type, without its address.~~
 
-- (c) A table with weak references is refused.
+- (c) ~~A table with weak references is refused.~~
+
+The sandbox shows no address and refuses weak references: [guestbox:c6z2qbtq0](../../guestbox/docs/decisions/guests.md#c6z2qbtq0).
 
 That digit may differ between two machines, for `sin` or `exp` as for `x ^ y`, whose exact value no two libraries of a system owe each other.
 
 Luau walks a table by the places its keys have in memory. A table or a function used as a key is placed by its address, others at each replay, and it moves the keys around it: they stay moved once it is removed, so no look at a table tells whether its order is safe. A walk therefore follows an order of the keys themselves. Luau walks by itself, without a call the runner could take over, so the runner rewrites each `for .. in` of the source to go through its own function, the lines kept.
 
-**§ <a id="crjxjh8jy">crjxjh8jy</a> A walk gives the keys of a table in an order of their own, numbers then texts, whatever the table held before, and is an error for a table that has a table, a function or another object as a key.**
+**§ <a id="crjxjh8jy">crjxjh8jy</a> ~~A walk gives the keys of a table in an order of their own, numbers then texts, whatever the table held before, and is an error for a table that has a table, a function or another object as a key.~~**
+
+The sandbox promises it now, to every script of Luau it runs: [guestbox:p1qc187cw](../../guestbox/docs/decisions/guests.md#p1qc187cw).
 
 ## Loading
 
@@ -60,15 +64,19 @@ As for a Wasm workflow ([c53nbqaa7.a](wasm-workflows.md#c53nbqaa7)), the runner 
 
 Luau has one kind of table for a list and an object, and an empty one is neither. An empty table is read as a list, which is what a script most often means by it. An object read from JSON and emptied since stays an object, `object()` makes an empty one, and an input or a loop's state is always an object. A JSON null is `nil`, so a field that holds one is absent, as a script expects. Inside a list a `nil` would cut the list short, so there it is the value `null`.
 
-**§ <a id="w05vv0dbf">w05vv0dbf</a> A value crosses between a script and the runner as JSON, and one that JSON cannot hold is refused with its place in the value, as in every host ([z6zyx22ss](values.md#z6zyx22ss)).**
+**§ <a id="w05vv0dbf">w05vv0dbf</a> ~~A value crosses between a script and the runner as JSON, and one that JSON cannot hold is refused with its place in the value, as in every host ([z6zyx22ss](values.md#z6zyx22ss)).~~**
 
-- (a) An empty table is a list, unless it was read from a JSON object, made by `object()`, or stands as an input or a loop's state.
+- (a) ~~An empty table is a list, unless it was read from a JSON object, made by `object()`, or stands as an input or a loop's state.~~
 
-- (b) A null is `nil`, and `null` inside a list.
+- (b) ~~A null is `nil`, and `null` inside a list.~~
 
-- (c) A table with both named fields and items, or with a missing item, is refused.
+- (c) ~~A table with both named fields and items, or with a missing item, is refused.~~
 
-- (d) A whole number up to 2^53 - 1 is written as an integer.
+- (d) ~~A whole number up to 2^53 - 1 is written as an integer.~~
+
+How a table reads as JSON is the sandbox's to say: [guestbox:qtna1qrs3](../../guestbox/docs/decisions/guests.md#qtna1qrs3).
+
+**§ <a id="ee2w598yk">ee2w598yk</a> A value that JSON cannot hold is refused at the verb that a script gives it to, with its place in the value, as in every host ([z6zyx22ss](values.md#z6zyx22ss)), and an input or a loop's state is an object even empty.**
 
 ## Loops
 

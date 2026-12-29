@@ -8,6 +8,7 @@
 
 mod code;
 mod step;
+mod time;
 
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;

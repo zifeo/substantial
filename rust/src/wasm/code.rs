@@ -13,8 +13,9 @@ use serde_json::json;
 use wasmtime::component::{ComponentType, Lift, Linker, Lower, Resource, ResourceTable};
 use wasmtime::{Engine, Store, StoreContextMut, UpdateDeadline};
 
+use super::time::{CodeTime, Timed};
 use super::{ATTEMPT, CONTEXT, Module, PANICS, module_value, trapped};
-use crate::code_time::{CodeTime, Timed, recorded};
+use crate::code_time::recorded;
 use crate::error::{Error, Failure, Result};
 use crate::shared::cost::Budget;
 use crate::workflow::schedule::Fires;
@@ -343,7 +344,7 @@ impl CodeState {
 }
 
 impl Module {
-    // § c53nbqaa7@5dgr3
+    // § c53nbqaa7@vwpgt
     /// One replay of the module's workflow code within the run of `ctx`, given `input`: what the
     /// workflow of [`Module::workflow`] runs. A workflow of the embedder's own calls it to serve
     /// a Wasm workflow loaded after its worker started, such as the one its input names by digest: every

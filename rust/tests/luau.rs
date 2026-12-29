@@ -148,6 +148,7 @@ async fn a_replay_runs_the_code_again_and_no_step() {
     assert_eq!(plain.load(Ordering::SeqCst), 2);
 }
 
+// § one nq6x404d6@tjj12
 #[tokio::test]
 async fn a_script_reaches_nothing_but_what_it_is_given() {
     for gone in [
@@ -208,7 +209,7 @@ async fn a_walk_without_an_order_is_refused() {
             "{walk}: {error}"
         );
         assert!(
-            error.message.contains("no two replays order alike"),
+            error.message.contains("no order of their own"),
             "{walk}: {error}"
         );
     }
@@ -263,12 +264,13 @@ async fn values_cross_as_json_and_an_empty_list_stays_one() {
         let error = blocks(&kit(), &format!("\nreturn {value}")).await;
         assert_eq!(
             error.message,
-            format!("flow.luau:1: the workflow returns {why}")
+            format!("flow.luau:1: the script returns {why}")
         );
         assert_eq!(error.kind, "Json");
     }
 }
 
+// § one vx0hcm53y.b@gjd90
 #[tokio::test]
 async fn an_error_keeps_what_it_is_and_names_the_line_of_the_script() {
     let kit = Kit::new(LIMITS)
@@ -431,6 +433,7 @@ async fn a_script_past_its_bounds_blocks_its_run_alone() {
     );
 }
 
+// § one zzag4p3v4@ek9qq
 #[tokio::test]
 async fn a_function_given_to_wait_until_may_not_wait() {
     for verb in [
@@ -512,10 +515,7 @@ async fn a_walk_has_one_order_whatever_the_table_held() {
     let hidden = "local t = setmetatable({ [{}] = 1 }, { __metatable = { __iter = true } })
         for k in t do end";
     let error = blocks(&kit(), hidden).await;
-    assert!(
-        error.message.contains("no two replays order alike"),
-        "{error}"
-    );
+    assert!(error.message.contains("no order of their own"), "{error}");
 }
 
 #[tokio::test]
@@ -590,16 +590,22 @@ async fn what_has_no_end_is_stopped_by_a_bound() {
     ] {
         let error = blocks(&kit, &format!("{shared} {given}")).await;
         assert!(
-            error.message.contains("than the memory of the script"),
+            error.message.contains("more memory than its bound"),
             "{given}: {error}"
         );
     }
     let keys = "local inner = { [string.rep('x', 1e6)] = 1 } local l = {}
         for i = 1, 3000 do l[i] = inner end c:echo(l)";
     let error = blocks(&kit, keys).await;
-    assert!(error.message.contains("than the memory"), "{error}");
+    assert!(
+        error.message.contains("more memory than its bound"),
+        "{error}"
+    );
     let error = blocks(&kit, &format!("{shared} return t")).await;
-    assert!(error.message.contains("than the memory"), "{error}");
+    assert!(
+        error.message.contains("more memory than its bound"),
+        "{error}"
+    );
 }
 
 /// Its messages go to the next `receive`, and the error of a function that a stopped branch waited
@@ -748,6 +754,7 @@ async fn a_script_races_its_branches() {
 }
 
 /// The branches of `c:all` go on together, and end as the calls of the host's `try_join!` do.
+// § one xvqmavert.c@rkgef
 #[tokio::test]
 async fn branches_run_side_by_side() {
     let running = Arc::new(AtomicU32::new(0));
@@ -1203,6 +1210,7 @@ async fn an_embedder_gets_the_error_of_a_wait() {
     );
 }
 
+// § one ee2w598yk@mgeh9
 #[tokio::test]
 async fn what_a_script_gives_a_verb_is_checked() {
     for (call, told) in [
@@ -1403,7 +1411,7 @@ fn what_cannot_run_is_refused_before_any_run() {
         Ok(_) => panic!("{source:?} is not refused"),
     };
     let fine = "return function() end";
-    let compared = "return function(c, input) return input.kind == '__mode' and '__walk' end";
+    let compared = "return function(c, input) return input.kind == '__mode' end";
     kit().script("flow.luau", compared).unwrap();
     let named = kit().module("@kit/tools", "return 1");
     let requires = "return function() return require('@kit/tools') end";
@@ -1419,18 +1427,13 @@ fn what_cannot_run_is_refused_before_any_run() {
         (kit(), "\nerror('early')", "flow.luau:2: early"),
         (
             kit(),
-            "\nlocal meta = {} meta.__mode = 'v'",
-            "flow.luau:2: a table with weak references loses its entries when memory is collected, at another moment at each replay",
-        ),
-        (
-            kit(),
-            "\nlocal function __walk(t) return t end",
-            "flow.luau:2: __walk is the runner's own",
+            "\nsetmetatable({}, { __mode = 'v' })",
+            "flow.luau:2: a table with weak references loses its entries when memory is collected, at a moment no script can know",
         ),
         (
             kit(),
             "return 1",
-            "flow.luau:1: the script returns a number, not its workflow, a function(c, input)",
+            "flow.luau: the script returns a number, not its entry, a function(host, input)",
         ),
         (
             kit().step("sleep", nothing),

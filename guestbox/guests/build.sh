@@ -59,7 +59,7 @@ for language in "${languages[@]}"; do
   engine "$language"
   options=()
   [ ! -d "dist/$language.library" ] || options+=(--library "dist/$language.library")
-  cargo run --quiet --release --features prepare --bin guestbox-prepare -- \
+  cargo run --quiet --release --manifest-path ../prepare/Cargo.toml -- \
     "dist/$language.raw.wasm" "dist/$language.wasm" ${options[@]+"${options[@]}"}
   compare "$language"
   echo "$language: $(wc -c < "dist/$language.wasm") bytes"

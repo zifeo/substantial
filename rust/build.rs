@@ -28,6 +28,35 @@ fn main() {
         println!("cargo:rerun-if-changed={}", root.join(file).display());
     }
     precompile(&root);
+    #[cfg(feature = "script-runner")]
+    engines(&root);
+}
+
+/// Compiles the engines of the scripts' languages for the target, as the core: each is a guest of
+/// Guestbox with Substantial's verbs, which `guests/prepare.sh` makes.
+#[cfg(feature = "script-runner")]
+fn engines(root: &std::path::Path) {
+    let out = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
+    let target = std::env::var("TARGET").expect("TARGET");
+    let shipped = |language: &str| {
+        let path = root.join(format!("guests/{language}.wasm"));
+        println!("cargo:rerun-if-changed={}", path.display());
+        std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    };
+    let mut wasm: Vec<(&str, Vec<u8>)> = Vec::new();
+    if cfg!(feature = "luau-runner") {
+        wasm.push(("luau", shipped("luau")));
+    }
+    if cfg!(feature = "javascript-runner") {
+        wasm.push(("javascript", shipped("javascript")));
+    }
+    #[cfg(feature = "python-runner")]
+    wasm.push(("python", substantial_python_engine::WASM.to_vec()));
+    for (language, wasm) in wasm {
+        let compiled = guestbox::Guest::precompile_for(&wasm, &target, None);
+        let compiled = compiled.unwrap_or_else(|e| panic!("compile {language}: {e}"));
+        std::fs::write(out.join(format!("{language}.cwasm")), compiled).expect("write an engine");
+    }
 }
 
 /// Compiles the core for the target once, here, so that a process loads it without a compiler of

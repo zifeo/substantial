@@ -1,0 +1,18 @@
+[package]
+name = "guestbox-prepare"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+license = "MPL-2.0"
+repository = "https://github.com/zifeo/substantial"
+publish = false
+description = "Starts a guest of Guestbox once, with an embedder's prelude, and writes it back as it then stands"
+
+[dependencies]
+tokio = { version = "1", features = ["rt", "macros"] }
+wasmtime = { version = "=52.0.1", default-features = false, features = ["runtime", "std", "async", "gc", "gc-drc", "cranelift", "parallel-compilation"] }
+wasmtime-wasi = { version = "=52.0.1", default-features = false, features = ["p1"] }
+wasmtime-wizer = { version = "=52.0.1", default-features = false, features = ["wasmtime"] }
+
+# Its own: its dependencies ask for newer ones than the crates of the repository do.
+[workspace]

@@ -129,7 +129,12 @@ fn a_kept_script_is_within_its_bounds_at_each_call() {
         while let Some(turn) = running.again(&json!({})) {
             last = turn.end;
         }
-        assert_eq!(last, Some(End::Stopped(Bound::Memory)), "{}", language.name);
+        let bound = Bound::Memory;
+        assert!(
+            matches!(last, Some(End::Stopped { bound: b, .. }) if b == bound),
+            "{}",
+            language.name
+        );
     }
 }
 

@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 Release notes are also published on [GitHub Releases](https://github.com/zifeo/substantial/releases).
 
+## [Unreleased]
+
+### Added
+
+- In Rust, workflows written as scripts of JavaScript and of Python, with the features `javascript-runner` and `python-runner`: `javascript::Kit` and `python::Kit` are `luau::Kit` for their language, whose scripts have the verbs under the names of the TypeScript and Python hosts. JavaScript runs on QuickJS-NG, Python on CPython with its standard library.
+- [Guestbox](https://github.com/zifeo/substantial/tree/main/guestbox), the sandbox the scripts run in, is a crate of its own, for any program that runs scripts it did not write, in JavaScript, Python, Luau or a shell.
+
+### Changed
+
+- Luau scripts run inside WebAssembly instead of in the program, so a flaw of Luau's engine stays in the memory of the script. `luau-runner` no longer needs a C++ compiler. A script and its runs go on unchanged.
+- The words of some errors of a Luau script change, such as those of a table that no walk can order. A table with weak references is refused as `setmetatable` makes it, and no longer as the script loads.
+
 ## [0.7.0] - 2026-12-28
 
 Substantial 0.7.0 stores runs in SQLite and Postgres in every host, makes fewer and smaller store requests, tells a client why a run is blocked, and makes a Rust program almost half as large.

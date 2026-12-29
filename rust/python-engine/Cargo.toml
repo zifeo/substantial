@@ -1,0 +1,10 @@
+[package]
+name = "substantial-python-engine"
+version = "0.7.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "CPython in WebAssembly with Substantial's verbs, which the Python runner of `substantial` compiles"
+# `python.wasm` is built by `rust/guests/prepare.sh`, and too large for git.
+include = ["src/lib.rs", "python.wasm"]

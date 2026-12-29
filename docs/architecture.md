@@ -423,14 +423,14 @@ Measured with small values (an integer per step, an empty input):
 
 A Redis store performs the operations of every table above, each answer waiting for fsyncs on the primary and its replicas: its commands, latency, memory and failovers are in [Redis stores](redis.md).
 
-## The runners as a library of their own
+## The scripts and their sandbox
 
-The Rust host holds the runners. Each does two jobs: it runs a script in a sandbox, with a memory and a processor time, and it gives the script Substantial's verbs. The first job knows nothing of workflows, so it can leave the host as a crate of its own, under its own name, for any program that runs the code of others: an agent's tools, a rule engine, a plugin. This is the direction after 0.7.0, and Substantial then becomes its first user.
+A script runner does two jobs: it runs a script in a sandbox, with a memory and a processor time, and it gives the script Substantial's verbs. The first job knows nothing of workflows, so it is a crate of its own, [Guestbox](../guestbox/README.md), for any program that runs the code of others.
 
-- **What the crate holds.** The engines, the bounds, the values that cross, the functions the embedder gives, and the errors with the script's line. A script is a machine of turns: it starts with a source and an input, each turn gives back the calls it makes or its end, and the embedder answers them. The machine stops where it waits, so an embedder may drop it and replay it, or keep it.
-- **What stays in Substantial.** The verbs, the history, replays, sagas, and which calls are recorded.
-- **What it promises.** The same script with the same answers makes the same calls. A script reaches only what the embedder gives. No script passes its bounds, and none stops the program.
-- **What must hold before it is published.** Every engine runs in WebAssembly, or the crate says which one does not: Luau is linked natively today, so a memory bug of its C++ would reach the program. One suite of attacks runs on every engine, on Linux, macOS and Windows. An outside review reads the boundary, and there is an address for reporting a flaw.
+- **What Guestbox holds.** The engines, each a WebAssembly module, the bounds, the values that cross, the functions the embedder gives, and the errors with the script's line. A script is a machine of turns: it starts with a source and an input, each turn gives back the calls it makes or its end, and the embedder answers them.
+- **What Substantial holds**, in `rust/src/script`. The verbs, the history, replays, sagas, and which calls are recorded. `rust/src/script/preludes` gives each language the verbs in its own form, and `rust/guests/prepare.sh` bakes them into the engine.
+- **When an engine is compiled.** The build script of `substantial` compiles it for the target, as the core: the program holds no compiler. The engines of Luau and JavaScript are in the crate. Python's, twenty times larger, is in one of its own, `substantial-python-engine`.
+- **What a replay costs.** It starts the engine from its prepared memory, runs the script from its start, and drops it.
 
 ## Keeping this document true
 

@@ -91,10 +91,10 @@ struct State {
     /// cause, which the run's end carries as they are: a retry reads the failed step from them.
     step_failures: Vec<(Failure, Failure, layout::Value)>,
     /// Where a script raised the error that left it, and that error as text.
-    #[cfg(feature = "luau-runner")]
+    #[cfg(feature = "script-runner")]
     raised: Option<(String, String)>,
     /// Where a script made its last call.
-    #[cfg(feature = "luau-runner")]
+    #[cfg(feature = "script-runner")]
     called: Option<String>,
 }
 
@@ -150,9 +150,9 @@ impl Shared {
             code_failure: None,
             heard: 0,
             step_failures: Vec::new(),
-            #[cfg(feature = "luau-runner")]
+            #[cfg(feature = "script-runner")]
             raised: None,
-            #[cfg(feature = "luau-runner")]
+            #[cfg(feature = "script-runner")]
             called: None,
         };
         Arc::new(Self {
@@ -373,7 +373,7 @@ impl Shared {
         state.ended.insert(run);
     }
 
-    #[cfg(any(feature = "luau-runner", feature = "wasm-runner"))]
+    #[cfg(any(feature = "script-runner", feature = "wasm-runner"))]
     pub(crate) fn heard(&self) -> u64 {
         self.lock().heard
     }
@@ -422,14 +422,14 @@ impl Shared {
     }
 
     /// Notes that the script calls a verb at `place`.
-    #[cfg(feature = "luau-runner")]
+    #[cfg(feature = "script-runner")]
     pub(crate) fn called_at(&self, place: String) {
         self.lock().called = Some(place);
     }
 
     /// `message`, of a call the history does not hold, after the place of the script's last call.
     pub(crate) fn after_call(&self, message: String) -> String {
-        #[cfg(feature = "luau-runner")]
+        #[cfg(feature = "script-runner")]
         if let Some(place) = &self.lock().called {
             return format!("{place}: {message}");
         }
@@ -437,7 +437,7 @@ impl Shared {
     }
 
     /// Notes that `error` left a script at `place`, a file and a line.
-    #[cfg(feature = "luau-runner")]
+    #[cfg(feature = "script-runner")]
     pub(crate) fn raised_at(&self, error: &Error, place: String) {
         self.lock().raised = Some((error.to_string(), place));
     }
@@ -445,13 +445,13 @@ impl Shared {
     /// `message`, of the error `error` that ends or blocks the run, after the place of the script
     /// that raised it.
     pub(crate) fn placed(&self, error: &str, message: String) -> String {
-        #[cfg(feature = "luau-runner")]
+        #[cfg(feature = "script-runner")]
         if let Some((raised, place)) = &self.lock().raised
             && raised == error
         {
             return format!("{place}: {message}");
         }
-        #[cfg(not(feature = "luau-runner"))]
+        #[cfg(not(feature = "script-runner"))]
         let _ = error;
         message
     }
@@ -632,7 +632,7 @@ pub(crate) enum Answer {
 /// `InvalidArgument` for a call carrying a duration past `LONGEST_MS`.
 fn check_durations(call: &b::call::Call) -> Result<()> {
     use b::call::Call;
-    // § b60bm4szk@nwpja
+    // § b60bm4szk@1j0dx
     let durations: Vec<u64> = match call {
         Call::SleepMs(ms) => vec![*ms],
         Call::Wait(w) => w.timeout_ms.into_iter().collect(),

@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use cpu_time::ThreadTime;
 use rand_chacha::ChaCha20Rng;
 use rand_chacha::rand_core::SeedableRng;
-use wasmtime::ResourceLimiter;
+use wasmtime::{Memory, ResourceLimiter};
 
 use crate::turn::Bound;
 use crate::world::World;
@@ -24,6 +24,10 @@ pub(crate) struct Held {
     // § one bcpsx7j6g.a@7esq2
     /// The thread's processor time as the turn began.
     pub(crate) began: Duration,
+    /// The word that has the guest stop by itself once it is written, and what to write there.
+    pub(crate) watch: Option<(Memory, u32, u32)>,
+    /// Whether it was written in this turn.
+    pub(crate) warned: bool,
     /// What the last turn spent.
     pub(crate) spent: Duration,
     /// The bound that a trap below comes from, where the trap does not say it.
@@ -32,7 +36,7 @@ pub(crate) struct Held {
     pub(crate) chance: Option<ChaCha20Rng>,
     pub(crate) world: World,
     pub(crate) last_words: Vec<u8>,
-    // § one zdv5x0p53.b@7bv7m
+    // § one zdv5x0p53.b@mb0dx
     /// What it printed in this turn, kept here so that a bound does not take it along.
     pub(crate) printed: Vec<u8>,
     /// How long a text may be that the guest gives in one piece.
@@ -53,6 +57,8 @@ impl Held {
             memory_left,
             compute,
             began: now(),
+            watch: None,
+            warned: false,
             spent: Duration::ZERO,
             over: None,
             time: world.time.map(nanos),
@@ -109,7 +115,7 @@ impl Held {
                 Ok(true)
             }
             None => {
-                // § one pd9bc33r0.a@ern1b
+                // § one pd9bc33r0.a@nj2s1
                 // An error and no `false`: the script would see an allocation fail, and catch it.
                 self.over = Some(Bound::Memory);
                 wasmtime::bail!("the script asks for more memory than its bound")

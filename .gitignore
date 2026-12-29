@@ -30,3 +30,6 @@ logs
 target/
 node_modules/
 substantial-*.tgz
+
+# The engine of the Python runner, which rust/guests/prepare.sh makes.
+/rust/python-engine/python.wasm

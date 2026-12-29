@@ -16,6 +16,10 @@ Three ways were tried on 28 December 2026 before this one. eryx, a sandbox of CP
 
 - (d) If a script waits while no call of its own is left unanswered, then its turn ends it with an error that says so.
 
+An embedder takes a script from someone who should hear at once that it cannot run, and not at its first use.
+
+**§ <a id="cyfygr4fc">cyfygr4fc</a> An embedder may check a script without calling it: its modules compile, it loads, and it gives its entry, or the check says what is wrong and at which line.**
+
 A function called many times spends most of each call on its start, and a cache it fills is lost with it. A program that serves many customers wants the opposite, nothing passed from one call to the next. The embedder chooses, call by call.
 
 **§ <a id="aqwp37e26">aqwp37e26</a> When a script ended with its value, its embedder may call its function again with another input, and the function finds its globals and its modules as the calls before left them.**

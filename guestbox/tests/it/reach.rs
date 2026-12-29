@@ -32,6 +32,13 @@ fn first(bodies: [&str; 3], shell: &str, calls: &[&str], limits: Limits) -> Vec<
     turns
 }
 
+fn bound(turn: &Turn) -> &Bound {
+    match &turn.end {
+        Some(End::Stopped { bound, .. }) => bound,
+        other => panic!("{other:?}"),
+    }
+}
+
 fn done(turn: &Turn) -> &Value {
     match &turn.end {
         Some(End::Done(value)) => value,
@@ -52,7 +59,7 @@ fn what_a_script_printed_before_a_bound_comes_with_it() {
     ];
     let shell = "echo one; echo two; echo three >&2; while true; do :; done";
     for (language, turn) in first(bodies, shell, &[], limits) {
-        assert_eq!(turn.end, Some(End::Stopped(Bound::Compute)), "{language}");
+        assert_eq!(*bound(&turn), Bound::Compute, "{language}");
         assert_eq!(turn.printed, ["one", "two", "three"], "{language}");
     }
 }
@@ -70,7 +77,7 @@ fn a_script_that_prints_past_its_bound_ends_with_what_fits() {
     ];
     let shell = "while true; do echo 0123456; done";
     for (language, turn) in first(bodies, shell, &[], limits) {
-        assert_eq!(turn.end, Some(End::Stopped(Bound::Text)), "{language}");
+        assert_eq!(*bound(&turn), Bound::Text, "{language}");
         assert_eq!(turn.printed, ["0123456"; 125], "{language}");
     }
 }
@@ -164,4 +171,141 @@ fn a_kept_script_keeps_its_environment() {
     assert_eq!(*done(&turn), json!("011"));
     let anew = run_in(guest("javascript"), &script, LIMITS, World::default());
     assert_eq!(*anew.value(), json!("undefined1"));
+}
+
+#[test]
+fn a_script_is_checked_and_not_called() {
+    let script = |file: &'static str, source: &'static str, module: &'static str| Script {
+        name: file,
+        source,
+        input: &Value::Null,
+        calls: &["echo"],
+        modules: BTreeMap::from([("own", module)]),
+    };
+    let check = |language: &str, script: &Script<'_>| {
+        guest(language)
+            .check(script, LIMITS, World::default())
+            .unwrap()
+    };
+    let right = [
+        (
+            "javascript",
+            script(
+                "f.js",
+                "import x from 'own'; export default (host) => host.echo(x)",
+                "export default 1",
+            ),
+        ),
+        (
+            "luau",
+            script(
+                "f.luau",
+                "local x = require('own') return function(host) host:echo(x) end",
+                "return 1",
+            ),
+        ),
+        (
+            "python",
+            script(
+                "f.py",
+                "import own\nasync def main(host, input): await host.echo(own.x)",
+                "x = 1",
+            ),
+        ),
+        ("shell", script("f.sh", "echo | nothing", "")),
+    ];
+    for (language, script) in &right {
+        assert_eq!(
+            check(language, script),
+            End::Done(Value::Null),
+            "{language}"
+        );
+    }
+    let wrong = [
+        (
+            "javascript",
+            "f.js",
+            "\nexport default (",
+            "export default 1",
+            Some(2),
+            "",
+        ),
+        (
+            "javascript",
+            "f.js",
+            "\nnothing()",
+            "export default 1",
+            Some(2),
+            "nothing",
+        ),
+        (
+            "javascript",
+            "f.js",
+            "export const a = 1",
+            "export default 1",
+            None,
+            "no default function",
+        ),
+        (
+            "javascript",
+            "f.js",
+            "export default () => 1",
+            "\n)",
+            None,
+            "own:2: ",
+        ),
+        ("luau", "f.luau", "\nlocal = 1", "return 1", Some(2), ""),
+        ("luau", "f.luau", "\nnothing()", "return 1", Some(2), "nil"),
+        (
+            "luau",
+            "f.luau",
+            "return 1",
+            "return 1",
+            None,
+            "not its entry",
+        ),
+        (
+            "luau",
+            "f.luau",
+            "return function() end",
+            "\n)",
+            None,
+            "own:2: ",
+        ),
+        ("python", "f.py", "\nx = = 1", "x = 1", Some(2), ""),
+        ("python", "f.py", "\nnothing()", "x = 1", Some(2), "nothing"),
+        ("python", "f.py", "x = 1", "x = 1", None, "async def main"),
+        (
+            "python",
+            "f.py",
+            "async def main(host, input): pass",
+            "\n)",
+            None,
+            "(own, line 2)",
+        ),
+        ("shell", "f.sh", "if true; then", "", None, ""),
+    ];
+    for (language, file, source, module, line, said) in wrong {
+        match check(language, &script(file, source, module)) {
+            End::Failed { error, .. } => {
+                assert!(error.message.contains(said), "{source}: {error:?}");
+                assert!(line.is_none() || error.line == line, "{source}: {error:?}");
+            }
+            other => panic!("{source}: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn a_call_tells_its_line() {
+    let bodies = [
+        "const f = () => host.echo(1);\nawait Promise.resolve();\nawait f()",
+        "local f = function() return host:echo(1) end\nlocal go = coroutine.wrap(f)\ngo()",
+        " f = lambda: host.echo(1)\n await asyncio.sleep(0)\n await f()",
+    ];
+    let lines = first(bodies, "echo", &["echo", "sleep"], LIMITS);
+    for ((language, turn), line) in lines.iter().zip([Some(2), Some(2), Some(3), None]) {
+        let told = turn.calls.first().map(|call| call.line);
+        assert_eq!(told.unwrap_or_default(), line, "{language}");
+    }
 }

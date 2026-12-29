@@ -40,3 +40,5 @@ int push_source(lua_State* L, const char* name, const char* at, size_t n, bool o
 
 /// Pushes the table of what the prelude is given.
 void push_library(lua_State* L);
+/// The innermost line of the script where it is, whatever thread of `L` runs, 0 for none.
+int stopped_line(lua_State* L);

@@ -128,7 +128,7 @@ def origin_of(url):
     return parts.scheme, parts.netloc
 
 
-# § one hkmgvk9k6@n2njb
+# § one hkmgvk9k6@gpq1e
 async def fetch(
     url,
     method="GET",

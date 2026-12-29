@@ -138,7 +138,7 @@ impl Settings {
             commit_every: Duration::ZERO,
             shutdown_grace: seconds(if service { 25 } else { 5 }),
             claim_ttl: seconds(30),
-            // § one ry26kkc7v.b@rbatb
+            // § one ry26kkc7v.b@mwdvx
             claim_skew: seconds(5),
             max_idle: match (service, waiting_store) {
                 (false, _) => seconds(1),
@@ -157,7 +157,7 @@ impl Settings {
             dedup_window: days(7),
             step_timeout: minutes(5),
             retention: 30,
-            // § ksmvx2mfk@0kjtb
+            // § ksmvx2mfk@qc0n7
             blocked_initial: seconds(if service { 10 } else { 1 }),
             blocked_max: minutes(if service { 10 } else { 1 }),
             blocked_multiplier: 2.0,

@@ -12,6 +12,7 @@ env:
 jobs:
   # Apart from the tests so that both run at once: each builds the workspace its own way.
   rust-lint:
+    needs: engines
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env: &rust-env
@@ -21,6 +22,14 @@ jobs:
       CARGO_INCREMENTAL: 0
     steps:
       - uses: actions/checkout@v7
+      - &engines-restore
+        uses: actions/cache/restore@v6
+        with:
+          fail-on-cache-miss: true
+          path: &engines-path |
+            guestbox/guests/dist/*.wasm
+            rust/python-engine/python.wasm
+          key: &engines-key engines-${{ hashFiles('guestbox/guests/**', 'guestbox/prepare/**', 'rust/guests/**', 'rust/src/script/preludes/**') }}
       - uses: jdx/mise-action@v5
         with:
           version: ${{ env.MISE_VERSION }}
@@ -50,6 +59,8 @@ jobs:
       - run: cargo clippy -p substantial-wasm-sdk --target wasm32-unknown-unknown --all-targets -- -D warnings
       # The crate for wasm32 and its Wasm workflows: its other examples are native programs.
       - run: cargo clippy -p substantial --target wasm32-unknown-unknown --lib --example bounds --example edges --example failures --example receive_with_timeout --example same_loop --example same_saga --example same_schedule --example same_source --example shared_verbs --example sleep_then_step --example verbs -- -D warnings
+      # Beside the workspace: the tool that makes the engines of the scripts.
+      - run: cargo clippy --manifest-path guestbox/prepare/Cargo.toml -- -D warnings
       - run: cargo package --workspace
       # Whatever the job's outcome: one cut at its limit would otherwise start from nothing each time.
       - &sccache-stats
@@ -62,6 +73,50 @@ jobs:
         with:
           path: *sccache-path
           key: *sccache-key
+
+  # The engines of the scripts, built from their sources and compared with their recorded digests:
+  # Guestbox's guests, and those with Substantial's verbs, of which git holds all but Python's. The
+  # jobs that need them restore what this one saved.
+  engines:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      RUSTC_WRAPPER: sccache
+      SCCACHE_CACHE_SIZE: 1G
+      CARGO_INCREMENTAL: 0
+      JOBS: 4
+      GUESTBOX_SOURCES: ${{ github.workspace }}/guestbox/guests/dist/sources
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: rust uv aqua:mozilla/sccache
+      - run: uvx ruff@0.17.6 check guestbox/guests/python
+      - run: uvx ruff@0.17.6 format --check guestbox/guests/python
+      - uses: actions/cache@v6
+        id: engines
+        with:
+          path: *engines-path
+          key: *engines-key
+      - *sccache-restore
+      - uses: actions/cache@v6
+        if: steps.engines.outputs.cache-hit != 'true'
+        with:
+          path: |
+            guestbox/guests/dist/sources/*.tar.gz
+            guestbox/guests/dist/sources/*.tgz
+            guestbox/guests/dist/sources/*.zip
+          key: guestbox-sources-${{ hashFiles('guestbox/guests/sources', 'guestbox/guests/*/sources') }}
+      - name: Build the engines
+        if: steps.engines.outputs.cache-hit != 'true'
+        run: |
+          rustup target add wasm32-unknown-unknown
+          guestbox/guests/build.sh
+          rust/guests/prepare.sh
+      - name: Check that git holds the same ones
+        run: git diff --exit-code rust/guests guestbox/guests
+      - *sccache-save
 
   # The gate of the laws: pre-commit runs Silcrow's commit hook, but not its pre-push one, which
   # reads the refs git writes on stdin. Compares against the target, whose history it reads.
@@ -87,11 +142,13 @@ jobs:
           jq -e '.counts | .warnings == 0 and .drafts == 0' "$RUNNER_TEMP/silcrow.json" > /dev/null
 
   rust:
+    needs: engines
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env: *rust-env
     steps:
       - uses: actions/checkout@v7
+      - *engines-restore
       - uses: jdx/mise-action@v5
         with:
           version: ${{ env.MISE_VERSION }}
@@ -109,53 +166,17 @@ jobs:
       - *sccache-stats
       - *sccache-save
 
-  # Guestbox, a project of its own: its guests, built from their sources and compared with their
-  # recorded digests, then its tests with them.
-  guestbox:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    env:
-      RUSTC_WRAPPER: sccache
-      SCCACHE_CACHE_SIZE: 1G
-      CARGO_INCREMENTAL: 0
-      JOBS: 4
-      GUESTBOX_SOURCES: ${{ github.workspace }}/guestbox/guests/dist/sources
-    defaults:
-      run:
-        working-directory: guestbox
-    steps:
-      - uses: actions/checkout@v7
-      - uses: jdx/mise-action@v5
-        with:
-          version: ${{ env.MISE_VERSION }}
-          install_args: rust uv aqua:mozilla/sccache
-      - *sccache-restore
-      - uses: actions/cache@v6
-        with:
-          path: |
-            guestbox/guests/dist/sources/*.tar.gz
-            guestbox/guests/dist/sources/*.tgz
-            guestbox/guests/dist/sources/*.zip
-          key: guestbox-sources-${{ hashFiles('guestbox/guests/sources', 'guestbox/guests/*/sources') }}
-      - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-features --all-targets --locked -- -D warnings
-      - run: uvx ruff@0.17.6 check guests/python
-      - run: uvx ruff@0.17.6 format --check guests/python
-      - run: guests/build.sh
-      - run: substantial/prepare.sh
-      - run: cargo test --locked --workspace --features cross
-      - *sccache-stats
-      - *sccache-save
-
   # Rust and every direct dependency at the floors the Cargo.toml files declare, so a floor cannot
   # silently become wrong. Cargo resolves them with an unstable flag, which the bootstrap variable
   # allows on that toolchain, for this command alone.
   rust-floors:
+    needs: engines
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env: *rust-env
     steps:
       - uses: actions/checkout@v7
+      - *engines-restore
       - uses: jdx/mise-action@v5
         with:
           version: ${{ env.MISE_VERSION }}
@@ -177,8 +198,8 @@ jobs:
       - *sccache-stats
       - *sccache-save
 
-  # The host without the Wasm runner holds no compiler: the core compiled by the build script must
-  # load as it is, on each system. The stores that need no container alone, as macOS runs none.
+  # The host without the Wasm runner holds no compiler: the core and the engines of the scripts, compiled
+  # by the build script, must load as they are, on each system. The stores that need no container alone, as macOS runs none.
   rust-no-compiler:
     strategy:
       fail-fast: false
@@ -197,10 +218,10 @@ jobs:
       - name: Check that no compiler is linked
         shell: bash
         run: |
-          tree="$(cargo tree --locked -p substantial --no-default-features --features sqlite,testing -e normal --prefix none)"
+          tree="$(cargo tree --locked -p substantial --no-default-features --features sqlite,testing,luau-runner,javascript-runner -e normal --prefix none)"
           grep -q '^wasmtime ' <<< "$tree"
           if grep '^cranelift-codegen ' <<< "$tree"; then exit 1; fi
-      - run: cargo nextest run --locked -p substantial --no-default-features --features sqlite,testing --no-fail-fast
+      - run: cargo nextest run --locked -p substantial --no-default-features --features sqlite,testing,luau-runner,javascript-runner --no-fail-fast
       # Beside a program's own wasmtime, which turns on more of its features than the build script.
       - run: cargo test --locked -p substantial --no-default-features --features wasmtime/component-model-async --lib core::module
       - *sccache-stats

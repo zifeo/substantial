@@ -6,6 +6,8 @@ repos:
     rev: v6.0.0
     hooks:
       - id: check-added-large-files
+        # The engines of the scripts, as the core: `rust/guests/prepare.sh` makes them.
+        exclude: ^rust/guests/.*\.wasm$
         args:
           - --maxkb=768
       - id: check-ast

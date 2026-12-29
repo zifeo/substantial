@@ -155,6 +155,7 @@ end
 local function start(begin, embedder)
   name, sources = begin.name, begin.modules or {}
   given.variables = begin.variables or {}
+  given.named(name)
   local host = {}
   for _, method in ipairs(begin.functions or {}) do
     host[method] = turns.ask(method)
@@ -171,6 +172,12 @@ local function start(begin, embedder)
     end
     globals._G = nil
     given.close(native_running())
+    for module, text in begin.check and sources or {} do
+      local refused, at = given.source(module, text)
+      if at then
+        native_error(failure("SyntaxError", module .. ":" .. at .. ": " .. refused))
+      end
+    end
     local load, line = given.source(name, begin.source)
     if line then
       local refused = failure("SyntaxError", load)
@@ -180,6 +187,9 @@ local function start(begin, embedder)
     entry = load()
     if type(entry) ~= "function" then
       native_error("the script returns a " .. type(entry) .. ", not its entry, a function(host, input)", 0)
+    end
+    if begin.check then
+      return nil
     end
     return enter(main, begin.input)
   end)

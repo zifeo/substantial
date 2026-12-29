@@ -56,7 +56,7 @@ impl Handlers {
     }
 
     /// Adds `f`, a runner's own handler of `name`: what it refuses blocks the run.
-    #[cfg(any(feature = "luau-runner", feature = "wasm-runner"))]
+    #[cfg(feature = "wasm-runner")]
     pub(crate) fn of_code(
         mut self,
         name: &str,

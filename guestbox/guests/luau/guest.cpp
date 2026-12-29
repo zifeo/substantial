@@ -145,6 +145,19 @@ EXPORT("guest_free") void guest_free(void* at, size_t) {
 EXPORT("guest_panic") uint64_t guest_panic() {
     return uint64_t(uintptr_t(said)) << 32 | said_n;
 }
+/// Written where Luau keeps its interrupt, which it calls at the next turn of a loop or call.
+void interrupted(lua_State*, int gc) {
+    static const char WHY[] = "the script computes past its time";
+    if (gc < 0)
+        stop(WHY, sizeof WHY - 1);
+}
+
+EXPORT("guest_watch") uint64_t guest_watch() {
+    return uint64_t(uintptr_t(&lua_callbacks(state)->interrupt)) << 32 | uint32_t(uintptr_t(interrupted));
+}
+EXPORT("guest_line") uint32_t guest_line() {
+    return stopped_line(state);
+}
 EXPORT("guest_start") uint64_t guest_start(const char* at, size_t n) {
     return take(start, at, n);
 }

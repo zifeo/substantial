@@ -6,7 +6,7 @@ Brokerless durable execution for Rust, Python and TypeScript.
 
 Write a workflow as a plain async function. Substantial records the result of each step, so after a crash, a restart or a deploy the function picks up where it was, without running recorded steps again. A step cut before its record runs again, so a step runs at least once. Retries, sleeps of days and messages from the outside wait without holding a process. The only infrastructure is a store: memory, a directory, SQLite, Postgres, Redis or S3. No broker, no server.
 
-A Rust worker also runs workflows that arrive after its deploy: [compiled to WebAssembly](#wasm-workflows), or [written as Lua scripts](#lua-scripts) by a person or an agent. See [Runners](#runners).
+A Rust worker also runs workflows that arrive after its deploy: [compiled to WebAssembly](#wasm-workflows), or [written as scripts](#scripts) in Lua, JavaScript or Python by a person or an agent. See [Runners](#runners).
 
 An order: charge the customer, wait for the delivery address, wait out a delay, ship.
 
@@ -249,7 +249,7 @@ The Rust version of the workflow also compiles to WebAssembly, once `ship` is de
 - [Clients](#clients)
 - [Stores](#stores)
 - [Support by language and store](#support-by-language-and-store)
-- [Runners](#runners): [Wasm workflows](#wasm-workflows), [Lua scripts](#lua-scripts)
+- [Runners](#runners): [Wasm workflows](#wasm-workflows), [Scripts](#scripts)
 - [Workers](#workers)
 - [Polling and schedules](#polling-and-schedules)
 - [Loops and continue as new](#loops-and-continue-as-new)
@@ -301,7 +301,7 @@ cargo add anyhow
 
 The snippets below also use `chrono` for dates, `futures` to read the stream of `runs`, and `serde_json`.
 
-Redis, SQLite and Postgres stores each need the feature of their name: `cargo add substantial --features redis`, `sqlite` or `postgres`. The [Wasm runner](#wasm-workflows) needs the `wasm-runner` feature, which brings a compiler into the program. The [Lua runner](#lua-scripts) needs the `luau-runner` feature, lighter, and a C++ compiler to build it. `s3://` and `b3://` stores need the `s3` feature, on by default, which builds the AWS SDK: with only memory and directory stores, `cargo add substantial --no-default-features` leaves it out.
+Redis, SQLite and Postgres stores each need the feature of their name: `cargo add substantial --features redis`, `sqlite` or `postgres`. The [Wasm runner](#wasm-workflows) needs the `wasm-runner` feature, which brings a compiler into the program. The [script runners](#scripts) need the `luau-runner`, `javascript-runner` or `python-runner` feature, each with its engine compiled once, when your program is built. `s3://` and `b3://` stores need the `s3` feature, on by default, which builds the AWS SDK: with only memory and directory stores, `cargo add substantial --no-default-features` leaves it out.
 
 TypeScript, on Node 24 or later, or Deno, from [npm](https://www.npmjs.com/package/substantial):
 
@@ -662,7 +662,7 @@ Every language opens every store with the same guarantees, so workers and client
 | A step past its timeout or cancelled | stops at its `await`; a thread, at its next `s.heartbeat()` | stops at its `.await`; a thread, at its next `s::heartbeat()` | stops where it uses `s.stepSignal()` |
 | Tests on a virtual clock, and the replay tester | built in | the `testing` feature | built in |
 | [Wasm workflows](#wasm-workflows) | not supported | write and serve them | not supported |
-| [Lua scripts](#lua-scripts) | not supported | serve them, with the `luau-runner` feature | not supported |
+| [Scripts](#scripts) in Lua, JavaScript and Python | not supported | serve them, with the feature of each language | not supported |
 
 | Store | Shared by | Another process's start, message or cancel is seen | Written at each step | What to know |
 | --- | --- | --- | --- | --- |
@@ -688,15 +688,15 @@ Every language opens every store with the same guarantees, so workers and client
 
 A workflow is most often code of your worker, in one of the three languages, and changes with its deploy. A runner takes one that arrives later, as data: a file, a row, a text an agent just wrote. It runs in a sandbox, within a memory and a time you set, on the same history as any workflow, so clients, messages, children and stores do not see the difference. Each runner is a feature of the Rust crate, off by default, and a worker may serve all of them at once.
 
-| | Your worker's own code | [Wasm runner](#wasm-workflows) | [Lua runner](#lua-scripts) |
+| | Your worker's own code | [Wasm runner](#wasm-workflows) | [Script runners](#scripts) |
 | --- | --- | --- | --- |
-| A workflow is | a function in Rust, Python or TypeScript | a WebAssembly component | the text of a script |
+| A workflow is | a function in Rust, Python or TypeScript | a WebAssembly component | the text of a script, in Lua, JavaScript or Python |
 | It changes with | a deploy of the worker | a build of the module alone | an edit of the text |
-| Served by | a worker of its language | a Rust worker, feature `wasm-runner` | a Rust worker, feature `luau-runner` |
+| Served by | a worker of its language | a Rust worker, feature `wasm-runner` | a Rust worker, features `luau-runner`, `javascript-runner`, `python-runner` |
 | Its steps are | functions beside it | functions of the module, which reach what the worker gives them | functions the worker gives |
 | It suits | the workflows of your product | large workflows shipped as projects of their own | one procedure written for one task, by a person or an agent |
 
-Both runners have the verbs of the Rust host: steps with their retry and undo, side by side or not, sleeps, messages and handlers, children, `wait_until`, loops, continuations, polls, schedules, sagas, versions and cost. The tests run the same workflow in Rust, in Wasm and in Lua, and have each go on from the history the others recorded.
+All have the verbs of the Rust host: steps with their retry and undo, side by side or not, sleeps, messages and handlers, children, `wait_until`, loops, continuations, polls, schedules, sagas, versions and cost. The tests run the same workflow in Rust, in Wasm and in each language of scripts, and have each go on from the history the others recorded.
 
 ### Wasm workflows
 
@@ -754,9 +754,9 @@ Each replay and each step attempt runs in an instance of its own. A module that 
 
 A step is one declared with `#[s::step]` and listed in `export!`: `c.step` and `c.poll`, which take a closure, exist only natively, and `c.poll_step` polls a declared step. Any language with a component toolchain can target the world in `wit/`; the SDK is in Rust. A value JSON cannot hold, such as a NaN, is refused before it leaves the module, as in every host. The decisions are in [the Wasm workflow notes](https://github.com/zifeo/substantial/blob/main/docs/decisions/wasm-workflows.md).
 
-### Lua scripts
+### Scripts
 
-The Lua runner takes a workflow as the text of a script, without a compile step: a person or an agent writes one, runs it and corrects it while the run waits.
+A script runner takes a workflow as the text of a script, without a compile step: a person or an agent writes one, runs it and corrects it while the run waits. In Lua, whose calls wait without a word for it:
 
 ```lua
 return function(c, input)
@@ -771,7 +771,7 @@ return function(c, input)
 end
 ```
 
-The program says what its scripts find beside Substantial's verbs, here a step `sh`, and the memory and the processor time they run within. A step runs outside the sandbox, with the rights of the program: `sh` gives a script the whole machine, so give it only to scripts you trust. `agent`, which the script starts, is any workflow, of the program or of another. It needs the `luau-runner` feature, and a C++ compiler to build it:
+The program says what its scripts find beside Substantial's verbs, here a step `sh`, and the memory and the processor time they run within. A step runs outside the sandbox, with the rights of the program: `sh` gives a script the whole machine, so give it only to scripts you trust. `agent`, which the script starts, is any workflow, of the program or of another. It needs the `luau-runner` feature:
 
 ```rust
 use substantial::luau::{Kit, Limits};
@@ -812,11 +812,37 @@ let kit = Kit::new(limits)
     .step("send_receipt", send_receipt);
 ```
 
-The scripts run on [Luau](https://luau.org), the Lua that Roblox built to run the code of strangers. The syntax of Lua 5.1 is all a script needs, as in the examples here. What Luau adds is there for who wants it: `+=`, `continue`, text with values inside, and types that an editor checks, in a file named `.luau`.
+In JavaScript and in Python, the workflow has the names of that language's host:
 
-A script reaches the verbs, what the program gives it, and the part of Lua that a replay repeats: no clock, no chance, no coroutine, no file, no network. A loop is written as one and compresses itself. A bug names the script's line and blocks the run, which goes on once the script is corrected. `run.try_with(script.workflow("review"))` says beforehand whether a run accepts the correction, without running anything.
+```js
+export default async (c, input) => {
+  const seat = await c.reserve_seat(input.show);
+  await Promise.all([c.print_ticket(seat), c.send_receipt(input.email)]);
+  await c.waitUntil(() => false, { timeout: days(1) });
+  return seat;
+};
+```
 
-`definitions()` gives the types of all a script finds, for a type checker such as luau-lsp. More in [Luau scripts](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-32-luau-scripts) and [the Luau notes](https://github.com/zifeo/substantial/blob/main/docs/decisions/luau-workflows.md).
+```python
+import asyncio
+
+async def main(c, input):
+    async with c.saga():
+        seat = await c.reserve_seat(input["show"])
+        await c.charge(input["card"])
+    await asyncio.gather(c.print_ticket(seat), c.send_receipt(input["email"]))
+    return seat
+```
+
+The kit is the same, from `substantial::javascript` with the `javascript-runner` feature, or from `substantial::python` with `python-runner`. JavaScript runs on QuickJS-NG and Python on CPython with its standard library, the parts that need a file, a thread or a network left out. A script of TypeScript is compiled to JavaScript before the program gives it to the kit.
+
+Every script runs inside WebAssembly, in a sandbox that is a crate of its own, [Guestbox](https://github.com/zifeo/substantial/tree/main/guestbox): a flaw of a language's engine stays in the memory of the script.
+
+A script in Lua runs on [Luau](https://luau.org), the Lua that Roblox built to run the code of strangers. The syntax of Lua 5.1 is all a script needs, as in the examples here. What Luau adds is there for who wants it: `+=`, `continue`, text with values inside, and types that an editor checks, in a file named `.luau`.
+
+A script reaches the verbs, what the program gives it, and the part of its language that a replay repeats: no clock, no chance, no file, no network. A loop is written as one and compresses itself. A bug names the script's line and blocks the run, which goes on once the script is corrected. `run.try_with(script.workflow("review"))` says beforehand whether a run accepts the correction, without running anything.
+
+`definitions()` gives the types of all a script finds, for the editor and the type checker of its language. More in [Scripts](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-32-scripts) and [the notes](https://github.com/zifeo/substantial/blob/main/docs/decisions/script-workflows.md).
 
 <p align="right"><a href="#top">back to top ↑</a></p>
 
@@ -1481,7 +1507,7 @@ What each verb does to the store, its round trips, its failure behaviour and its
 | Tests on a virtual clock | [The testing guide](https://github.com/zifeo/substantial/blob/main/docs/testing.md) |
 | Store operations and monthly cost on S3 | [The architecture](https://github.com/zifeo/substantial/blob/main/docs/architecture.md) |
 | Why Wasm workflows work as they do | [The Wasm workflow notes](https://github.com/zifeo/substantial/blob/main/docs/decisions/wasm-workflows.md) |
-| Why Lua scripts work as they do | [The Luau notes](https://github.com/zifeo/substantial/blob/main/docs/decisions/luau-workflows.md) |
+| Why scripts work as they do | [The script notes](https://github.com/zifeo/substantial/blob/main/docs/decisions/script-workflows.md), and [those of Luau](https://github.com/zifeo/substantial/blob/main/docs/decisions/luau-workflows.md) |
 
 | Store URL | Credentials |
 | --- | --- |
@@ -1534,7 +1560,8 @@ The tests run against every store, S3 on a local RustFS, Redis on Valkey standal
 
 ```sh
 docker compose -f dev/compose.yaml up -d --wait
-cargo test --workspace --all-features  # with a C and a C++ compiler; or uv run pytest, or npm test
+guestbox/guests/build.sh && rust/guests/prepare.sh   # once, for the Python engine that git does not hold
+cargo test --workspace --all-features  # with a C compiler; or uv run pytest, or npm test
 ```
 
 `dev/stores.env` gives the tests of every host and `dev/cross` the URL and test credentials of each store; a variable set in the environment wins over its line there. The Rust tests of a Redis, SQLite or Postgres store need its feature. `cargo test -p substantial --no-default-features` runs the memory and directory stores alone, with no store to start.

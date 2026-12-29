@@ -12,6 +12,7 @@ A guest is a WebAssembly module, no component. It exports:
 | `guest_alloc(n) -> at`, `guest_free(at, n)` | For the texts that cross |
 | `guest_start(at, n) -> u64`, `guest_answer(at, n) -> u64` | One turn: a JSON text in, a JSON text out, given as `at << 32 | n` and freed by the host |
 | `guest_again(at, n) -> u64` | One turn too, for a script that ended with its value: its function, called with another input |
+| `guest_watch() -> u64`, `guest_line() -> u32` | May be left out. A word, as `at << 32 \| value`, that the host writes once a script is out of time, for the guest to trap at the script's next line; and the line where a script that trapped was, 0 for none |
 | `guest_panic() -> u64` | What the guest said before it trapped, never freed |
 | `wizer-initialize()` | Starts the engine, once, as the guest is prepared. It reads the embedder's prelude from `/embedder/prelude` where there is one |
 
@@ -24,6 +25,7 @@ What crosses:
 { "name": "flow.py", "source": "...", "input": {}, "calls": ["fetch"], "functions": ["hash"],
   "variables": { "REGION": "eu" },
   "modules": { "attr.__init__": "...", "attr.converters": "..." } }   // `variables` and `modules` may be left out
+// With `"check": true`, it loads the script, compiles its modules and calls nothing.
 // guest_answer
 { "id": 0, "result": { "Ok": 1 } }
 { "id": 0, "result": { "Err": { "kind": "Timeout", "message": "...", "details": {} } } }   // `details` may be left out
@@ -31,7 +33,7 @@ What crosses:
 { "input": {} }
 // what all three give
 {
-  "calls": [{ "id": 0, "name": "fetch", "args": ["https://..."] }],
+  "calls": [{ "id": 0, "name": "fetch", "args": ["https://..."], "line": 3 }],
   "dropped": [],     // ids of calls the script cancelled
   "end": null        // or { "Done": value }, or
                      // { "Failed": { "call": 0, "error": { "kind": "...", "message": "...", "line": 3 } } }
@@ -40,6 +42,7 @@ What crosses:
 ```
 
 - Ids count from 0, in the order the script made its calls, and go on from one call of its function to the next.
+- The `line` of a call is the script's own that makes it, or `null`.
 - `end.Failed.call` is the id of the call whose failure left the script uncaught, else `null`. `line` is a line of the script, or `null`.
 - A key may be left out where its value is `[]` or `null`.
 - Bytes are `{ "base64": ".." }`.

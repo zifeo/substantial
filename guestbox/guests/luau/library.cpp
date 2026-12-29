@@ -3,16 +3,30 @@
 #include <cstdlib>
 #include <cstring>
 #include <wasi/api.h>
+#include "lobject.h"
+#include "lstate.h"
 
 extern "C" __attribute__((import_module("guestbox"), import_name("function"))) uint64_t guestbox_function(const char* at, size_t n);
 
 namespace {
 
 int calls_made;
+/// The name of the script, whose lines its calls are said to come from, and the line of the last.
+std::string script;
+int last_line;
 
 void separate(std::string& list) {
     if (!list.empty())
         list += ',';
+}
+
+/// The innermost line of the source `name` where a thread is, 0 for none.
+int line_of(lua_State* thread, const char* name) {
+    lua_Debug at;
+    for (int level = 0; lua_getinfo(thread, level, "sl", &at); level++)
+        if (at.currentline > 0 && strcmp(at.short_src, name) == 0)
+            return at.currentline;
+    return 0;
 }
 
 /// Adds the name and the arguments of a request, the values from the first, to `out`. For one that JSON
@@ -39,6 +53,10 @@ int call(lua_State* L) {
     std::string request = "{\"id\":" + std::to_string(calls_made) + ",";
     if (int refused = add_request(L, request))
         return refused;
+    int line = line_of(L, script.c_str());
+    last_line = line ? line : last_line;
+    request.back() = ',';
+    request += "\"line\":" + (line ? std::to_string(line) : "null") + "}";
     separate(turn.calls);
     turn.calls += request;
     lua_pushinteger(L, calls_made++);
@@ -110,13 +128,16 @@ int source(lua_State* L) {
 /// that runs the turns, beside every branch, is nil to Luau.
 int line(lua_State* L) {
     lua_State* thread = lua_isnil(L, 1) ? L : lua_tothread(L, 1);
-    const char* name = luaL_checkstring(L, 2);
-    lua_Debug at;
-    for (int level = 0; lua_getinfo(thread, level, "sl", &at); level++)
-        if (at.currentline > 0 && strcmp(at.short_src, name) == 0) {
-            lua_pushinteger(L, at.currentline);
-            return 1;
-        }
+    int found = line_of(thread, luaL_checkstring(L, 2));
+    if (!found)
+        return 0;
+    lua_pushinteger(L, found);
+    return 1;
+}
+
+/// `named(name)`: the script is `name`.
+int named(lua_State* L) {
+    script = luaL_checkstring(L, 1);
     return 0;
 }
 
@@ -160,6 +181,7 @@ const luaL_Reg LIBRARY[] = {
     {"failed", failed},
     {"source", source},
     {"line", line},
+    {"named", named},
     {"metatable", metatable},
     {"clock", clock},
     {"chance", chance},
@@ -168,6 +190,21 @@ const luaL_Reg LIBRARY[] = {
 };
 
 } // namespace
+
+int stopped_line(lua_State* L) {
+    int line = 0;
+    // A thread that runs another is in the function that resumes it, whose first argument it is.
+    for (lua_State* at = L; at;) {
+        if (int found = line_of(at, script.c_str()))
+            line = found;
+        StkId first = at->ci->base;
+        bool resumes = at->ci != at->base_ci && ttisfunction(at->ci->func) && clvalue(at->ci->func)->isC && first < at->top &&
+            ttisthread(first) && thvalue(first) != at && thvalue(first)->isactive;
+        at = resumes ? thvalue(first) : nullptr;
+    }
+    // Out of the script's own code, as an embedder's prelude asks a condition, it is where it waits.
+    return line ? line : last_line;
+}
 
 void push_library(lua_State* L) {
     lua_newtable(L);

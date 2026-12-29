@@ -111,7 +111,13 @@ entry, host, main = None, None, None
 def call(name, *args):
     global count
     text = written(args)
-    calls.append(f'{{"id":{count},"name":{dumps(name)},"args":{text}}}')
+    line, frame = "null", sys._getframe(1)
+    while frame:
+        if frame.f_code.co_filename == file:
+            line = frame.f_lineno
+            break
+        frame = frame.f_back
+    calls.append(f'{{"id":{count},"name":{dumps(name)},"args":{text},"line":{line}}}')
     waiting[count] = future = Call(count)
     count += 1
     return future
@@ -237,7 +243,7 @@ def enter(input):
 
 
 def start(text):
-    global file, entry, host
+    global file, entry, host, end
     events._set_running_loop(loop)
     loop.now = None
     try:
@@ -247,6 +253,9 @@ def start(text):
         finder.give(given.get("modules") or {})
         loop.calls = given.get("calls") or ()
         os.environ.update(given.get("variables") or {})
+        if given.get("check"):
+            for name, (source, _) in finder.given.items():
+                compile(source, name, "exec", dont_inherit=True)
         run(given["source"], file, module)
         entry = getattr(module, "main", None)
         if not callable(entry):
@@ -256,7 +265,10 @@ def start(text):
             host = host_prelude(
                 host, types.SimpleNamespace(at_rest=rests.append, fail=fail)
             )
-        enter(given.get("input"))
+        if given.get("check"):
+            end = '{"Done":null}'
+        else:
+            enter(given.get("input"))
     except BaseException as e:
         fail(e)
     return turn()

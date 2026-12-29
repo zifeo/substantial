@@ -228,7 +228,7 @@ fn a_bound_ends_a_script_that_catches_everything() {
             text: 1 << 20,
         };
         each(bodies, limits, World::default, |language, ran| {
-            assert_eq!(*ran.end(), End::Stopped(bound.clone()), "{language}");
+            assert_eq!(*ran.bound(), bound, "{language}");
         });
     };
     ended(
@@ -266,7 +266,11 @@ fn a_recursion_without_end_never_reaches_the_program() {
     ];
     each(bodies, LIMITS, World::default, |language, ran| {
         match ran.end() {
-            End::Failed { .. } | End::Stopped(Bound::Stack) => {}
+            End::Failed { .. }
+            | End::Stopped {
+                bound: Bound::Stack,
+                ..
+            } => {}
             other => panic!("{language}: {other:?}"),
         }
     });
@@ -327,7 +331,7 @@ fn a_function_is_within_the_bounds_of_the_script() {
         " while True: host.busy()",
     ];
     each(bodies, limits, busy, |language, ran| {
-        assert_eq!(*ran.end(), End::Stopped(Bound::Compute), "{language}");
+        assert_eq!(*ran.bound(), Bound::Compute, "{language}");
     });
     let bodies = [
         "host.busy('x'.repeat(2 << 20))",
@@ -335,6 +339,47 @@ fn a_function_is_within_the_bounds_of_the_script() {
         " host.busy('x' * (2 << 20))",
     ];
     each(bodies, limits, busy, |language, ran| {
-        assert_eq!(*ran.end(), End::Stopped(Bound::Text), "{language}");
+        assert_eq!(*ran.bound(), Bound::Text, "{language}");
     });
+}
+
+#[test]
+fn a_bound_tells_the_line_of_a_script_of_luau() {
+    let slow = Limits {
+        compute: Duration::from_millis(100),
+        ..LIMITS
+    };
+    for (body, bound, line) in [
+        ("local n = 0\nwhile true do n += 1 end", Bound::Compute, 2),
+        (
+            "local go = coroutine.wrap(function()\n\nwhile true do end end)\ngo()",
+            Bound::Compute,
+            3,
+        ),
+        (
+            "\npcall(function() while true do pcall(function() end) end end)",
+            Bound::Compute,
+            2,
+        ),
+        (
+            "\nlocal s = string.rep('a', 4e6)\nstring.find(s, string.rep('a', 2e6) .. 'b', 1, true)",
+            Bound::Compute,
+            3,
+        ),
+        (
+            "local t = {}\nwhile true do\ntable.insert(t, string.rep('x', 1e6) .. #t) end",
+            Bound::Memory,
+            3,
+        ),
+    ] {
+        let source = format!("return function(host, input) {body}\nend");
+        let input = json!(null);
+        let script = script("flow.luau", &source, &input);
+        let ran = run_in(guest("luau"), &script, slow, World::default());
+        let end = End::Stopped {
+            bound,
+            line: Some(line),
+        };
+        assert_eq!(*ran.end(), end, "{body}");
+    }
 }

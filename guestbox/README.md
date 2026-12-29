@@ -56,7 +56,8 @@ The `fetch` of Python takes and gives what `httpx` does: `params`, `headers`, `j
 
 - **The time and the chance** are the ones `World` gives. Without them, reading the clock or a random number is an error that says so.
 - **Functions** of `World::function` answer at once, in the middle of a turn.
-- **A prelude** of the embedder, in the script's language, gives scripts another object than `host`. `guestbox-prepare --prelude` bakes it in.
+- **A prelude** of the embedder, in the script's language, gives scripts another object than `host`. `guestbox-prepare`, in [`prepare`](prepare), bakes it in.
+- **A check**, `Guest::check`, loads a script and calls nothing: it says what is wrong with one before its first use.
 
 ## Kept or started anew
 
@@ -92,7 +93,7 @@ The last argument is the least processor that will run it. `Guest::open` refuses
 
 ## The bounds
 
-`End` says how a script ended: `Done` with its value, `Failed` with the class, the message and the line of its error, or `Stopped` with the bound it passed. A script cannot catch a bound. Processor time counts from one answer to the next, and `answer_within` answers a call without giving new time.
+`End` says how a script ended: `Done` with its value, `Failed` with the class, the message and the line of its error, or `Stopped` with the bound it passed, and its line where the engine tells it, as Luau does. A script cannot catch a bound. Processor time counts from one answer to the next, and `answer_within` answers a call without giving new time.
 
 Threads of the program run any number of scripts at once. A turn runs on the thread that asks for it, on a stack of its own, and never waits.
 
@@ -106,11 +107,11 @@ Threads of the program run any number of scripts at once. A turn runs on the thr
 
 ## Substantial
 
-`substantial/` is the first embedder: workflows of [Substantial](../README.md) written as scripts, with its verbs, history and replays. `substantial/preludes/` gives each language the verbs under the names of its host, and a script of its Luau runner goes on unchanged.
+[Substantial](../README.md) is the first embedder: its script runners are workflows with its verbs, history and replays. Its preludes, in [`rust/src/script/preludes`](../rust/src/script/preludes), give each language the verbs under the names of its host.
 
 ```python
 import asyncio
-import json
+
 
 async def main(c, input):
     async with c.saga():
@@ -118,37 +119,18 @@ async def main(c, input):
         paid = await c.charge(input["card"], room["price"])
     async with asyncio.timeout(days(2)):
         await c.receive("arrived")
-    report = await c.sh("jq -r .name | sed 's/^/Guest: /'", {"stdin": json.dumps(paid)})
-    return report["stdout"]
+    return room
 ```
 
-`book_room`, `charge` and `sh` are steps of the embedder's `Kit`, the last one a shell in a sandbox of its own. The timeout of `asyncio` is a durable timer.
-
-`Kit::definitions` writes the types of all a script finds, the steps and the functions of the kit among them, for its editor: a `.d.ts`, a `__builtins__.pyi` or a `.d.luau`. `Kit::signature` gives a step its own type.
-
-```js
-export default /** @type {Workflow<{ city: string }>} */ (async (c, input) => {
-  const room = await c.book_room(input.city);
-  await c.sleep(days(1));
-});
-```
-
-```python
-async def main(c: Context, input: dict[str, str]):
-    room = await c.book_room(input["city"])
-```
-
-An embedder compiles a script of TypeScript to JavaScript before it gives it.
+`book_room` and `charge` are steps of the embedder's, and the timeout of `asyncio` is a durable timer.
 
 ## Working on it
 
 ```sh
 guests/build.sh                                  # the guests, from their sources: guests/README.md
-substantial/prepare.sh                           # the same with Substantial's preludes
-cargo test --workspace --features compile
+cargo test --features cross
 cargo run --release --features compile --example cost
 cargo run --release --features compile --example held
-cargo run --release -p guestbox-substantial --example replays
 ```
 
 The laws are in [docs/decisions](docs/decisions/promises.md), and `AGENTS.md` says how to change them.

@@ -40,6 +40,8 @@ struct Start {
     /// Files, by their path.
     #[serde(default)]
     modules: BTreeMap<String, String>,
+    #[serde(default)]
+    check: bool,
 }
 
 #[derive(Deserialize)]
@@ -136,6 +138,18 @@ fn run(shell: Bash, source: &str, input: Value) -> ExecutionHandle {
     shell.start_execution_with_options(format!("{seed}{source}"), options)
 }
 
+/// The end of a script that is read and not run.
+fn checked(source: &str) -> Value {
+    match bashkit::parser::Parser::new(source).parse() {
+        Ok(_) => json!({ "end": { "Done": null } }),
+        Err(e) => failed(e.to_string()),
+    }
+}
+
+fn failed(message: String) -> Value {
+    json!({ "end": { "Failed": { "call": null, "error": { "kind": "ShellError", "message": message, "line": null } } } })
+}
+
 impl Script {
     fn start(given: Start) -> Self {
         let mut session = SessionLimits::new();
@@ -223,7 +237,6 @@ impl Script {
 
     fn turn(&mut self) -> Value {
         loop {
-            let failed = |message: String| json!({ "end": { "Failed": { "call": null, "error": { "kind": "ShellError", "message": message, "line": null } } } });
             return match self.next() {
                 None if let Some((request, answer)) = self.http.next() => {
                     self.call(http::CALL, json!([request]), Waits::Request(answer))
@@ -320,7 +333,10 @@ unsafe extern "C" fn guest_free(at: *mut u8, len: usize) {
 unsafe extern "C" fn guest_start(at: *const u8, len: usize) -> u64 {
     // SAFETY: the caller's.
     let text = unsafe { std::slice::from_raw_parts(at, len) };
-    let given = serde_json::from_slice(text).expect("a start");
+    let given: Start = serde_json::from_slice(text).expect("a start");
+    if given.check {
+        return give(checked(&given.source).to_string());
+    }
     // SAFETY: one thread, and no turn is under way.
     let script = unsafe { (*(&raw mut SCRIPT)).insert(Script::start(given)) };
     give(script.turn().to_string())

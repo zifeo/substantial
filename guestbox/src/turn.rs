@@ -25,6 +25,9 @@ pub struct Call {
     pub id: u32,
     pub name: String,
     pub args: Vec<Value>,
+    /// The line of the script that makes it.
+    #[serde(default)]
+    pub line: Option<u32>,
 }
 
 /// A failure given to a script as an answer, which it can catch.
@@ -75,10 +78,14 @@ pub enum End {
         call: Option<u32>,
         error: Raised,
     },
-    // § one y7tw4rvkk@659ed
-    /// A bound ended it, whatever it wrote to catch errors.
+    // § one y7tw4rvkk@er0fr
+    /// A bound ended it, whatever it wrote to catch errors. `line` is where, for a language whose
+    /// engine tells it.
     #[serde(skip)]
-    Stopped(Bound),
+    Stopped {
+        bound: Bound,
+        line: Option<u32>,
+    },
 }
 
 /// An error as it left a script.
@@ -105,7 +112,7 @@ pub enum Bound {
 impl Turn {
     pub(crate) fn stopped(bound: Bound) -> Self {
         Self {
-            end: Some(End::Stopped(bound)),
+            end: Some(End::Stopped { bound, line: None }),
             ..Self::default()
         }
     }

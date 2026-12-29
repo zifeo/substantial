@@ -8,7 +8,7 @@ use wasmtime::{InstancePre, Module};
 use crate::engine::{TICK, engine};
 use crate::held::Held;
 use crate::running::Running;
-use crate::turn::{Script, Turn};
+use crate::turn::{End, Script, Turn};
 use crate::world::{Limits, World};
 use crate::{Error, wasi};
 
@@ -39,7 +39,7 @@ impl Guest {
         engine()?.precompile_module(wasm).map_err(refused)
     }
 
-    // § one vn4ytbqm6@m0txh
+    // § one vn4ytbqm6@yna3c
     /// As [`Guest::precompile`], for another machine: `target` is its triple, such as
     /// `x86_64-unknown-linux-gnu`, and `processor` the least one to run it, `x86-64-v2` to `v4`, or
     /// `None` for any of its architecture. [`Guest::open`] refuses the file on a lesser one. Another
@@ -67,8 +67,20 @@ impl Guest {
         Self::link(&module.map_err(refused)?)
     }
 
+    /// As [`Guest::open`], from memory, such as the bytes a program includes: each guest keeps a
+    /// copy of its own, where a file is shared.
+    ///
+    /// # Safety
+    ///
+    /// The bytes are those that [`Guest::precompile`] or [`Guest::precompile_for`] gave.
+    pub unsafe fn load(code: &[u8]) -> Result<Self, Error> {
+        // SAFETY: the caller's.
+        let module = unsafe { Module::deserialize(engine()?, code) };
+        Self::link(&module.map_err(refused)?)
+    }
+
     fn link(module: &Module) -> Result<Self, Error> {
-        // § one a7c11rtj9@z84e5
+        // § one a7c11rtj9@k7f82
         let linker = wasi::linker(module).map_err(refused)?;
         let linked = linker.instantiate_pre(module).map_err(refused)?;
         let memory = module.get_export("memory");
@@ -92,7 +104,26 @@ impl Guest {
         limits: Limits,
         world: World,
     ) -> Result<(Running, Turn), Error> {
-        // § pd9bc33r0@xgmhz
+        self.begin(script, limits, world, false)
+    }
+
+    // § one cyfygr4fc@z897n
+    /// Says whether `script` would start: its modules compile, it loads, and it gives its entry, which
+    /// is not called. Its end is `Done` with `null`, or what is wrong with it.
+    pub fn check(&self, script: &Script<'_>, limits: Limits, world: World) -> Result<End, Error> {
+        let (_, turn) = self.begin(script, limits, world, true)?;
+        turn.end
+            .ok_or_else(|| Error::Guest("a script that is checked waits".into()))
+    }
+
+    fn begin(
+        &self,
+        script: &Script<'_>,
+        limits: Limits,
+        world: World,
+        check: bool,
+    ) -> Result<(Running, Turn), Error> {
+        // § pd9bc33r0@2b55p
         if limits.memory < self.0.least {
             return Err(Error::Limits(format!(
                 "this guest holds {} bytes before any script, and the limit is {}",
@@ -105,7 +136,7 @@ impl Guest {
                 limits.compute
             )));
         }
-        Running::start(&self.0, script, limits, world)
+        Running::start(&self.0, script, limits, world, check)
     }
 }
 

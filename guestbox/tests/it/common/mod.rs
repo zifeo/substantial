@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use guestbox::{Call, End, Failure, Guest, Limits, Raised, Script, Turn, World};
+use guestbox::{Bound, Call, End, Failure, Guest, Limits, Raised, Script, Turn, World};
 use serde_json::{Value, json};
 
 pub const LIMITS: Limits = Limits {
@@ -75,6 +75,13 @@ impl Ran {
     pub fn error(&self) -> &Raised {
         match self.end() {
             End::Failed { error, .. } => error,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    pub fn bound(&self) -> &Bound {
+        match self.end() {
+            End::Stopped { bound, .. } => bound,
             other => panic!("{other:?}"),
         }
     }

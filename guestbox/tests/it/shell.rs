@@ -249,7 +249,7 @@ fn no_script_passes_its_bounds() {
         .unwrap()
         .end
     {
-        Some(End::Stopped(bound)) => bound,
+        Some(End::Stopped { bound, .. }) => bound,
         other => panic!("{source}: {other:?}"),
     };
     for endless in [

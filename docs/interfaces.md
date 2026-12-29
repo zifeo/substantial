@@ -1388,9 +1388,11 @@ sub.schedule(nightly, "nightly", Some(s::Cron::new("0 3 * * *", "Europe/Zurich")
 - **What it published.** `run.read("schedule")` returns `revision`, `cron`, `tz`, `backfill`, `last` (the last fired instant), `recent` (the last 10 fired, oldest first), `skipped` (`count`, `oldest` and `newest` skipped instant) and `next`, the instants as `2026-11-16T02:00:00.000Z`; it is published when a config applies, `next` included, and at each fire. A `schedule` message from anything else than `sub.schedule` must hold exactly these config fields, or the run is blocked with `InvalidArgument`.
 - **Cost.** A fire is one wakeup at its timer: the plan's step, the fire's published value and the body's own work ([Architecture](architecture.md#workflow-verbs)).
 
-## I-32 Luau scripts
+## I-32 Scripts
 
-In the Rust host, with the feature `luau-runner`, a workflow can be a script in Lua, run from its source by [Luau](https://luau.org): no compile step and no file. The syntax of Lua 5.1 is enough, and what Luau adds to it, types among them, is optional; what later versions of Lua added, such as `goto` or the operators on bits, is not there. The feature builds Luau into the program, so building needs a C++ compiler. Python and TypeScript run source text already, and have no such runner.
+In the Rust host, a workflow can be a script, run from its source: no compile step and no file. Each language is a feature and a module with a kit of the same form: `luau-runner` and `substantial::luau`, `javascript-runner` and `substantial::javascript`, `python-runner` and `substantial::python`. A script runs in the engine of its language, compiled to WebAssembly and then, once, by the build of the program: [Luau](https://luau.org), QuickJS-NG or CPython. Python and TypeScript run source text already, and have no such runner.
+
+What follows is written for Lua. The [other languages](#javascript-and-python) differ by the names and the forms of their verbs alone. For Lua, the syntax of Lua 5.1 is enough, and what Luau adds to it, types among them, is optional; what later versions of Lua added, such as `goto` or the operators on bits, is not there.
 
 ```rust
 use substantial::luau::{Kit, Limits, StepOptions};
@@ -1453,7 +1455,31 @@ end
 - **Bounds.** Past `memory`, for one replay, or past `code_time`, the processor time between two verbs that the run records, the run blocks with an error the script cannot catch, and the worker goes on. Verbs that record nothing, such as a `wait_until` that already holds, count together. A value that would take more than `memory` as JSON in the program is refused.
 - **Trying a change.** `run.try_with(script.workflow("review")).await?` replays the last run of a chain with the new code, without running a step or writing: `Trial::Same`, `Trial::Differs` with the call that differs and its line, or `Trial::Fails` with an error that would block the run. What the code does past the history, its end included, is its own and is not compared. It compares the arguments of steps, the inputs of children, and the values sent and published. It takes any workflow of the Rust host, whose own steps record no arguments to compare.
 
-The decisions are in [the Luau notes](decisions/luau-workflows.md).
+### JavaScript and Python
+
+A script of JavaScript is a module whose default export is the workflow, `export default async (c, input) => ..`. One of Python defines it as `async def main(c, input)`. The context has the names of the TypeScript host and of the Python host:
+
+| | JavaScript | Python |
+|---|---|---|
+| A step of the kit | `await c.charge(order)` | `await c.charge(order)` |
+| Side by side, the first | `Promise.all`, `Promise.race` | `asyncio.gather`, `TaskGroup`, `asyncio.wait` |
+| A loop | `for await (const state of c.iterate(first))` | `async for state in c.iterate(first)` |
+| A schedule | `for await (const at of c.schedule())` | `async for at in c.schedule()` |
+| A saga | `await c.saga(async (c) => ..)`, whose steps go through its own `c` | `async with c.saga():` |
+| A condition | `await c.waitUntil(() => .., { timeout })` | `await c.wait_until(lambda: .., timeout=..)` |
+| Durations | numbers of seconds, from `minutes(n)`, `hours(n)`, `days(n)` | `timedelta`, from the same, or numbers of seconds |
+| Times | `Date` | `datetime` with its time zone |
+| Ending the run failed | `throw new Fail(kind, message)` | `raise Fail(kind, message)` |
+| A failed verb | `catch (e)`, `e.kind`, `e.message`, `e.details` | `except Failure as e`, the same |
+| A module of the kit | `import x from "name"` | `import name` |
+| The log | `console.log`, `c.log.info` | `print`, `logging`, `c.log.info` |
+
+- `setTimeout`, `asyncio.sleep` and `asyncio.timeout` are durable timers.
+- A verb given up, as a task that Python cancels, is given up in the run: a `receive` given up takes no message.
+- A bug keeps the class of its error as its kind, such as `TypeError`, and a bound passed is `ScriptBound`.
+- Reading the clock or a chance otherwise than by `c.now()`, `c.random()` and `c.uuid()` is an error, as another answer at each replay would be.
+
+The decisions are in [the script notes](decisions/script-workflows.md), and those of Lua in [the Luau notes](decisions/luau-workflows.md).
 
 ## I-22 For implementers
 
