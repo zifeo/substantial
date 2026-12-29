@@ -143,7 +143,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          (cd assets && sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS" && mv "$RUNNER_TEMP/SHA256SUMS" .)
           published="$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name')"
           for file in assets/*; do
             if printf '%s\n' "$published" | grep -Fxq "$(basename "$file")"; then
@@ -152,6 +151,10 @@ jobs:
             fi
             gh release upload "$GITHUB_REF_NAME" "$file"
           done
+          # Of the files the release holds, which may be those of an earlier run.
+          gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[] | select(.name != "SHA256SUMS")
+            | "\(.digest | ltrimstr("sha256:"))  \(.name)"' > SHA256SUMS
+          gh release upload "$GITHUB_REF_NAME" SHA256SUMS --clobber
 
   crates-io:
     needs:

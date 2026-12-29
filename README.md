@@ -185,7 +185,7 @@ Run it with `node checkout.ts`, in a package whose `type` is `module` (`npm pkg 
 
 ## With a runner
 
-A script holds the workflow alone. The program that runs it gives it its steps, here `charge` and `ship`, and sets the memory it may hold and the processor time it may take between two calls. In `checkout.lua`:
+A script holds the workflow alone. The program that runs it gives it its steps, here `charge` and `ship`, and sets the memory it may hold and the processor time it may take between two recorded calls. In `checkout.lua`:
 
 ```lua
 return function(c, input)
@@ -350,7 +350,7 @@ cargo add anyhow serde_json
 
 The snippets below also use `chrono` for dates, `futures` to read the stream of `runs`, and `serde_json`.
 
-Redis, SQLite and Postgres stores each need the feature of their name: `cargo add substantial --features redis`, `sqlite` or `postgres`. The [Wasm runner](#wasm-workflows) needs the `wasm-runner` feature, which brings a compiler into the program. The [script runners](#scripts) need the `luau-runner`, `javascript-runner` or `python-runner` feature, each with its engine compiled once, when your program is built. `s3://` stores need the `s3` feature, on by default, which builds the AWS SDK: with only memory and directory stores, `cargo add substantial --no-default-features` leaves it out.
+Redis, SQLite and Postgres stores each need the feature of their name: `cargo add substantial --features redis`, `sqlite` or `postgres`. The [Wasm runner](#wasm-workflows) needs the `wasm-runner` feature, which brings a compiler into the program. The [script runners](#scripts) need the `luau-runner`, `javascript-runner` or `python-runner` feature, each with its engine compiled once, when your program is built. `s3://` and `b3://` stores need the `s3` feature, on by default, which builds the AWS SDK: with only memory and directory stores, `cargo add substantial --no-default-features` leaves it out.
 
 TypeScript, on Node 24 or later, or Deno, from [npm](https://www.npmjs.com/package/substantial):
 
@@ -742,7 +742,7 @@ Every language opens every store with the same guarantees, so workers and client
 
 ## Runners
 
-An SDK runs the workflows of your own code. A runner takes one that arrives later, as data: a file, a row, a text an agent just wrote. It runs in a sandbox, within the memory you set and the processor time you allow between two verbs, on the same history as any workflow, so clients, messages, children and stores do not see the difference. Each runner is a feature of the Rust crate, off by default, and a worker may serve all of them at once.
+An SDK runs the workflows of your own code. A runner takes one that arrives later, as data: a file, a row, a text an agent just wrote. It runs in a sandbox, within the memory you set and the processor time you allow between two verbs that its run records, on the same history as any workflow, so clients, messages, children and stores do not see the difference. Each runner is a feature of the Rust crate, off by default, and a worker may serve all of them at once.
 
 | | [SDK](#with-an-sdk) | [Wasm runner](#wasm-workflows) | [Script runners](#scripts) |
 | --- | --- | --- | --- |
@@ -827,7 +827,7 @@ return function(c, input)
 end
 ```
 
-The program says what its scripts find beside Substantial's verbs, here a step `sh`, the memory they may hold and the processor time they may take between two verbs. A step runs outside the sandbox, with the rights of the program: `sh` gives a script the whole machine, so give it only to scripts you trust. `agent`, which the script starts, is any workflow, of the program or of another. It needs the `luau-runner` feature:
+The program says what its scripts find beside Substantial's verbs, here a step `sh`, the memory they may hold and the processor time they may take between two verbs that a run records. A step runs outside the sandbox, with the rights of the program: `sh` gives a script the whole machine, so give it only to scripts you trust. `agent`, which the script starts, is any workflow, of the program or of another. It needs the `luau-runner` feature:
 
 ```rust
 use substantial::luau::{Kit, Limits};
