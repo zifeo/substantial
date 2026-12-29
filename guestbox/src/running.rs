@@ -8,8 +8,9 @@ use serde_json::Value;
 use wasmtime::{Instance, Memory, Store, Trap, TypedFunc, UpdateDeadline};
 
 use crate::Error;
-use crate::guest::Loaded;
+use crate::guest::{Loaded, refused};
 use crate::held::{Held, nanos, now};
+use crate::image::Image;
 use crate::turn::{Bound, End, Failure, Raised, Script, Turn};
 use crate::world::{Limits, World};
 
@@ -49,7 +50,7 @@ impl std::fmt::Debug for Running {
 
 /// Runs what waits for nothing outside: a guest runs on a stack of its own, and only wasmtime itself
 /// yields, as it collects the guest's exceptions, to be asked again at once.
-fn at_once<T>(run: impl Future<Output = T>) -> T {
+pub(crate) fn at_once<T>(run: impl Future<Output = T>) -> T {
     let mut run = std::pin::pin!(run);
     let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
     loop {
@@ -83,12 +84,62 @@ impl Running {
         };
         let text = serde_json::to_vec(&start);
         let text = text.map_err(|e| Error::Guest(e.to_string()))?;
+        let calls = script.calls.iter().map(|&name| name.to_owned()).collect();
+        let (mut running, instance) =
+            Self::open(loaded, limits, world.clone(), calls).map_err(refused)?;
+        let start = instance.get_typed_func(&mut running.store, "guest_start");
+        let turn = running.turn(&start.map_err(refused)?, &text, Duration::ZERO);
+        Ok((running, turn))
+    }
+
+    // § one rajfbdzkq@752x1
+    /// What the memory of a guest becomes as it loads `source`, the embedder's prelude.
+    pub(crate) fn embed(loaded: &Loaded, source: &str) -> Result<Image, Error> {
+        // The embedder's own code, which no bound is for.
+        let limits = Limits {
+            memory: usize::MAX,
+            compute: Duration::MAX,
+            text: usize::MAX,
+        };
+        let (mut running, instance) =
+            Self::open(loaded, limits, World::default(), BTreeSet::new()).map_err(refused)?;
+        let load = instance.get_typed_func::<(u32, u32), ()>(&mut running.store, "guest_prelude");
+        let load = load.map_err(|_| Error::Guest("it takes no prelude".into()))?;
+        let before = running.memory.data(&running.store).to_vec();
+        match at_once(running.load(&load, source.as_bytes())) {
+            Ok(()) => Ok(Image::between(&before, running.memory.data(&running.store))),
+            Err(e) => Err(Error::Prelude(match running.bound(&e) {
+                Bound::Engine(why) => why,
+                other => format!("{other:?}"),
+            })),
+        }
+    }
+
+    async fn load(
+        &mut self,
+        load: &TypedFunc<(u32, u32), ()>,
+        source: &[u8],
+    ) -> wasmtime::Result<()> {
+        let len = u32::try_from(source.len())?;
+        let at = self.alloc.call_async(&mut self.store, len).await?;
+        self.memory.write(&mut self.store, at as usize, source)?;
+        load.call_async(&mut self.store, (at, len)).await?;
+        self.free.call_async(&mut self.store, (at, len)).await
+    }
+
+    /// An instance of the guest as its scripts find it, no turn begun.
+    fn open(
+        loaded: &Loaded,
+        limits: Limits,
+        world: World,
+        calls: BTreeSet<String>,
+    ) -> wasmtime::Result<(Self, Instance)> {
         let engine = loaded.linked.module().engine();
-        let held = Held::new(limits.memory, limits.compute, world.clone());
+        let held = Held::new(limits.memory, limits.compute, world);
         let mut store = Store::new(engine, held);
         store.data_mut().text = limits.text;
         store.limiter(|held| held);
-        // § bcpsx7j6g@ntaax
+        // § bcpsx7j6g@a64k2
         store.set_epoch_deadline(1);
         store.epoch_deadline_callback(|mut store| {
             let held = store.data();
@@ -109,18 +160,17 @@ impl Running {
                 store.data_mut().warned = true;
                 return Ok(UpdateDeadline::Continue(GRACE));
             }
-            // § one bcpsx7j6g.b@5atfm
+            // § one bcpsx7j6g.b@tdq9x
             Ok(UpdateDeadline::Interrupt)
         });
         // § end bcpsx7j6g
-        let calls = script.calls.iter().map(|&name| name.to_owned()).collect();
-        let refused = |e: wasmtime::Error| Error::Guest(format!("{e:#}"));
-        let instance = at_once(loaded.linked.instantiate_async(&mut store)).map_err(refused)?;
-        let (mut running, start) =
-            Self::of(store, &instance, limits.text, calls).map_err(refused)?;
-        running.watch(&instance).map_err(refused)?;
-        let turn = running.turn(&start, &text, Duration::ZERO);
-        Ok((running, turn))
+        let instance = at_once(loaded.linked.instantiate_async(&mut store))?;
+        let mut running = Self::of(store, &instance, limits.text, calls)?;
+        if let Some(image) = &loaded.embedded {
+            image.restore(running.memory, &mut running.store)?;
+        }
+        running.watch(&instance)?;
+        Ok((running, instance))
     }
 
     fn of(
@@ -128,10 +178,9 @@ impl Running {
         instance: &Instance,
         text: usize,
         calls: BTreeSet<String>,
-    ) -> wasmtime::Result<(Self, TurnFunction)> {
+    ) -> wasmtime::Result<Self> {
         let memory = instance.get_memory(&mut store, "memory");
-        let start = instance.get_typed_func(&mut store, "guest_start")?;
-        let running = Self {
+        Ok(Self {
             memory: memory.ok_or_else(|| wasmtime::format_err!("it exports no memory"))?,
             alloc: instance.get_typed_func(&mut store, "guest_alloc")?,
             free: instance.get_typed_func(&mut store, "guest_free")?,
@@ -145,8 +194,7 @@ impl Running {
             waiting: BTreeSet::new(),
             failed: BTreeSet::new(),
             ended: None,
-        };
-        Ok((running, start))
+        })
     }
 
     /// Asks the guest which word stops it, if it has one.

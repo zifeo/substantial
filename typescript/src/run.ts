@@ -252,7 +252,7 @@ export class Run<O = unknown> {
       prefix: "",
       chain,
       name: checkSentName(name),
-      // § one h8wg39cct.a@smy7v
+      // § one h8wg39cct.a@k3d95
       value: jsonValue(encodeMessage(value)),
       // § one wtwx1e769.a@0hx4r
       id: id ?? ord,
@@ -458,7 +458,7 @@ export class Run<O = unknown> {
     const timedOut = () => this.#timedOut(timeout, blocked);
     // Cuts the whole wait at the deadline: the read or listing in flight is abandoned, and no
     // other starts.
-    // § hnjtggsx7@ezq0r
+    // § hnjtggsx7@1004c
     const cut = new AbortController();
     const expired = new Promise<never>((_, reject) => {
       cut.signal.addEventListener("abort", () => reject(cut.signal.reason), { once: true });
@@ -522,7 +522,7 @@ export class Run<O = unknown> {
     let unwatch: (() => void) | undefined;
     try {
       for (;;) {
-        // § y025f8qen@gnywp
+        // § y025f8qen@23aqd
         if (!same || ended === undefined) {
           // § y025f8qen.b@ztcw8
           const read = await this.#ended(last, head, signal);

@@ -1,3 +1,5 @@
 /target
 /guests/dist
-/substantial/dist
+# Too large for git, which holds the other two.
+/engines/python/engine.wasm
+/engines/shell/engine.wasm

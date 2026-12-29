@@ -331,14 +331,23 @@ new_module("guestbox").Failure = Failure
 
 def prepared():
     """Ends the preparation, once all of ours has run."""
-    global EMBEDDER, LIBRARY, host_prelude
-    if EMBEDDER is not None:
-        run(EMBEDDER, "prelude.py", new_module("prelude"))
-        host_prelude = sys.modules["prelude"].prelude
+    global LIBRARY
     # What a first script would pay for: the caches of the compiler.
     warm = "class A(Exception):\n    pass\nasync def main(host, input):\n    return f'{input}'\n"
     exec(compile(warm, "warm.py", "exec"), {})
-    del EMBEDDER, LIBRARY
+    del LIBRARY
+    settled()
+
+
+def settled():
     linecache.clearcache()
     gc.collect()
     gc.freeze()
+
+
+def embed(source):
+    global host_prelude
+    module = new_module("prelude")
+    run(source, "prelude.py", module)
+    host_prelude = module.prelude
+    settled()

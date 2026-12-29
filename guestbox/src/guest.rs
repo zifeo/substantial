@@ -7,6 +7,7 @@ use wasmtime::{InstancePre, Module};
 
 use crate::engine::{TICK, engine};
 use crate::held::Held;
+use crate::image::Image;
 use crate::running::Running;
 use crate::turn::{End, Script, Turn};
 use crate::world::{Limits, World};
@@ -20,9 +21,11 @@ pub(crate) struct Loaded {
     pub(crate) linked: InstancePre<Held>,
     /// The bytes an instance holds before its script.
     pub(crate) least: usize,
+    /// What the embedder's prelude made of its memory.
+    pub(crate) embedded: Option<Image>,
 }
 
-fn refused(e: wasmtime::Error) -> Error {
+pub(crate) fn refused(e: wasmtime::Error) -> Error {
     Error::Guest(format!("{e:#}"))
 }
 
@@ -39,7 +42,7 @@ impl Guest {
         engine()?.precompile_module(wasm).map_err(refused)
     }
 
-    // § one vn4ytbqm6@yna3c
+    // § one vn4ytbqm6@6b1nn
     /// As [`Guest::precompile`], for another machine: `target` is its triple, such as
     /// `x86_64-unknown-linux-gnu`, and `processor` the least one to run it, `x86-64-v2` to `v4`, or
     /// `None` for any of its architecture. [`Guest::open`] refuses the file on a lesser one. Another
@@ -89,7 +92,23 @@ impl Guest {
         let least = memory.minimum().checked_mul(memory.page_size());
         let least = least.and_then(|least| usize::try_from(least).ok());
         let least = least.ok_or_else(|| Error::Guest("its memory is larger than any".into()))?;
-        Ok(Self(Arc::new(Loaded { linked, least })))
+        Ok(Self(Arc::new(Loaded {
+            linked,
+            least,
+            embedded: None,
+        })))
+    }
+
+    /// This guest with a prelude of the embedder's, in the language of its scripts, which gives each
+    /// of them another object than `host`. It is loaded here, once: every script starts from what it
+    /// left. A guest that has one gets this one in its place.
+    pub fn with_prelude(&self, source: &str) -> Result<Self, Error> {
+        let image = Running::embed(&self.0, source)?;
+        Ok(Self(Arc::new(Loaded {
+            linked: self.0.linked.clone(),
+            least: image.len(),
+            embedded: Some(image),
+        })))
     }
 
     /// The least memory a script of this guest needs, in bytes.
@@ -123,7 +142,7 @@ impl Guest {
         world: World,
         check: bool,
     ) -> Result<(Running, Turn), Error> {
-        // § pd9bc33r0@2b55p
+        // § pd9bc33r0@5g3ye
         if limits.memory < self.0.least {
             return Err(Error::Limits(format!(
                 "this guest holds {} bytes before any script, and the limit is {}",

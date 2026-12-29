@@ -30,9 +30,9 @@ wasm-runner = ["dep:cpu-time", "wasmtime/cranelift", "wasmtime/component-model",
 # The script runners: workflows run from their source, in Luau (`substantial::luau`), JavaScript
 # (`substantial::javascript`) or Python (`substantial::python`), each in a sandbox of WebAssembly. The
 # engine of a language is compiled once, by the build script.
-luau-runner = ["script-runner"]
-javascript-runner = ["script-runner"]
-python-runner = ["script-runner", "dep:substantial-python-engine"]
+luau-runner = ["script-runner", "guestbox/luau"]
+javascript-runner = ["script-runner", "guestbox/javascript"]
+python-runner = ["script-runner", "guestbox/python"]
 # What they share, of no use alone.
 script-runner = ["dep:guestbox"]
 
@@ -83,7 +83,6 @@ wasmtime = { version = "52.0.1", default-features = false, features = ["runtime"
 guestbox = { version = "0.1.0", path = "../guestbox", optional = true, features = ["compile"] }
 prost-build = "0.14"
 protox = "0.10"
-substantial-python-engine = { version = "0.7.0", path = "python-engine", optional = true }
 wasmtime = { version = "52.0.1", default-features = false, features = ["cranelift", "std"] }
 
 [target.'cfg(not(target_family = "wasm"))'.dev-dependencies]

@@ -1560,7 +1560,7 @@ The tests run against every store, S3 on a local RustFS, Redis on Valkey standal
 
 ```sh
 docker compose -f dev/compose.yaml up -d --wait
-guestbox/guests/build.sh && rust/guests/prepare.sh   # once, for the Python engine that git does not hold
+guestbox/guests/build.sh   # once, for the engines of Python and of the shell, which git does not hold
 cargo test --workspace --all-features  # with a C compiler; or uv run pytest, or npm test
 ```
 

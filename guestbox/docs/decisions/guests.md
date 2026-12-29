@@ -20,7 +20,7 @@ A program is often built on another machine than the ones it runs on, whose proc
 
 An engine starts slowly: CPython takes some 200 ms. Each guest is therefore started once at its build and its memory written back into the module, so an instance begins with the engine and its library loaded.
 
-**§ <a id="ctwxsj6re">ctwxsj6re</a> An embedder may give a guest a prelude in the script's language, which turns the bare calls into the functions its scripts see. The prelude is loaded once, when the guest is prepared.**
+**§ <a id="rajfbdzkq">rajfbdzkq</a> An embedder may give a guest a prelude in the script's language, which turns the bare calls into the functions its scripts see. The prelude is loaded once, before any script, and each script starts from what it left.**
 
 A prelude is a convenience and no barrier. A script may find its way to the bare calls behind it, so the embedder refuses there what a script must not do.
 

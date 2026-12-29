@@ -26,10 +26,8 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           fail-on-cache-miss: true
-          path: &engines-path |
-            guestbox/guests/dist/*.wasm
-            rust/python-engine/python.wasm
-          key: &engines-key engines-${{ hashFiles('guestbox/guests/**', 'guestbox/prepare/**', 'rust/guests/**', 'rust/src/script/preludes/**') }}
+          path: &engines-path guestbox/engines/*/engine.wasm
+          key: &engines-key engines-${{ hashFiles('guestbox/guests/**', 'guestbox/prepare/**') }}
       - uses: jdx/mise-action@v5
         with:
           version: ${{ env.MISE_VERSION }}
@@ -61,7 +59,7 @@ jobs:
       - run: cargo clippy -p substantial --target wasm32-unknown-unknown --lib --example bounds --example edges --example failures --example receive_with_timeout --example same_loop --example same_saga --example same_schedule --example same_source --example shared_verbs --example sleep_then_step --example verbs -- -D warnings
       # Beside the workspace: the tool that makes the engines of the scripts.
       - run: cargo clippy --manifest-path guestbox/prepare/Cargo.toml -- -D warnings
-      # Git does not hold the engine of Python, which its crate carries.
+      # Git does not hold the engines of Python and of the shell, which their crates carry.
       - run: cargo package --workspace --allow-dirty
       # Whatever the job's outcome: one cut at its limit would otherwise start from nothing each time.
       - &sccache-stats
@@ -75,9 +73,8 @@ jobs:
           path: *sccache-path
           key: *sccache-key
 
-  # The engines of the scripts, built from their sources and compared with their recorded digests:
-  # Guestbox's guests, and those with Substantial's verbs, of which git holds all but Python's. The
-  # jobs that need them restore what this one saved.
+  # The engines of the scripts, built from their sources and compared with their recorded digests. Git
+  # holds two of them. The jobs that need them restore what this one saved.
   engines:
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -92,7 +89,7 @@ jobs:
       - uses: jdx/mise-action@v5
         with:
           version: ${{ env.MISE_VERSION }}
-          install_args: rust uv aqua:mozilla/sccache
+          install_args: node rust uv aqua:mozilla/sccache
       - run: uvx ruff@0.17.6 check guestbox/guests/python
       - run: uvx ruff@0.17.6 format --check guestbox/guests/python
       - uses: actions/cache@v6
@@ -114,9 +111,12 @@ jobs:
         run: |
           rustup target add wasm32-unknown-unknown
           guestbox/guests/build.sh
-          rust/guests/prepare.sh
+      - name: Test the engines alone, on Node's WebAssembly
+        run: |
+          GUEST=guestbox/engines/luau/engine.wasm node --test guestbox/guests/luau/test.mjs
+          GUEST=guestbox/engines/python/engine.wasm node --stack-size=3900 --test guestbox/guests/python/test.mjs
       - name: Check that git holds the same ones
-        run: git diff --exit-code rust/guests guestbox/guests
+        run: git diff --exit-code guestbox
       - *sccache-save
 
   # The gate of the laws: pre-commit runs Silcrow's commit hook, but not its pre-push one, which

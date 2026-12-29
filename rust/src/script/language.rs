@@ -29,29 +29,31 @@ pub(super) mod sealed {
 pub trait Language: sealed::Spoken + Send + Sync + 'static {}
 impl<L: sealed::Spoken + Send + Sync + 'static> Language for L {}
 
-/// The engine of a language as the build script compiled it, for this process.
+/// The engine of a language as the build script compiled it, for this process, with its prelude.
 macro_rules! engine {
-    ($file:literal) => {{
+    ($file:literal, $prelude:literal) => {{
         static ENGINE: OnceLock<std::result::Result<Guest, String>> = OnceLock::new();
         ENGINE.get_or_init(|| {
             let compiled = include_bytes!(concat!(env!("OUT_DIR"), "/", $file));
             // SAFETY: the bytes come from this build's script, which `Guest::precompile_for` gave them.
-            unsafe { Guest::load(compiled) }.map_err(|e| e.to_string())
+            let engine = unsafe { Guest::load(compiled) };
+            let engine = engine.and_then(|engine| engine.with_prelude(include_str!($prelude)));
+            engine.map_err(|e| e.to_string())
         })
     }};
 }
 
 impl Tongue {
-    // § one h5zz26e34@pkx3p
+    // § one h5zz26e34@0fd1h
     /// Its engine, with the verbs of Substantial, loaded once for the process.
     pub(super) fn engine(self) -> Result<&'static Guest> {
         let engine = match self {
             #[cfg(feature = "javascript-runner")]
-            Self::JavaScript => engine!("javascript.cwasm"),
+            Self::JavaScript => engine!("javascript.cwasm", "preludes/javascript.js"),
             #[cfg(feature = "luau-runner")]
-            Self::Luau => engine!("luau.cwasm"),
+            Self::Luau => engine!("luau.cwasm", "preludes/luau.luau"),
             #[cfg(feature = "python-runner")]
-            Self::Python => engine!("python.cwasm"),
+            Self::Python => engine!("python.cwasm", "preludes/python.py"),
         };
         engine.as_ref().map_err(|e| Error::Module(e.clone()))
     }

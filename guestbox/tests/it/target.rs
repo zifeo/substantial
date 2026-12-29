@@ -4,7 +4,7 @@ use guestbox::Guest;
 
 /// The smallest guest: the contract alone.
 fn wasm() -> Vec<u8> {
-    let path = format!("{}/guests/dist/luau.wasm", env!("CARGO_MANIFEST_DIR"));
+    let path = format!("{}/engines/luau/engine.wasm", env!("CARGO_MANIFEST_DIR"));
     std::fs::read(path).unwrap()
 }
 

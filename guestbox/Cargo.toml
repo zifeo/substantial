@@ -8,6 +8,11 @@ repository = "https://github.com/zifeo/substantial"
 description = "Runs a script of an unknown author as a machine of turns, within bounds"
 
 [features]
+# The engine of each language, a crate of its own.
+javascript = ["dep:guestbox-javascript"]
+luau = ["dep:guestbox-luau"]
+python = ["dep:guestbox-python"]
+shell = ["dep:guestbox-shell"]
 # Compiles a guest for this machine, with Cranelift. Without it the crate runs guests compiled before.
 compile = ["wasmtime/cranelift", "wasmtime/parallel-compilation"]
 # Compiles it for the machines of other architectures too.
@@ -15,6 +20,10 @@ cross = ["compile", "wasmtime/all-arch"]
 
 [dependencies]
 cpu-time = "1"
+guestbox-javascript = { version = "0.1.0", path = "engines/javascript", optional = true }
+guestbox-luau = { version = "0.1.0", path = "engines/luau", optional = true }
+guestbox-python = { version = "0.1.0", path = "engines/python", optional = true }
+guestbox-shell = { version = "0.1.0", path = "engines/shell", optional = true }
 rand_chacha = { version = "0.9", default-features = false }
 serde = { version = "1.0.229", features = ["derive"] }
 # Without `float_roundtrip`, a double may be read as its neighbor.

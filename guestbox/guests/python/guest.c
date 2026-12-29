@@ -1,7 +1,7 @@
 // CPython as a guest: it starts once, as it is prepared, with its library and the prelude loaded.
+#define PY_SSIZE_T_CLEAN
 #include <Python.h>
 
-#include <errno.h>
 #include <stdbool.h>
 #include <strings.h>
 #include <wasi/api.h>
@@ -27,7 +27,7 @@ static const char FETCH[] = {
 #embed "fetch.py"
     , 0};
 
-static PyObject *f_start, *f_answer, *f_again;
+static PyObject *f_start, *f_answer, *f_again, *f_embed;
 static char said[1024];
 static bool full = false;  // No memory is to be had: see `fill_holes`.
 
@@ -132,26 +132,6 @@ static PyMethodDef methods[] = {{"function", function, METH_O, NULL}, {"print", 
 static PyModuleDef definition = {PyModuleDef_HEAD_INIT, "_guestbox", NULL, -1, methods};
 static PyMODINIT_FUNC guestbox_module(void) { return PyModule_Create(&definition); }
 
-static PyObject *embedder(void) {
-    FILE *file = fopen("/embedder/prelude", "rb");
-    if (!file) {
-        if (errno != ENOENT && errno != ENOTCAPABLE && errno != EBADF) die(strerror(errno));
-        return Py_NewRef(Py_None);
-    }
-    char *text = NULL;
-    size_t n = 0, had;
-    do {
-        text = realloc(text, n + 65536);
-        had = fread(text + n, 1, 65536, file);
-        n += had;
-    } while (had);
-    if (ferror(file)) die("/embedder/prelude cannot be read");
-    fclose(file);
-    PyObject *source = PyUnicode_DecodeUTF8(text, n, NULL);
-    free(text);
-    return source;
-}
-
 static void start_python(void) {
     PyPreConfig pre;
     PyPreConfig_InitIsolatedConfig(&pre);
@@ -192,13 +172,9 @@ __attribute__((export_name("wizer-initialize"))) void guest_init(void) {
         PyList_Append(names, name);
         Py_DECREF(name);
     }
-    PyObject *source = embedder();
-    if (!source) die("/embedder/prelude");
     PyObject *dict = PyModule_GetDict(PyModule_New("prelude"));
     PyDict_SetItemString(dict, "LIBRARY", names);
-    PyDict_SetItemString(dict, "EMBEDDER", source);
     Py_DECREF(names);
-    Py_DECREF(source);
     run(WORLD, "<world>", dict);
     run(PRELUDE, "<prelude>", dict);
     run(FETCH, "<fetch>", dict);
@@ -206,6 +182,7 @@ __attribute__((export_name("wizer-initialize"))) void guest_init(void) {
     f_start = Py_XNewRef(PyDict_GetItemString(dict, "start"));
     f_answer = Py_XNewRef(PyDict_GetItemString(dict, "answer"));
     f_again = Py_XNewRef(PyDict_GetItemString(dict, "again"));
+    f_embed = Py_XNewRef(PyDict_GetItemString(dict, "embed"));
 
     fill_holes();
     give_library_place();
@@ -215,6 +192,12 @@ __attribute__((export_name("wizer-initialize"))) void guest_init(void) {
 
 __attribute__((export_name("guest_alloc"))) void *guest_alloc(size_t n) { return malloc(n); }
 __attribute__((export_name("guest_free"))) void guest_free(void *p, size_t n) { free(p); }
+
+__attribute__((export_name("guest_prelude"))) void guest_prelude(const char *at, size_t len) {
+    PyObject *gave = PyObject_CallFunction(f_embed, "s#", at, (Py_ssize_t)len);
+    if (!gave) die("the embedder's prelude");
+    Py_DECREF(gave);
+}
 
 static uint64_t turn(PyObject *f, const char *at, size_t len) {
     PyObject *text = PyUnicode_DecodeUTF8(at, len, NULL);

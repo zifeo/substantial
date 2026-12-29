@@ -18,6 +18,14 @@ Release notes are also published on [GitHub Releases](https://github.com/zifeo/s
 - Luau scripts run inside WebAssembly instead of in the program, so a flaw of Luau's engine stays in the memory of the script. `luau-runner` no longer needs a C++ compiler. A script and its runs go on unchanged.
 - The words of some errors of a Luau script change, such as those of a table that no walk can order. A table with weak references is refused as `setmetatable` makes it, and no longer as the script loads.
 
+### Fixed
+
+- A result, or the input or state of a continuation, past the 64 MiB of a value blocks the run once the steps that ended are recorded, as any bug does. They ran again at each try.
+- `retry` refuses a failed run whose undos ran before a bug parted them from its end, or because its budget was passed, as it refuses one that ran them in one go. The retry was accepted, then blocked for good.
+- A run whose budget was passed while a step of another branch still ran no longer blocks with `NonDeterminism` when it is replayed after a crash. This holds for budgets passed from this version on.
+- A step that ended while a send or a `result` was still being read, right before a bug, does not run again.
+- An import stopped halfway no longer lets the pointer of a run that lives here expire, and the next one deletes what the copy it replaced left.
+
 ## [0.7.0] - 2026-12-28
 
 Substantial 0.7.0 stores runs in SQLite and Postgres in every host, makes fewer and smaller store requests, tells a client why a run is blocked, and makes a Rust program almost half as large.

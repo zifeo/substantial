@@ -1,6 +1,6 @@
 # The guests
 
-One folder per language, each a `build.sh`, the sources it needs by digest (`sources`), its C or C++ entry and its prelude. `./build.sh <language>...` builds them into `dist/`, which git ignores, and compares each with `SHA256SUMS`.
+One folder per language, each a `build.sh`, the sources it needs by digest (`sources`), its C or C++ entry and its prelude. `./build.sh <language>...` builds each into its crate of [`engines`](../engines) and compares it with `SHA256SUMS`. Git holds those of JavaScript and Luau.
 
 ## The contract
 
@@ -14,7 +14,10 @@ A guest is a WebAssembly module, no component. It exports:
 | `guest_again(at, n) -> u64` | One turn too, for a script that ended with its value: its function, called with another input |
 | `guest_watch() -> u64`, `guest_line() -> u32` | May be left out. A word, as `at << 32 \| value`, that the host writes once a script is out of time, for the guest to trap at the script's next line; and the line where a script that trapped was, 0 for none |
 | `guest_panic() -> u64` | What the guest said before it trapped, never freed |
-| `wizer-initialize()` | Starts the engine, once, as the guest is prepared. It reads the embedder's prelude from `/embedder/prelude` where there is one |
+| `guest_prelude(at, n)` | May be left out. Loads the source of an embedder's prelude, before any script, in the place of one before |
+| `wizer-initialize()` | Starts the engine, once, as the guest is prepared |
+
+Between two calls of an export, a guest keeps its state in its memory alone: the host gives each script the memory that a prelude left.
 
 It imports `guestbox.function(at, n) -> u64`, a function of the embedder that answers at once, and what its C library asks of `wasi_snapshot_preview1`. The host serves the clock, the chance and an empty environment there, takes what the script prints from `fd_write` on the standard output, as soon as it is printed, and refuses the rest with an error number.
 

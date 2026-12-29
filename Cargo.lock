@@ -1230,12 +1230,32 @@ name = "guestbox"
 version = "0.1.0"
 dependencies = [
  "cpu-time",
+ "guestbox-javascript",
+ "guestbox-luau",
+ "guestbox-python",
+ "guestbox-shell",
  "rand_chacha",
  "serde",
  "serde_json",
  "thiserror",
  "wasmtime",
 ]
+
+[[package]]
+name = "guestbox-javascript"
+version = "0.1.0"
+
+[[package]]
+name = "guestbox-luau"
+version = "0.1.0"
+
+[[package]]
+name = "guestbox-python"
+version = "0.1.0"
+
+[[package]]
+name = "guestbox-shell"
+version = "0.1.0"
 
 [[package]]
 name = "h2"
@@ -2687,7 +2707,6 @@ dependencies = [
  "sha1",
  "sha2 0.11.3",
  "substantial-macros",
- "substantial-python-engine",
  "substantial-wasm-sdk",
  "tempfile",
  "thiserror",
@@ -2710,10 +2729,6 @@ dependencies = [
  "quote",
  "syn 3.0.10",
 ]
-
-[[package]]
-name = "substantial-python-engine"
-version = "0.7.0"
 
 [[package]]
 name = "substantial-wasm-sdk"

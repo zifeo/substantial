@@ -20,10 +20,10 @@ test("a call suspends the script, and its answer goes on", () => {
   const source = main("local a = host:fetch('u', { n = 1 }, nil, 2) print('got', a) return host:fetch(a)");
   const first = s.start(source, {}, { calls });
   assert.deepEqual(first, {
-    calls: [{ id: 0, name: "fetch", args: ["u", { n: 1 }, null, 2] }], dropped: [], printed: [], end: null,
+    calls: [{ id: 0, name: "fetch", args: ["u", { n: 1 }, null, 2], line: 2 }], dropped: [], printed: [], end: null,
   });
   assert.deepEqual(s.answer(0, "v"), {
-    calls: [{ id: 1, name: "fetch", args: ["v"] }], dropped: [], printed: ["got\tv"], end: null,
+    calls: [{ id: 1, name: "fetch", args: ["v"], line: 2 }], dropped: [], printed: ["got\tv"], end: null,
   });
   assert.deepEqual(s.answer(1, [1, null]).end, { Done: [1, null] });
 });
@@ -31,9 +31,9 @@ test("a call suspends the script, and its answer goes on", () => {
 test("values cross as the native runner has them", () => {
   const same = { a: 1, b: [1, null, 2.5], c: {}, d: [], e: "é\u0000\"\\\n😀", f: true, g: -7, h: 1e300, i: 0.1 };
   assert.deepEqual(done("return input", same), same);
-  // § one qtna1qrs3.b@e47fb
+  // § one qtna1qrs3.b@2hp7q
   assert.equal(done("return input.missing == nil and input.x == nil and input.l[1] == null", { x: null, l: [null] }), true);
-  // § one qtna1qrs3.a@h6h6w
+  // § one qtna1qrs3.a@3cfaz
   assert.deepEqual(done("return { object(), {}, { b = 1, a = 2 } }"), [{}, [], { a: 2, b: 1 }]);
   assert.equal(done("return 2^53 - 1"), 2 ** 53 - 1);
   assert.equal(done("return -0.0"), 0);
@@ -69,7 +69,7 @@ test("an error of the script has its message and its line", () => {
 test("the failure of a call is caught with its kind, or ends the script with its call", () => {
   const s = open();
   s.start(main("local ok, e = pcall(function() return host:fetch(1) end)\nif e.kind ~= 'Timeout' then return end\nreturn host:fetch(e.message)"), null, { calls });
-  assert.deepEqual(s.fail(0, "Timeout", "late").calls, [{ id: 1, name: "fetch", args: ["late"] }]);
+  assert.deepEqual(s.fail(0, "Timeout", "late").calls, [{ id: 1, name: "fetch", args: ["late"], line: 4 }]);
   assert.deepEqual(s.fail(1, "Gone", "no").end, { Failed: { call: 1, error: { kind: "Gone", message: "no", line: 4 } } });
 });
 
@@ -90,7 +90,7 @@ test("race stops the losers at once and names their calls", () => {
   const s = open();
   const lost = "function() host:all({ function() host:sleep(1) end, function() host:sleep(2) end }) print('never') end";
   s.start(main(`local v = host:race({ ${lost}, function() return host:fetch('x') end })\nhost:sleep(v)`), null, { calls });
-  assert.deepEqual(s.answer(2, 9), { calls: [{ id: 3, name: "sleep", args: [9] }], dropped: [0, 1], printed: [], end: null });
+  assert.deepEqual(s.answer(2, 9), { calls: [{ id: 3, name: "sleep", args: [9], line: 3 }], dropped: [0, 1], printed: [], end: null });
   assert.deepEqual(s.answer(0, null), { calls: [], dropped: [], printed: [], end: null });
   assert.deepEqual(s.answer(3, null).end, { Done: null });
 });
@@ -168,7 +168,7 @@ test("the time and the chance are the embedder's, or refused", () => {
   assert.equal(typeof done("math.randomseed(3) return math.random(1, 6)"), "number");
 });
 
-// § one p1qc187cw@1nj5r
+// § one p1qc187cw@sng5c
 test("a walk has the order of the keys, and refuses keys without one", () => {
   const walk = "local s = '' for k in %s do s ..= tostring(k) .. ' ' end return s";
   const table = "{ 5, 6, b = 1, a = 2, [true] = 3, [0.5] = 4 }";
@@ -179,9 +179,9 @@ test("a walk has the order of the keys, and refuses keys without one", () => {
   for (const values of ["{ [{}] = 1 }", "pairs({ [print] = 1 })"])
     assert.match(failed(walk.replace("%s", values)).error.message, /no order of their own/);
   assert.match(failed("return next({ [{}] = 1 })").error.message, /no order of their own/);
-  // § one c6z2qbtq0.a@vft1w
+  // § one c6z2qbtq0.a@37jfb
   assert.match(open().start(main("setmetatable({}, { __mode = 'k' })")).end.Failed.error.message, /weak references/);
-  // § one c6z2qbtq0@nv030
+  // § one c6z2qbtq0@ec1kv
   assert.equal(done("return `{ {} } {print} {null}` .. tostring({})"), "table function nulltable");
 });
 
@@ -207,7 +207,7 @@ test("nothing of the machine is in reach", () => {
   assert.deepEqual(done("function helper() return 1 end return helper()"), 1);
 });
 
-test("the embedder's prelude gives what the script gets", { skip: guest.prepared && "it is prepared" }, () => {
+test("the embedder's prelude gives what the script gets", () => {
   const prelude = `function twice(x) return x * 2 end
     return function(host)
       local c = table.clone(host)
@@ -218,7 +218,7 @@ test("the embedder's prelude gives what the script gets", { skip: guest.prepared
   assert.throws(() => open({ prelude: "\nreturn 1 +" }), /prelude:2: /);
 });
 
-test("the embedder's prelude acts as the script rests, beside it, and ends it", { skip: guest.prepared && "it is prepared" }, () => {
+test("the embedder's prelude acts as the script rests, beside it, and ends it", () => {
   const prelude = `return function(host, tools)
       local heard, told = {}, nil
       tools.beside(function() while true do table.insert(heard, host:next()) end end)

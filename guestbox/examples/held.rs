@@ -48,7 +48,7 @@ fn median(mut times: Vec<Duration>) -> f64 {
 }
 
 fn main() {
-    let dist = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests/dist");
+    let engines = Path::new(env!("CARGO_MANIFEST_DIR")).join("engines");
     let limits = Limits {
         memory: 64 << 20,
         compute: Duration::from_secs(1),
@@ -57,8 +57,8 @@ fn main() {
     let request: Value = json!({ "items": [{ "price": 4 }, { "price": 7 }, { "price": 9 }] });
     println!("              started anew    kept    memory of one kept");
     for (language, source) in LANGUAGES {
-        let wasm = std::fs::read(dist.join(format!("{language}.wasm"))).unwrap();
-        let compiled = dist.join(format!("{language}.cwasm"));
+        let wasm = std::fs::read(engines.join(language).join("engine.wasm")).unwrap();
+        let compiled = std::env::temp_dir().join(format!("guestbox-{language}.cwasm"));
         std::fs::write(&compiled, Guest::precompile(&wasm).unwrap()).unwrap();
         // SAFETY: written just above.
         let guest = unsafe { Guest::open(&compiled) }.unwrap();

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# build.sh [language]...: builds and prepares the guests into dist/, all of them without an argument,
-# and refuses one whose bytes are not those of SHA256SUMS. With RECORD=1 it writes them there instead.
+# build.sh [language]...: builds and prepares the guests, all of them without an argument, each into its
+# crate of ../engines, and refuses one whose bytes are not those of SHA256SUMS. With RECORD=1 it writes them there instead.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -31,12 +31,12 @@ fetch() {
   done < "$1"
 }
 
-# § ar0x136wt.b@4sfyn
+# § ar0x136wt.b@rawpm
 compare() {
   local sum
   # rustc gives other bytes on each system: a lockfile names the sources of a guest in Rust.
   [ ! -e "$1/Cargo.lock" ] || return 0
-  sum=$(digest "dist/$1.wasm")
+  sum=$(digest "../engines/$1/engine.wasm")
   if [ -n "${RECORD:-}" ]; then
     { grep -v " $1.wasm$" SHA256SUMS || true; echo "$sum  $1.wasm"; } | sort -k2 > dist/sums
     mv dist/sums SHA256SUMS
@@ -57,10 +57,8 @@ fetch sources
 ./sdk.sh "$sources"
 for language in "${languages[@]}"; do
   engine "$language"
-  options=()
-  [ ! -d "dist/$language.library" ] || options+=(--library "dist/$language.library")
   cargo run --quiet --release --manifest-path ../prepare/Cargo.toml -- \
-    "dist/$language.raw.wasm" "dist/$language.wasm" ${options[@]+"${options[@]}"}
+    "dist/$language.raw.wasm" "../engines/$language/engine.wasm"
   compare "$language"
-  echo "$language: $(wc -c < "dist/$language.wasm") bytes"
+  echo "$language: $(wc -c < "../engines/$language/engine.wasm") bytes"
 done

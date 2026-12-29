@@ -132,13 +132,10 @@ static int start_module(const char *name, const char *text, size_t len, JSValue 
     return 1;
 }
 
-static void load_embedder(void) {
-    FILE *file = fopen("/embedder/prelude", "rb");
-    if (!file) return;
-    static char text[1 << 20];
-    size_t len = fread(text, 1, sizeof text - 1, file);
-    if (!feof(file)) die("the embedder's prelude is larger than 1 MB");
-    fclose(file);
+EXPORT("guest_prelude") void guest_prelude(const char *at, size_t len) {
+    // QuickJS reads the zero past the end of its text.
+    char *text = malloc(len + 1);
+    memcpy(text, at, len);
     text[len] = 0;
     JSValue module[2];
     if (!start_module("prelude", text, len, module)) die("the embedder's prelude");
@@ -149,7 +146,8 @@ static void load_embedder(void) {
     }
     JS_FreeValue(cx, module[0]);
     JS_FreeValue(cx, ask("embed", 1, &module[1]));
-    memset(text, 0, len);
+    free(text);
+    JS_RunGC(rt);
 }
 
 // What the function of a text of ours gives. It frees its arguments.
@@ -189,7 +187,6 @@ EXPORT("wizer-initialize") void guest_init(void) {
         made(WEB, sizeof WEB - 1, 1, &natives),
     };
     prelude = made(PRELUDE, sizeof PRELUDE - 1, 5, given);
-    load_embedder();
     JS_RunGC(rt);
 }
 

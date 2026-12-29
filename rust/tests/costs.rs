@@ -2000,7 +2000,7 @@ async fn a_chain_is_followed_and_copied() {
     check(label, t, ops(7, 0, 2, 0, 0, 9));
     let (imported, t) = there.client(there.sub.import(&text)).await;
     assert_eq!(imported.unwrap(), substantial::Imported::Unchanged);
-    check("import, the same again", t, ops(4, 0, 2, 0, 2, 8));
+    check("import, the same again", t, ops(4, 0, 3, 0, 2, 9));
 
     let worker = b.started(b.worker((parent.clone(), kid.clone()))).await;
     run.send("word", "hello").await.unwrap();
@@ -2013,7 +2013,7 @@ async fn a_chain_is_followed_and_copied() {
     check(
         "import, over the copy it goes on from",
         t,
-        ops(4, 1, 2, 0, 1, 8),
+        ops(4, 1, 3, 0, 1, 9),
     );
     let theirs = there.sub.run(&parent, "p");
     theirs.cancel("done").await.unwrap();

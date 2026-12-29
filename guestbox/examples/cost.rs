@@ -23,7 +23,7 @@ fn main() {
             "async def main(host, input):\n    n = 1\n    while True:\n        n = await host.next(n)\n",
         ),
     ];
-    let dist = Path::new(env!("CARGO_MANIFEST_DIR")).join("guests/dist");
+    let engines = Path::new(env!("CARGO_MANIFEST_DIR")).join("engines");
     let limits = Limits {
         memory: 64 << 20,
         compute: Duration::from_secs(1),
@@ -35,10 +35,10 @@ fn main() {
     };
     println!("            to the first call   a call    memory");
     for (language, source) in scripts {
-        let Ok(wasm) = std::fs::read(dist.join(format!("{language}.wasm"))) else {
+        let Ok(wasm) = std::fs::read(engines.join(language).join("engine.wasm")) else {
             continue;
         };
-        let compiled = dist.join(format!("{language}.cwasm"));
+        let compiled = std::env::temp_dir().join(format!("guestbox-{language}.cwasm"));
         std::fs::write(&compiled, Guest::precompile(&wasm).unwrap()).unwrap();
         // SAFETY: written just above.
         let guest = unsafe { Guest::open(&compiled) }.unwrap();

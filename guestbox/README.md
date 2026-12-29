@@ -5,7 +5,7 @@ Runs a script that its program did not write, in JavaScript, Python, Luau or a s
 A script is a machine of turns. It computes until it waits, and gives the calls it made. The program answers one, and the script goes on. Between two turns nothing of it runs, so the program may keep it, drop it, or replay it later with the same answers.
 
 ```rust
-let guest = Guest::compile(&std::fs::read("guests/dist/javascript.wasm")?)?;
+let guest = Guest::compile(guestbox::engines::JAVASCRIPT)?;
 let script = Script {
     name: "sizes.js",
     source: "export default async (host, urls) => (await Promise.all(urls.map(host.fetch))).map((page) => page.length)",
@@ -22,6 +22,23 @@ while turn.end.is_none() {
     waiting.append(&mut turn.calls);
 }
 ```
+
+## The languages
+
+Each is a feature, and brings its engine, a crate of its own:
+
+```toml
+guestbox = { version = "0.1", features = ["compile", "javascript"] }
+```
+
+| Feature | Engine, in `guestbox::engines` | Crate |
+| --- | --- | --- |
+| `javascript` | `JAVASCRIPT` | `guestbox-javascript` |
+| `luau` | `LUAU` | `guestbox-luau` |
+| `python` | `PYTHON` | `guestbox-python` |
+| `shell` | `SHELL` | `guestbox-shell` |
+
+`compile` turns an engine into the code of a machine. A program that runs only what its build compiled leaves it out.
 
 ## What a script finds
 
@@ -56,7 +73,7 @@ The `fetch` of Python takes and gives what `httpx` does: `params`, `headers`, `j
 
 - **The time and the chance** are the ones `World` gives. Without them, reading the clock or a random number is an error that says so.
 - **Functions** of `World::function` answer at once, in the middle of a turn.
-- **A prelude** of the embedder, in the script's language, gives scripts another object than `host`. `guestbox-prepare`, in [`prepare`](prepare), bakes it in.
+- **A prelude** of the embedder, in the script's language, gives scripts another object than `host`: `Guest::with_prelude` loads it once, and every script starts from there.
 - **A check**, `Guest::check`, loads a script and calls nothing: it says what is wrong with one before its first use.
 
 ## Kept or started anew
@@ -127,7 +144,7 @@ async def main(c, input):
 ## Working on it
 
 ```sh
-guests/build.sh                                  # the guests, from their sources: guests/README.md
+guests/build.sh                                  # the engines, from their sources: guests/README.md
 cargo test --features cross
 cargo run --release --features compile --example cost
 cargo run --release --features compile --example held

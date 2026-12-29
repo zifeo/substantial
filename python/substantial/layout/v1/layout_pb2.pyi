@@ -42,14 +42,16 @@ class Budget(_message.Message):
     def __init__(self, limits: _Optional[_Iterable[_Union[Limit, _Mapping]]] = ...) -> None: ...
 
 class BudgetExceeded(_message.Message):
-    __slots__ = ["limit", "meter", "used"]
+    __slots__ = ["limit", "meter", "running", "used"]
     LIMIT_FIELD_NUMBER: _ClassVar[int]
     METER_FIELD_NUMBER: _ClassVar[int]
+    RUNNING_FIELD_NUMBER: _ClassVar[int]
     USED_FIELD_NUMBER: _ClassVar[int]
     limit: int
     meter: str
+    running: _containers.RepeatedCompositeFieldContainer[StepCall]
     used: int
-    def __init__(self, meter: _Optional[str] = ..., limit: _Optional[int] = ..., used: _Optional[int] = ...) -> None: ...
+    def __init__(self, meter: _Optional[str] = ..., limit: _Optional[int] = ..., used: _Optional[int] = ..., running: _Optional[_Iterable[_Union[StepCall, _Mapping]]] = ...) -> None: ...
 
 class Cancelled(_message.Message):
     __slots__ = ["reason"]
@@ -500,6 +502,14 @@ class Step(_message.Message):
     occurrence: int
     value: Value
     def __init__(self, name: _Optional[str] = ..., occurrence: _Optional[int] = ..., attempt: _Optional[int] = ..., value: _Optional[_Union[Value, _Mapping]] = ..., charges: _Optional[_Iterable[_Union[Amount, _Mapping]]] = ..., args: _Optional[_Union[Value, _Mapping]] = ...) -> None: ...
+
+class StepCall(_message.Message):
+    __slots__ = ["name", "occurrence"]
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    OCCURRENCE_FIELD_NUMBER: _ClassVar[int]
+    name: str
+    occurrence: int
+    def __init__(self, name: _Optional[str] = ..., occurrence: _Optional[int] = ...) -> None: ...
 
 class StepCharges(_message.Message):
     __slots__ = ["amounts", "step"]

@@ -14,13 +14,11 @@ export function load(path) {
 
 /**
  * An instance: `clock` gives nanoseconds and `chance` fills bytes, both refused where absent; `prelude`
- * is the embedder's, which only a guest not yet prepared reads.
+ * is the embedder's.
  */
 export function instance({ module, prepared }, { clock, chance, functions = {}, prelude } = {}) {
   let exports;
-  let read = 0;
   let printed = "";
-  const source = prelude === undefined ? null : utf8.encode(prelude);
   const view = () => new DataView(exports.memory.buffer);
   const bytes = (at, n) => new Uint8Array(exports.memory.buffer, at, n);
   const word = (at, value) => (view().setUint32(at, value, true), 0);
@@ -32,18 +30,7 @@ export function instance({ module, prepared }, { clock, chance, functions = {}, 
     proc_exit: () => {
       throw new Error("the guest exits");
     },
-    // The one file of an embedder: the folder is 3, the prelude 4.
-    fd_prestat_get: (fd, at) => (source && fd === 3 ? word(at, 0) || word(at + 4, "/embedder".length) : 8),
-    fd_prestat_dir_name: (_, at, n) => (bytes(at, n).set(utf8.encode("/embedder")), 0),
-    fd_fdstat_get: (fd, at) => {
-      if (!source || fd < 3 || fd > 4) return 8;
-      bytes(at, 24).fill(0);
-      view().setUint8(at, fd === 3 ? 3 : 4);
-      view().setBigUint64(at + 8, 0xffffffffn, true);
-      view().setBigUint64(at + 16, 0xffffffffn, true);
-      return 0;
-    },
-    path_open: (_, __, ___, ____, _____, ______, _______, ________, at) => (source ? word(at, 4) : 44),
+    fd_prestat_get: () => 8,
     fd_close: () => 0,
     fd_write: (to, at, n, wrote) => {
       let sum = 0;
@@ -53,17 +40,6 @@ export function instance({ module, prepared }, { clock, chance, functions = {}, 
         sum += size;
       }
       return word(wrote, sum);
-    },
-    fd_read: (_, at, n, given) => {
-      let sum = 0;
-      for (let i = 0; i < n; i++) {
-        const [to, room] = [view().getUint32(at + i * 8, true), view().getUint32(at + i * 8 + 4, true)];
-        const part = source.subarray(read, read + room);
-        bytes(to, part.length).set(part);
-        read += part.length;
-        sum += part.length;
-      }
-      return word(given, sum);
     },
   };
   const wasi = {};
@@ -97,6 +73,7 @@ export function instance({ module, prepared }, { clock, chance, functions = {}, 
     }
   };
   if (!prepared) guarded(() => exports["wizer-initialize"]());
+  if (prelude !== undefined) guarded(() => exports.guest_prelude(...put(prelude)));
   const turn = (name, value) =>
     guarded(() => {
       const [at, n] = put(value);

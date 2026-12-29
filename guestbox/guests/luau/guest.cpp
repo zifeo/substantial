@@ -60,24 +60,6 @@ void source(lua_State* L, const char* name, const char* at, size_t n, bool ours)
         die(std::string(name) + ":" + std::to_string(lua_tointeger(L, -1)) + ": " + lua_tostring(L, -2));
 }
 
-void load_embedder(lua_State* L) {
-    FILE* file = fopen("/embedder/prelude", "rb");
-    if (!file)
-        return;
-    std::string text;
-    char part[4096];
-    while (size_t n = fread(part, 1, sizeof part, file))
-        text.append(part, n);
-    if (ferror(file))
-        die("the embedder's prelude cannot be read");
-    fclose(file);
-    source(L, "prelude", text.data(), text.size(), false);
-    must(L, 0, 1, "the embedder's prelude");
-    if (!lua_isfunction(L, -1))
-        die("the embedder's prelude returns no function(host)");
-    embedder = lua_ref(L, -1);
-}
-
 /// Runs `function` of the prelude with the value of a text, and gives the turn it made.
 uint64_t take(int function, const char* at, size_t n) {
     lua_State* L = state;
@@ -131,7 +113,6 @@ EXPORT("wizer-initialize") void guest_init() {
     start = lua_ref(L, -3);
     answer = lua_ref(L, -2);
     again = lua_ref(L, -1);
-    load_embedder(L);
     lua_settop(L, 0);
     lua_gc(L, LUA_GCCOLLECT, 0);
 }
@@ -141,6 +122,16 @@ EXPORT("guest_alloc") void* guest_alloc(size_t n) {
 }
 EXPORT("guest_free") void guest_free(void* at, size_t) {
     free(at);
+}
+EXPORT("guest_prelude") void guest_prelude(const char* at, size_t n) {
+    lua_State* L = state;
+    source(L, "prelude", at, n, false);
+    must(L, 0, 1, "the embedder's prelude");
+    if (!lua_isfunction(L, -1))
+        die("the embedder's prelude returns no function(host)");
+    embedder = lua_ref(L, -1);
+    lua_settop(L, 0);
+    lua_gc(L, LUA_GCCOLLECT, 0);
 }
 EXPORT("guest_panic") uint64_t guest_panic() {
     return uint64_t(uintptr_t(said)) << 32 | said_n;

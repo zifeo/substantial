@@ -6,7 +6,7 @@ rust-version = "1.98"
 license = "MPL-2.0"
 repository = "https://github.com/zifeo/substantial"
 publish = false
-description = "Starts a guest of Guestbox once, with an embedder's prelude, and writes it back as it then stands"
+description = "Starts a guest of Guestbox once and writes it back as it then stands"
 
 [dependencies]
 tokio = { version = "1", features = ["rt", "macros"] }

@@ -18,7 +18,10 @@ pub const LIMITS: Limits = Limits {
 pub const CALLS: [&str; 5] = ["double", "echo", "fail", "never", "sleep"];
 
 fn load(language: &str) -> Guest {
-    let path = format!("{}/guests/dist/{language}.wasm", env!("CARGO_MANIFEST_DIR"));
+    let path = format!(
+        "{}/engines/{language}/engine.wasm",
+        env!("CARGO_MANIFEST_DIR")
+    );
     let wasm = std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}, run guests/build.sh"));
     Guest::compile(&wasm).unwrap()
 }
