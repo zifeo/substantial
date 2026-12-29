@@ -5,6 +5,10 @@ edition = "2024"
 rust-version = "1.98"
 license = "MPL-2.0"
 repository = "https://github.com/zifeo/substantial"
+readme = "README.md"
+keywords = ["sandbox", "wasm", "javascript", "python", "lua"]
+categories = ["wasm", "virtualization"]
+exclude = ["guests/", "prepare/", "engines/"]
 description = "Runs a script of an unknown author as a machine of turns, within bounds"
 
 [features]
@@ -42,3 +46,7 @@ required-features = ["compile"]
 [[example]]
 name = "held"
 required-features = ["compile"]
+
+# The engines are left out: a page of documentation needs none of their bytes.
+[package.metadata.docs.rs]
+features = ["cross"]

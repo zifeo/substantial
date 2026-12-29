@@ -6,9 +6,14 @@ Brokerless durable execution for Rust, Python and TypeScript.
 
 Write a workflow as a plain async function. Substantial records the result of each step, so after a crash, a restart or a deploy the function picks up where it was, without running recorded steps again. A step cut before its record runs again, so a step runs at least once. Retries, sleeps of days and messages from the outside wait without holding a process. The only infrastructure is a store: memory, a directory, SQLite, Postgres, Redis or S3. No broker, no server.
 
-A Rust worker also runs workflows that arrive after its deploy: [compiled to WebAssembly](#wasm-workflows), or [written as scripts](#scripts) in Lua, JavaScript or Python by a person or an agent. See [Runners](#runners).
+A workflow lives in one of two places, with the same verbs, stores and history in both:
 
-An order: charge the customer, wait for the delivery address, wait out a delay, ship.
+- **[With an SDK](#with-an-sdk)**, it is a function of your program, in Python, Rust or TypeScript, and changes with its deploy.
+- **[With a runner](#with-a-runner)**, it reaches your program later, as data: a script in Lua, JavaScript or Python that a person or an agent wrote, or a module compiled to WebAssembly. A Rust program runs it in a sandbox.
+
+The example is the same everywhere below. An order: charge the customer, wait for the delivery address, wait out a delay, ship.
+
+## With an SDK
 
 ```python
 import asyncio
@@ -177,10 +182,9 @@ Run it with `node checkout.ts`, in a package whose `type` is `module` (`npm pkg 
 
 </details>
 
-<details>
-<summary>The same in Lua</summary>
+## With a runner
 
-A script is a text that a Rust program runs, without a compile step. In `checkout.lua`:
+A script holds the workflow alone. The program that runs it gives it its steps, here `charge` and `ship`, and the memory and the time it may take. In `checkout.lua`:
 
 ```lua
 return function(c, input)
@@ -192,7 +196,45 @@ return function(c, input)
 end
 ```
 
-The program gives the script its steps, with the `luau-runner` feature:
+<details>
+<summary>The same in JavaScript</summary>
+
+In `checkout.js`:
+
+```js
+export default async (c, input) => {
+  const payment = await c.charge(input.order, input.amount);
+  const address = await c.receive("address");
+  await c.sleep(5);
+  const tracking = await c.ship(input.order, address);
+  return { payment, tracking };
+};
+```
+
+A script of TypeScript is compiled to JavaScript first.
+
+</details>
+
+<details>
+<summary>The same in Python</summary>
+
+In `checkout.py`:
+
+```python
+async def main(c, input):
+    payment = await c.charge(input["order"], input["amount"])
+    address = await c.receive("address")
+    await c.sleep(5)
+    tracking = await c.ship(input["order"], address)
+    return {"payment": payment, "tracking": tracking}
+```
+
+</details>
+
+<details>
+<summary>The Rust program that runs them</summary>
+
+For Lua, with the `luau-runner` feature:
 
 ```rust
 use serde_json::json;
@@ -228,16 +270,14 @@ async fn main() -> anyhow::Result<()> {
 }
 ```
 
-```text
-charging 1999 for a-42
-shipping a-42 to 1 rue du Lac, Lausanne
-{"payment":"pay-a-42","tracking":"track-a-42"}
-```
-
-The Rust version of the workflow also compiles to WebAssembly, once `ship` is declared and called as `charge` is. More on both in [Runners](#runners).
+For the others, only the kit and the file change: `substantial::javascript`, with the `javascript-runner` feature, or `substantial::python`, with `python-runner` and `memory: 64 << 20`, as the engine of Python is larger.
 
 </details>
 
+Each prints what the SDKs do, and any client may start these runs, message them and read their result. A script can be corrected while a run waits, without a deploy. A workflow in Rust can also be [compiled to WebAssembly](#wasm-workflows) and loaded the same way. More in [Runners](#runners).
+
+- [With an SDK](#with-an-sdk)
+- [With a runner](#with-a-runner)
 - [Why](#why)
 - [Install](#install)
 - [How to read the snippets](#how-to-read-the-snippets)
@@ -316,7 +356,7 @@ deno add npm:substantial
 
 ## How to read the snippets
 
-The API is the same in every host: `snake_case` in Python and Rust, `camelCase` in TypeScript. The snippets below are Python, with Rust and TypeScript folded under each, and Lua for the code of a workflow. They sit inside a workflow unless they start from `sub` or `run`. The Rust ones also build as [Wasm workflows](#wasm-workflows), with declared steps in place of the inline ones. In Lua, a duration is a number of seconds and a verb is called with a colon.
+The API is the same in every host: `snake_case` in Python and Rust, `camelCase` in TypeScript. The snippets below are Python, with Rust and TypeScript folded under each, and Lua for the code of a script. A script in JavaScript or Python has the verbs under the names of the TypeScript or Python SDK, and its steps under `c`. They sit inside a workflow unless they start from `sub` or `run`. The Rust ones also build as [Wasm workflows](#wasm-workflows), with declared steps in place of the inline ones. In Lua, a duration is a number of seconds and a verb is called with a colon.
 
 The library is imported as `s` (`import substantial as s`, `import * as s from "substantial"`, `use substantial as s;`): `s.` declares workflows and steps, and `c.`, the workflow's context, acts inside a run.
 
@@ -686,9 +726,9 @@ Every language opens every store with the same guarantees, so workers and client
 
 ## Runners
 
-A workflow is most often code of your worker, in one of the three languages, and changes with its deploy. A runner takes one that arrives later, as data: a file, a row, a text an agent just wrote. It runs in a sandbox, within a memory and a time you set, on the same history as any workflow, so clients, messages, children and stores do not see the difference. Each runner is a feature of the Rust crate, off by default, and a worker may serve all of them at once.
+An SDK runs the workflows of your own code. A runner takes one that arrives later, as data: a file, a row, a text an agent just wrote. It runs in a sandbox, within a memory and a time you set, on the same history as any workflow, so clients, messages, children and stores do not see the difference. Each runner is a feature of the Rust crate, off by default, and a worker may serve all of them at once.
 
-| | Your worker's own code | [Wasm runner](#wasm-workflows) | [Script runners](#scripts) |
+| | [SDK](#with-an-sdk) | [Wasm runner](#wasm-workflows) | [Script runners](#scripts) |
 | --- | --- | --- | --- |
 | A workflow is | a function in Rust, Python or TypeScript | a WebAssembly component | the text of a script, in Lua, JavaScript or Python |
 | It changes with | a deploy of the worker | a build of the module alone | an edit of the text |

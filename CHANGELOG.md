@@ -8,6 +8,10 @@ Release notes are also published on [GitHub Releases](https://github.com/zifeo/s
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-30
+
+Substantial 0.8.0 runs workflows written as scripts in JavaScript and Python beside Lua, all in a sandbox of WebAssembly, and fixes runs that a large result, a retry or a passed budget could block or repeat.
+
 ### Added
 
 - In Rust, workflows written as scripts of JavaScript and of Python, with the features `javascript-runner` and `python-runner`: `javascript::Kit` and `python::Kit` are `luau::Kit` for their language, whose scripts have the verbs under the names of the TypeScript and Python hosts. JavaScript runs on QuickJS-NG, Python on CPython with its standard library.
