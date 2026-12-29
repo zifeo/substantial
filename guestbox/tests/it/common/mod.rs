@@ -2,6 +2,8 @@
 #![allow(dead_code)]
 
 use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -17,13 +19,26 @@ pub const LIMITS: Limits = Limits {
 /// The calls of every test's embedder.
 pub const CALLS: [&str; 5] = ["double", "echo", "fail", "never", "sleep"];
 
+/// Compiled once for every test, each of which may be a process of its own: CPython takes seconds.
 fn load(language: &str) -> Guest {
     let path = format!(
         "{}/engines/{language}/engine.wasm",
         env!("CARGO_MANIFEST_DIR")
     );
     let wasm = std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}, run guests/build.sh"));
-    Guest::compile(&wasm).unwrap()
+    let mut hasher = DefaultHasher::new();
+    wasm.hash(&mut hasher);
+    let kept = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let compiled = kept.join(format!("{language}-{:x}.cwasm", hasher.finish()));
+    // SAFETY: written below, by this test or by another.
+    let open = || unsafe { Guest::open(&compiled) };
+    // One that other settings compiled is refused, and made again.
+    open().unwrap_or_else(|_| {
+        let own = compiled.with_extension(std::process::id().to_string());
+        std::fs::write(&own, Guest::precompile(&wasm).unwrap()).unwrap();
+        std::fs::rename(&own, &compiled).unwrap();
+        open().unwrap()
+    })
 }
 
 /// The guest of `language`, compiled once.

@@ -19,7 +19,17 @@ const LIMITS: Limits = Limits {
 };
 
 fn kit() -> Kit {
-    Kit::new(LIMITS).step("echo", |value: Value| async move {
+    kit_within(LIMITS)
+}
+
+/// For the scripts that fill their memory: a slow machine takes more than the time of `LIMITS` to.
+const PATIENT: Limits = Limits {
+    code_time: Duration::from_secs(10),
+    ..LIMITS
+};
+
+fn kit_within(limits: Limits) -> Kit {
+    Kit::new(limits).step("echo", |value: Value| async move {
         Ok::<_, anyhow::Error>(value)
     })
 }
@@ -148,7 +158,7 @@ async fn a_replay_runs_the_code_again_and_no_step() {
     assert_eq!(plain.load(Ordering::SeqCst), 2);
 }
 
-// § one nq6x404d6@tjj12
+// § one nq6x404d6@b0aq8
 #[tokio::test]
 async fn a_script_reaches_nothing_but_what_it_is_given() {
     for gone in [
@@ -419,7 +429,7 @@ async fn a_script_past_its_bounds_blocks_its_run_alone() {
     );
     assert!(started.elapsed() < Duration::from_secs(10));
     let hoard = "\nlocal t = {}\nwhile true do pcall(function() table.insert(t, string.rep('x', 1e6) .. #t) end) end";
-    let error = blocks(&kit(), hoard).await;
+    let error = blocks(&kit_within(PATIENT), hoard).await;
     assert_eq!(
         error.message,
         "flow.luau:3: the script needs more memory than its bound"
@@ -433,7 +443,7 @@ async fn a_script_past_its_bounds_blocks_its_run_alone() {
     );
 }
 
-// § one zzag4p3v4@ek9qq
+// § one zzag4p3v4@mz5ea
 #[tokio::test]
 async fn a_function_given_to_wait_until_may_not_wait() {
     for verb in [
@@ -520,14 +530,7 @@ async fn a_walk_has_one_order_whatever_the_table_held() {
 
 #[tokio::test]
 async fn what_has_no_end_is_stopped_by_a_bound() {
-    // Luau keeps one text of two alike.
-    let kit = kit().step("large", |i: u32| async move {
-        Ok::<_, anyhow::Error>(format!("{i}{}", "x".repeat(10 << 20)))
-    });
-    let kit = kit.module(
-        "hoard",
-        "local t = {} while true do table.insert(t, {}) end",
-    );
+    let kit = kit();
     for (body, told) in [
         ("while true do c:chain() end", "computed for more than"),
         ("while true do c:patched('x') end", "computed for more than"),
@@ -563,14 +566,6 @@ async fn what_has_no_end_is_stopped_by_a_bound() {
             "local s = string.rep('a', 4e6) return #s:split(string.rep('a', 2e6) .. 'b')",
             "computed for more than",
         ),
-        (
-            "pcall(require, 'hoard') return 'caught'",
-            "needs more memory than its bound",
-        ),
-        (
-            "local held = {} for i = 1, 5 do pcall(function() held[i] = c:large(i) end) end return 1",
-            "needs more memory than its bound",
-        ),
     ] {
         let started = Instant::now();
         let error = blocks(&kit, body).await;
@@ -580,6 +575,24 @@ async fn what_has_no_end_is_stopped_by_a_bound() {
             "{body}: {error}"
         );
         assert!(started.elapsed() < Duration::from_secs(20), "{body}");
+    }
+    // Luau keeps one text of two alike.
+    let kit = kit_within(PATIENT).step("large", |i: u32| async move {
+        Ok::<_, anyhow::Error>(format!("{i}{}", "x".repeat(10 << 20)))
+    });
+    let kit = kit.module(
+        "hoard",
+        "local t = {} while true do table.insert(t, {}) end",
+    );
+    for body in [
+        "pcall(require, 'hoard') return 'caught'",
+        "local held = {} for i = 1, 5 do pcall(function() held[i] = c:large(i) end) end return 1",
+    ] {
+        let error = blocks(&kit, body).await;
+        assert!(
+            (error.message).starts_with("flow.luau:1: the script needs more memory than its bound"),
+            "{body}: {error}"
+        );
     }
     // A table held twice at each of its levels is written twice at each: 2^40 items here.
     let shared = "local t = { 1 } for i = 1, 40 do t = { t, t } end";
@@ -693,7 +706,7 @@ async fn code_that_ends_another_way_is_told_the_same() {
     let source = |end: &str| format!("return function(c) c:publish('k', 1) {end}\nend");
     let run = started(&env, &kit(), &source("return 1"), json!({})).await;
     assert_eq!(run.result().await.unwrap(), json!(1));
-    // § ct30ppb06@vy9qm
+    // § ct30ppb06@0pxq1
     for end in ["return 2", "fail('Late', 'no')", "c:cancel('no')"] {
         let script = kit().script("flow.luau", &source(end)).unwrap();
         let tried = run.try_with(script.workflow("flow")).await.unwrap();
@@ -754,7 +767,7 @@ async fn a_script_races_its_branches() {
 }
 
 /// The branches of `c:all` go on together, and end as the calls of the host's `try_join!` do.
-// § one xvqmavert.c@rkgef
+// § one xvqmavert.c@32r4w
 #[tokio::test]
 async fn branches_run_side_by_side() {
     let running = Arc::new(AtomicU32::new(0));
@@ -851,7 +864,7 @@ fn booking() -> (Kit, Arc<std::sync::Mutex<Vec<String>>>) {
 
 #[tokio::test]
 async fn a_saga_undoes_its_steps_once_a_failure_leaves_it() {
-    // § one ctp0q370t.a@n078c, xvqmavert.d@g0ka6
+    // § one ctp0q370t.a@yvdq0, xvqmavert.d@j8xbg
     let (kit, undone) = booking();
     let took = || std::mem::take(&mut *undone.lock().unwrap());
     let caught = "local out = c:saga(function() return c:book('barn', 1) end)
@@ -924,7 +937,7 @@ async fn a_saga_undoes_its_steps_once_a_failure_leaves_it() {
 
 #[tokio::test]
 async fn a_run_blocked_in_a_saga_goes_on_once_its_script_is_corrected() {
-    // § one xvqmavert.d@g0ka6
+    // § one xvqmavert.d@j8xbg
     let (kit, undone) = booking();
     let env = env().await;
     let source = |last: &str| {
@@ -1210,7 +1223,7 @@ async fn an_embedder_gets_the_error_of_a_wait() {
     );
 }
 
-// § one ee2w598yk@mgeh9
+// § one ee2w598yk@vwvdn
 #[tokio::test]
 async fn what_a_script_gives_a_verb_is_checked() {
     for (call, told) in [

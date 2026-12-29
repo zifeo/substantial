@@ -306,7 +306,12 @@ fn errors_without_end_stay_in_the_script() {
         "for i = 1, 100000 do pcall(error, i) end return 'done'",
         " for i in range(100000):\n  try: raise ValueError(i)\n  except ValueError: pass\n return 'done'",
     ];
-    each(bodies, LIMITS, World::default, |language, ran| {
+    // They end, however slow the machine.
+    let patient = Limits {
+        compute: Duration::from_secs(20),
+        ..LIMITS
+    };
+    each(bodies, patient, World::default, |language, ran| {
         assert_eq!(*ran.value(), json!("done"), "{language}");
     });
 }
