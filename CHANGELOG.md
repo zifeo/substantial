@@ -8,6 +8,10 @@ Release notes are also published on [GitHub Releases](https://github.com/zifeo/s
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-30
+
+Substantial 0.8.0 runs workflows written as scripts in JavaScript and Python beside Lua, all in a sandbox of WebAssembly, and fixes runs that a large result, a retry or a passed budget could block or repeat.
+
 ### Added
 
 - In Rust, workflows written as scripts of JavaScript and of Python, with the features `javascript-runner` and `python-runner`: `javascript::Kit` and `python::Kit` are `luau::Kit` for their language, whose scripts have the verbs under the names of the TypeScript and Python hosts. JavaScript runs on QuickJS-NG, Python on CPython with its standard library.
@@ -25,6 +29,8 @@ Release notes are also published on [GitHub Releases](https://github.com/zifeo/s
 - A run whose budget was passed while a step of another branch still ran no longer blocks with `NonDeterminism` when it is replayed after a crash. This holds for budgets passed from this version on.
 - A step that ended while a send or a `result` was still being read, right before a bug, does not run again.
 - An import stopped halfway no longer lets the pointer of a run that lives here expire, and the next one deletes what the copy it replaced left.
+
+[0.8.0]: https://github.com/zifeo/substantial/compare/v0.7.0...v0.8.0
 
 ## [0.7.0] - 2026-12-28
 
