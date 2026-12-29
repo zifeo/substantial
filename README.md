@@ -274,7 +274,7 @@ For the others, only the kit and the file change: `substantial::javascript`, wit
 
 </details>
 
-Each prints what the SDKs do, and any client may start these runs, message them and read their result. A script can be corrected while a run waits, without a deploy. A workflow in Rust can also be [compiled to WebAssembly](#wasm-workflows) and loaded the same way. More in [Runners](#runners).
+Each prints what the SDKs do, and any client may start these runs, message them and read their result. A script is corrected while its runs wait: a worker given the new text goes on with them, without a build. A workflow in Rust can also be [compiled to WebAssembly](#wasm-workflows) and loaded the same way. More in [Runners](#runners).
 
 - [With an SDK](#with-an-sdk)
 - [With a runner](#with-a-runner)
@@ -356,7 +356,7 @@ deno add npm:substantial
 
 ## How to read the snippets
 
-The API is the same in every host: `snake_case` in Python and Rust, `camelCase` in TypeScript. The snippets below are Python, with Rust and TypeScript folded under each, and Lua for the code of a script. A script in JavaScript or Python has the verbs under the names of the TypeScript or Python SDK, and its steps under `c`. They sit inside a workflow unless they start from `sub` or `run`. The Rust ones also build as [Wasm workflows](#wasm-workflows), with declared steps in place of the inline ones. In Lua, a duration is a number of seconds and a verb is called with a colon.
+The API is the same in every host: `snake_case` in Python and Rust, `camelCase` in TypeScript. The snippets below are Python, with Rust and TypeScript folded under each, and Lua for the code of a script. A script in JavaScript or Python has the verbs under the names of the TypeScript or Python SDK. Its steps are methods of `c`, so there are no inline ones, and `c.poll` takes the function that calls one, without a name before it. They sit inside a workflow unless they start from `sub` or `run`. The Rust ones also build as [Wasm workflows](#wasm-workflows), with declared steps in place of the inline ones. In Lua, a duration is a number of seconds and a verb is called with a colon.
 
 The library is imported as `s` (`import substantial as s`, `import * as s from "substantial"`, `use substantial as s;`): `s.` declares workflows and steps, and `c.`, the workflow's context, acts inside a run.
 

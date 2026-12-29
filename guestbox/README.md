@@ -150,4 +150,4 @@ cargo run --release --features compile --example cost
 cargo run --release --features compile --example held
 ```
 
-The laws are in [docs/decisions](docs/decisions/promises.md), and `AGENTS.md` says how to change them.
+The `LICENSES.md` of each engine, in [`engines`](engines), carries the notices of what it holds: another source, or another crate in the shell's lockfile, changes it. The laws are in [docs/decisions](docs/decisions/promises.md), and `AGENTS.md` says how to change them.

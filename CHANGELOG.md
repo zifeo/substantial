@@ -30,6 +30,8 @@ Substantial 0.8.0 runs workflows written as scripts in JavaScript and Python bes
 - A step that ended while a send or a `result` was still being read, right before a bug, does not run again.
 - An import stopped halfway no longer lets the pointer of a run that lives here expire, and the next one deletes what the copy it replaced left.
 
+[0.8.0]: https://github.com/zifeo/substantial/compare/v0.7.0...v0.8.0
+
 ## [0.7.0] - 2026-12-28
 
 Substantial 0.7.0 stores runs in SQLite and Postgres in every host, makes fewer and smaller store requests, tells a client why a run is blocked, and makes a Rust program almost half as large.
