@@ -45,6 +45,24 @@ jobs:
           key: release
       # Git does not hold the engines of Python and of the shell, which their crates carry.
       - run: cargo publish --workspace --locked --dry-run --allow-dirty
+      # The engines for a host in another language, and what an editor reads as it writes a script.
+      - name: Gather the engines with their notices, and the types of a script
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          mkdir assets
+          for language in javascript luau python shell; do
+            cp "guestbox/engines/$language/engine.wasm" "assets/guestbox-$language-$version.wasm"
+            cp "guestbox/engines/$language/LICENSES.md" "assets/guestbox-$language-$version-LICENSES.md"
+          done
+          cp rust/src/script/types/luau.d.luau assets/substantial-script.d.luau
+          cp rust/src/script/types/javascript.d.ts assets/substantial-script.d.ts
+          cp rust/src/script/types/python.pyi assets/substantial-script.pyi
+          cp wit/workflow.wit assets/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: engines
+          path: assets/
+          if-no-files-found: error
 
   python:
     needs:
@@ -121,10 +139,11 @@ jobs:
         with:
           path: assets/
           merge-multiple: true
-      - name: Attach the npm tarball, wheel and sdist
+      - name: Attach every file, with their digests
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          (cd assets && sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS" && mv "$RUNNER_TEMP/SHA256SUMS" .)
           published="$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name')"
           for file in assets/*; do
             if printf '%s\n' "$published" | grep -Fxq "$(basename "$file")"; then
@@ -163,7 +182,6 @@ jobs:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
         run: |
           for crate in guestbox-javascript guestbox-luau guestbox-python guestbox-shell guestbox substantial-macros substantial-wasm-sdk substantial; do
-            # Guestbox and its engines have versions of their own.
             version="$(cargo metadata --no-deps --format-version 1 | jq -r --arg c "$crate" '.packages[] | select(.name == $c).version')"
             if curl -sf "https://index.crates.io/${crate:0:2}/${crate:2:2}/$crate" | jq -se --arg v "$version" 'any(.[]; .vers == $v)' >/dev/null; then
               echo "$crate $version is already on crates.io, skipping."

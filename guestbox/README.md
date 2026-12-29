@@ -1,8 +1,8 @@
 # Guestbox
 
-Runs a script that its program did not write, in JavaScript, Python, Luau or a shell, inside WebAssembly, within a memory and a processor time. It is meant for an agent's tools, a rule a customer edits, a plugin, or a workflow kept as text.
+Runs a script that its program did not write, in JavaScript, Python, Luau or a shell, inside WebAssembly, within a memory, and a processor time for each turn. It is meant for an agent's tools, a rule a customer edits, a plugin, or a workflow kept as text. For code you believe hostile, run the program itself in a virtual machine or gVisor: see [Its limits](#its-limits).
 
-A script is a machine of turns. It computes until it waits, and gives the calls it made. The program answers one, and the script goes on. Between two turns nothing of it runs, so the program may keep it, drop it, or replay it later with the same answers.
+A script runs in turns. It computes until it has to wait for a call, such as `fetch`, and hands its calls to the program. The program answers one, and the script goes on. Between two turns nothing of it runs, so the program may keep it, drop it, or replay it later with the same answers.
 
 ```rust
 let guest = Guest::compile(guestbox::engines::JAVASCRIPT)?;
@@ -21,14 +21,18 @@ while turn.end.is_none() {
     turn = running.answer(call.id, fetch(&call.args));
     waiting.append(&mut turn.calls);
 }
+let Some(End::Done(sizes)) = turn.end else { panic!("the script did not finish") };
 ```
+
+`fetch` is a function of the program that gives a `Result<Value, Failure>`: the script itself reaches no network.
 
 ## The languages
 
 Each is a feature, and brings its engine, a crate of its own:
 
-```toml
-guestbox = { version = "0.1", features = ["compile", "javascript"] }
+```sh
+cargo add guestbox --features compile,javascript
+cargo add serde_json
 ```
 
 | Feature | Engine, in `guestbox::engines` | Crate |
@@ -38,7 +42,9 @@ guestbox = { version = "0.1", features = ["compile", "javascript"] }
 | `python` | `PYTHON` | `guestbox-python` |
 | `shell` | `SHELL` | `guestbox-shell` |
 
-`compile` turns an engine into the code of a machine. A program that runs only what its build compiled leaves it out.
+`compile` adds the compiler that turns an engine into machine code. Leave it out of a program that loads engines [compiled before](#compiled-before).
+
+Guestbox and its engines have the version of Substantial. The [releases](https://github.com/zifeo/substantial/releases) also hold the engines as files, `guestbox-<language>-<version>.wasm`, for a host in another language: [the contract](guests/README.md) says what they export and import.
 
 ## What a script finds
 

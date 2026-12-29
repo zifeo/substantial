@@ -53,6 +53,43 @@ async fn every_member_of_the_context_has_its_type() {
     found(&kit.definitions(), script).await;
 }
 
+/// Whether each verb is typed as one to wait for, beside whether what it gives is one.
+async fn waits(definitions: &str, waited: &[&str], script: substantial::Workflow<Value>) {
+    let found = Flow::start(&script, json!({}))
+        .await
+        .result()
+        .await
+        .unwrap();
+    let mut seen = 0;
+    for (name, waits) in found.as_object().unwrap() {
+        let member = |line: &&str| line.contains(&format!(" {name}("));
+        let typed = definitions.lines().find(member).expect("it has a type");
+        let as_waited = waited.iter().any(|word| typed.contains(word));
+        assert_eq!(as_waited, waits.as_bool().unwrap(), "{typed}");
+        seen += 1;
+    }
+    assert_eq!(seen, 5);
+}
+
+#[tokio::test]
+async fn a_verb_is_typed_as_one_to_wait_for_where_it_is_one() {
+    let kit = typed::<JavaScript>("(n: number) => number", "(text: string) => string");
+    let body = "const made = { patched: c.patched('a'), cost: c.cost(), now: c.now(), random: c.random(), publish: c.publish('k', 1) };
+        await Promise.all(Object.values(made));
+        return Object.fromEntries(Object.entries(made).map(([name, gave]) => [name, typeof gave?.then === 'function']))";
+    let script = javascript(&kit, body);
+    waits(&kit.definitions(), &["Promise<"], script).await;
+    let kit = typed::<Python>("(n: int) -> int", "(text: str) -> str");
+    let source = "import asyncio, inspect
+async def main(c, input):
+    made = {'patched': c.patched('a'), 'cost': c.cost(), 'now': c.now(), 'random': c.random(), 'publish': c.publish('k', 1)}
+    found = {name: inspect.isawaitable(gave) for name, gave in made.items()}
+    await asyncio.gather(*[made[name] for name in found if found[name]])
+    return found";
+    let script = kit.script("flow.py", source).unwrap().workflow("flow");
+    waits(&kit.definitions(), &["Future[", "async def"], script).await;
+}
+
 #[test]
 fn a_kit_gives_the_types_of_its_steps_and_functions() {
     let javascript = typed::<JavaScript>("(n: number) => number", "(text: string) => string");

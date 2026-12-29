@@ -25,10 +25,18 @@ LOCATIONS = [
     ("rust/Cargo.toml", r"(substantial-wasm-sdk = \{ version = )", 1, False),
     ("rust/wasm-sdk/Cargo.toml", r"(?m)^(version = )", 1, False),
     ("rust/wasm-sdk/Cargo.toml", r"(substantial-macros = \{ version = )", 1, False),
+    ("rust/Cargo.toml", r"(?m)^(guestbox = \{ version = )", 2, False),
+    ("guestbox/Cargo.toml", r"(?m)^(version = )", 1, False),
+    ("guestbox/Cargo.toml", r"(?m)^(guestbox-\w+ = \{ version = )", 4, False),
+    *(
+        (f"guestbox/engines/{language}/Cargo.toml", r"(?m)^(version = )", 1, False)
+        for language in ("javascript", "luau", "python", "shell")
+    ),
     (
         "Cargo.lock",
-        r'(name = "substantial(?:-macros|-wasm-sdk)?"\nversion = )',
-        3,
+        r'(name = "(?:substantial(?:-macros|-wasm-sdk)?'
+        r'|guestbox(?:-javascript|-luau|-python|-shell)?)"\nversion = )',
+        8,
         False,
     ),
     ("pyproject.toml", r"(?m)^(version = )", 1, False),
