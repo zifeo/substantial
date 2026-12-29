@@ -45,7 +45,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: release
-      - run: cargo publish --workspace --locked --dry-run
+      # Git does not hold the engine of Python, which its crate carries.
+      - run: cargo publish --workspace --locked --dry-run --allow-dirty
 
   python:
     needs:
@@ -172,7 +173,8 @@ jobs:
               echo "$crate $version is already on crates.io, skipping."
               continue
             fi
-            cargo publish --locked -p "$crate"
+            # Git does not hold the engine of Python, which its crate carries.
+            cargo publish --locked --allow-dirty -p "$crate"
           done
 
   pypi:
