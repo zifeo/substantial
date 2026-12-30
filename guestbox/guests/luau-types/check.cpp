@@ -145,6 +145,8 @@ void add(std::string& out, const std::string& module, Luau::Position at, const s
 struct Names : Luau::AstVisitor {
     std::map<Luau::AstLocal*, std::vector<Luau::AstExpr*>> locals;
     std::map<std::string, std::vector<Luau::AstExpr*>> globals;
+    /// By the table and the name: `function M.main`, `M.main = `.
+    std::map<std::pair<Luau::AstLocal*, std::string>, std::vector<Luau::AstExpr*>> fields;
     std::set<Luau::AstExpr*> imports;
     /// The names it imports.
     std::set<std::string> modules;
@@ -155,6 +157,9 @@ struct Names : Luau::AstVisitor {
             locals[local->local].push_back(value);
         else if (auto* global = name->as<Luau::AstExprGlobal>())
             globals[global->name.value].push_back(value);
+        else if (auto* field = name->as<Luau::AstExprIndexName>())
+            if (auto* table = field->expr->as<Luau::AstExprLocal>())
+                fields[{table->local, field->index.value}].push_back(value);
     }
     bool visit(Luau::AstStatLocal* node) override {
         for (size_t i = 0; i < node->vars.size && i < node->values.size; i++)
@@ -166,7 +171,9 @@ struct Names : Luau::AstVisitor {
         return true;
     }
     bool visit(Luau::AstStatFunction* node) override {
-        gives(node->name, node->func);
+        // One written with `:` takes its table first, and not what its program gives.
+        if (!node->func->self)
+            gives(node->name, node->func);
         return true;
     }
     bool visit(Luau::AstStatAssign* node) override {
@@ -201,6 +208,18 @@ struct Functions {
             known &= follow(value);
         return known;
     }
+    /// What a table of the script has under `name`, given in its braces or after.
+    std::vector<Luau::AstExpr*> of_table(Luau::AstLocal* table, const char* name) {
+        std::vector<Luau::AstExpr*> values;
+        if (auto given = names.fields.find({table, name}); given != names.fields.end())
+            values = given->second;
+        if (auto made = names.locals.find(table); made != names.locals.end())
+            for (Luau::AstExpr* value : made->second)
+                if (auto* braces = value->as<Luau::AstExprTable>())
+                    if (auto record = braces->getRecord(name))
+                        values.push_back(*record);
+        return values;
+    }
     /// Whether each is found, and not known by its type alone.
     bool follow(Luau::AstExpr* value) {
         if (!seen.insert(value).second)
@@ -226,6 +245,9 @@ struct Functions {
             auto values = names.globals.find(global->name.value);
             return values != names.globals.end() && all(values->second);
         }
+        if (auto* field = value->as<Luau::AstExprIndexName>())
+            if (auto* table = field->expr->as<Luau::AstExprLocal>())
+                return all(of_table(table->local, field->index.value));
         return false;
     }
 };

@@ -79,6 +79,8 @@ fn a_script_that_names_no_types_is_checked_as_what_its_program_calls() {
         "local function main(host, input) return host:charge('a', 1) end\nreturn main",
         "local function main(host, input) return main(host, input.next) end\nreturn main",
         "return require('flows').main :: (host: Host, input: any) -> any",
+        "local M = {}\nfunction M.main(host, input) return host:charge('a', 1) end\nreturn M.main",
+        "local M = { main = function(host, input) return host:charge('a', 1) end }\nreturn M.main",
     ] {
         let mistakes = checker().check(&typed(right, Some(ENTRY)), LIMITS);
         assert_eq!(mistakes.unwrap(), [], "{right}");
@@ -93,6 +95,9 @@ fn a_script_that_names_no_types_is_checked_as_what_its_program_calls() {
         wrong.replace("function", "local function main") + "\nreturn main",
         wrong.replace("function", "function main") + "\nreturn main",
         format!("return if true then {wrong} else {wrong}"),
+        format!("local M = {{}}\nM.main = {wrong}\nreturn M.main"),
+        format!("local M = {{ main = {wrong} }}\nreturn M.main"),
+        wrong.replace("function", "local M = {}\nfunction M.main") + "\nreturn M.main",
         format!("return nil or {wrong}"),
         format!("local function __entry(f) return f end return {wrong}"),
         format!("type Host = any return {wrong}"),
