@@ -1629,33 +1629,35 @@ end";
 
     #[test]
     fn the_scripts_of_the_documentation_are_right() {
-        let steps = [
-            "charge",
-            "print_ticket",
-            "reserve_seat",
-            "send_receipt",
-            "sh",
-            "ship",
-        ];
-        let kit = steps.into_iter().fold(kit_within(PATIENT), |kit, step| {
-            kit.step(
-                step,
-                |value: Value| async move { Ok::<_, anyhow::Error>(value) },
-            )
-        });
+        let steps = "ask charge check_fraud copy_files export_url fetch list_page print_ticket register \
+                     reserve reserve_seat send_receipt sh ship summarize upload";
+        let kit = steps
+            .split_whitespace()
+            .fold(kit_within(PATIENT), |kit, step| {
+                kit.step(
+                    step,
+                    |value: Value| async move { Ok::<_, anyhow::Error>(value) },
+                )
+            });
         let pages = [
             include_str!("../../README.md"),
             include_str!("../../docs/interfaces.md"),
         ];
         let blocks = pages.iter().flat_map(|page| page.split("```lua\n").skip(1));
-        let scripts: Vec<_> = blocks
-            .map(|block| block.split("```").next().unwrap())
-            .filter(|script| script.starts_with("return function(c"))
-            .collect();
-        assert!(scripts.len() > 3, "{}", scripts.len());
-        for script in scripts {
-            assert_eq!(told(&kit, script), [""; 0], "{script}");
+        let mut seen = 0;
+        for block in blocks.map(|block| block.split("```").next().unwrap()) {
+            let whole = block.starts_with("return function(c");
+            let script = match whole {
+                true => block.to_owned(),
+                false => format!("return function(c, input)\n{block}\nend"),
+            };
+            let mut mistakes = told(&kit, &script);
+            // An extract names what the script around it has.
+            mistakes.retain(|said| whole || !said.contains("Unknown global"));
+            assert_eq!(mistakes, [""; 0], "{script}");
+            seen += 1;
         }
+        assert!(seen > 10, "{seen}");
     }
 
     #[test]

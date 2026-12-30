@@ -271,7 +271,7 @@ impl Tongue {
                 definitions: ("substantial-script.d.luau", "--"),
                 settings: Some((".luaurc", "{ \"languageMode\": \"strict\" }\n")),
             },
-            // The one name whose definitions the checkers of Python take for every file.
+            // The one name whose definitions Pyright takes for every file.
             #[cfg(feature = "python-runner")]
             Self::Python => Beside {
                 definitions: ("__builtins__.pyi", "#"),
@@ -280,21 +280,22 @@ impl Tongue {
         }
     }
 
-    // § one vvx4gk76c@hc230
+    // § one vvx4gk76c@80emd
     /// Writes `definitions` in `folder` where the editor of the language reads them, and gives their file.
     pub(super) fn write(self, folder: &Path, definitions: &str) -> Result<PathBuf> {
         let beside = self.beside();
         let (name, comment) = beside.definitions;
         let file = folder.join(name);
         let opens = format!("{comment} {WRITTEN}\n");
-        // § one vvx4gk76c.a@6wj9s
+        let another = || {
+            Error::ConfigError(format!(
+                "{} is not of `write_types`, which leaves it as it is",
+                file.display()
+            ))
+        };
+        // § one vvx4gk76c.a@90qgq
         let new = match std::fs::read_to_string(&file) {
-            Ok(there) if !there.starts_with(&opens) => {
-                return Err(Error::ConfigError(format!(
-                    "{} is not of `write_types`, which leaves it as it is",
-                    file.display()
-                )));
-            }
+            Ok(there) if !there.starts_with(&opens) => return Err(another()),
             Ok(_) => false,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
             Err(e) => return Err(e.into()),
@@ -309,7 +310,15 @@ impl Tongue {
                 _ => {}
             }
         }
-        std::fs::write(&file, format!("{opens}{definitions}"))?;
+        let made = match new {
+            true => std::fs::File::create_new(&file),
+            false => std::fs::File::create(&file),
+        };
+        let mut made = made.map_err(|e| match e.kind() {
+            std::io::ErrorKind::AlreadyExists => another(),
+            _ => e.into(),
+        })?;
+        made.write_all(format!("{opens}{definitions}").as_bytes())?;
         Ok(file)
     }
 

@@ -111,17 +111,55 @@ fn a_script_that_names_no_types_is_checked_as_what_its_program_calls() {
             );
         }
     }
-    // One it cannot follow is said, and not passed over.
-    let made = "local function make() return function(host, input) end end return make()";
-    let mistakes = checker().check(&typed(made, Some(ENTRY)), LIMITS).unwrap();
-    assert!(
-        told(&mistakes).contains("is not found from here"),
-        "{mistakes:?}"
-    );
-
     let nothing = checker().check(&typed("local x = 1\n", Some(ENTRY)), LIMITS);
     let mistakes = nothing.unwrap();
     assert!(told(&mistakes).contains("returns no single value"));
+}
+
+#[test]
+fn what_a_module_makes_of_the_function_is_checked_by_its_type() {
+    let module = |run: &str, gives: &str| {
+        format!(
+            "local m = {{}}\nfunction m.workflow(shape: any, run: {run}): {gives}\nlocal made: any = run\nreturn made\nend\nreturn m"
+        )
+    };
+    let entry = "(host: Host, input: any) -> any";
+    let said = |module: &str, script: &str| {
+        let script = Typed {
+            modules: [("flows", module)].into(),
+            ..typed(script, Some(ENTRY))
+        };
+        told(&checker().check(&script, LIMITS).unwrap())
+    };
+    let wraps = "local m = require('flows')
+return m.workflow({}, function(host, input) return host:charge(input.order, 1) end)";
+    let typed_module = module(entry, entry);
+    assert_eq!(said(&typed_module, wraps), "");
+    let named = wraps.replace("return m", "local main = m") + "\nreturn main";
+    assert_eq!(said(&typed_module, &named), "");
+    let misspelled = said(&typed_module, &wraps.replace("charge", "chrage"));
+    assert_eq!(
+        misspelled,
+        "main:2:52: Key 'chrage' not found in table 'Host'\n"
+    );
+
+    for (gives, instead) in [
+        ("string", "but got 'string'"),
+        ("(host: number, input: any) -> any", "but got 'number'"),
+    ] {
+        let mistakes = said(&module(entry, gives), wraps);
+        assert!(mistakes.starts_with("main:2:8: "), "{mistakes}");
+        assert!(mistakes.contains(instead), "{mistakes}");
+    }
+
+    let unknown = "main:2:8: the type of what the script returns is not known";
+    for run in [entry, "any"] {
+        let mistakes = said(&module(run, "any"), wraps);
+        assert!(mistakes.starts_with(unknown), "{mistakes}");
+    }
+    let hidden = wraps.replace(" end)", " end) :: any");
+    let mistakes = said(&typed_module, &hidden);
+    assert!(mistakes.starts_with(unknown), "{mistakes}");
 }
 
 #[test]
@@ -154,6 +192,25 @@ fn a_module_is_checked_however_it_is_imported() {
     ] {
         assert_eq!(said("main", source), mistake, "{source}");
     }
+    // One that the script does not import stays apart, whatever it holds.
+    let aside = "local n: number = 'a'\nreturn require";
+    let script = Typed {
+        modules: [("a", aside)].into(),
+        ..typed("return 1", None)
+    };
+    assert_eq!(checker().check(&script, LIMITS).unwrap(), []);
+    let script = Typed {
+        modules: [("a", aside), ("b", "return require('a')")].into(),
+        ..typed("return require('b')", None)
+    };
+    assert!(!checker().check(&script, LIMITS).unwrap().is_empty());
+    // The checker's own names are no module's.
+    let script = Typed {
+        modules: [("a", "return __entry")].into(),
+        ..typed("return function(host) return require('a') end", Some(ENTRY))
+    };
+    let mistakes = checker().check(&script, LIMITS).unwrap();
+    assert!(told(&mistakes).contains("Unknown global '__entry'"));
     // A script may have the name of a module.
     assert_eq!(said("a", "return require('a').n"), mistake);
 }
@@ -200,6 +257,10 @@ fn definitions_that_do_not_load_are_no_mistake_of_the_script() {
     assert!(entry.contains("Hots"), "{entry}");
     let entry = why(&typed(source, Some("Host")));
     assert!(entry.contains("not the type of a function"), "{entry}");
+    let entry = why(&typed(source, Some("")));
+    assert!(entry.contains("not the type of a function"), "{entry}");
+    let entry = why(&typed(source, Some("<T>(x: T) -> T")));
+    assert!(entry.contains("generic"), "{entry}");
 }
 
 #[test]

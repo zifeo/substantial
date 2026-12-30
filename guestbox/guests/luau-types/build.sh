@@ -6,6 +6,8 @@ export LC_ALL=C
 out=$2
 here=$(cd "$(dirname "$0")" && pwd)
 # From there by relative paths alone, so that no name of this machine enters the module.
+# `wait` does not say that a compiler failed: no object of before may stand for one that is missing.
+rm -rf "$1/luau-types/objects"
 mkdir -p "$1/luau-types/guest" "$1/luau-types/objects"
 cd "$1/luau-types"
 tar -xzf ../luau-0.748.tar.gz

@@ -21,10 +21,10 @@ pub struct Typed<'a> {
     pub modules: BTreeMap<&'a str, &'a str>,
     /// What the program gives it, in the language's own form for it: a `.d.luau` of Luau.
     pub definitions: &'a str,
-    /// The type of the script's value as its program uses it, such as
+    /// The type of the script's value as its program uses it, that of a function without generics, such as
     /// `(host: Host, input: any) -> ...any`: a script that names no types is checked by it. Without one,
-    /// what such a script does with its parameters is not checked. The function is one that the script
-    /// writes and returns, by its name or not: of another, such as what a call gives, its author names the type.
+    /// what such a script does with its parameters is not checked. What a
+    /// call gives, such as a function that a module wraps, is checked by its type.
     pub entry: Option<&'a str>,
 }
 

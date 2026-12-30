@@ -5,7 +5,9 @@ set -euo pipefail
 export LC_ALL=C
 here=$(cd "$(dirname "$0")" && pwd)
 cd "$1/luau-types"
-mkdir -p native
+# `wait` does not say that a compiler failed: no object of before may stand for one that is missing.
+rm -rf native
+mkdir native
 luau="luau-0.748"
 
 flags=(-std=c++20 -O1 -DNDEBUG -w)

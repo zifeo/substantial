@@ -124,7 +124,7 @@ The checker stayed out while the only one was an editor's, a program beside the 
 
 - (b) A script that names no types is checked as the function its program calls.
 
-An editor finds such definitions under a name and in a place of its own for each language: Python's checkers read only `__builtins__.pyi`, and JavaScript's check nothing without a setting. An author should not have to learn them.
+An editor finds such definitions under a name and in a place of its own for each language: Pyright, the checker of VS Code for Python, reads only `__builtins__.pyi`, and JavaScript's checks nothing without a setting. An author should not have to learn them.
 
 **§ <a id="vvx4gk76c">vvx4gk76c</a> The kit writes its definitions, in one call, where the editor of the scripts' language reads them, with the settings by which it checks the scripts.**
 

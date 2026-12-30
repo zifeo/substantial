@@ -18,7 +18,7 @@ test("a script does not choose how it is checked", () => {
 test("a script without types is checked by the type of its entry", () => {
   assert.deepEqual(said(wrong), []);
   const entry = "(host: Host, input: any) -> ...any";
-  // § one akh9wxdm1.d@4d3cf
+  // § one akh9wxdm1.d@f6qpt
   assert.deepEqual(said(wrong, { entry }), ["flow:1:37: Key 'chrage' not found in table 'Host'"]);
 });
 

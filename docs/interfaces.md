@@ -1425,7 +1425,7 @@ end
 - `module(name, source)` is what `require("<name>")` gives; a name may start with `@`.
 - `definitions()` gives the types of the verbs, the steps and the functions a script finds, as text; `signature(name, "(a: T) -> R")` and `types(text)` complete it for the embedder's own.
 - `write_types(folder)` writes them beside the scripts, where an editor reads them ([Types](#types)).
-- `check_types(name, source)`, with the feature `luau-types`, gives the mistakes in the types of a script and of the modules it imports, each with its `module`, `line`, `column` and `message`, and none for a script that is right. It runs nothing of the script, which may name no types: the function it writes and returns has those of a workflow. It is a `ConfigError` for definitions that do not load, and for a check that passes the kit's bounds.
+- `check_types(name, source)`, with the feature `luau-types`, gives the mistakes in the types of a script and of the modules it imports, each with its `module`, `line`, `column` and `message`, and none for a script that is right. It runs nothing of the script, which may name no types: the function it writes and returns has those of a workflow, and what a module makes of that function, as in `return m.workflow(Input, function(c, input) .. end)`, is checked by the types of the module. Where those give `any`, the check says so as a mistake. It is a `ConfigError` for definitions that do not load, and for a check that passes the kit's bounds.
 - `script(name, source)` loads a script once. `script.workflow(name)` serves it, and `script.run(c, input)` runs it within a workflow of the embedder's own, which may find the source in its input: one workflow then serves every script.
 
 **In a script**, a verb is a method of `c`, under its name in Rust, options in a last table. Durations and times are numbers of seconds, `minutes(n)`, `hours(n)` and `days(n)` give them.
@@ -1493,6 +1493,8 @@ A script of JavaScript is a module whose default export is the workflow, `export
 | Said in the script | `function(c: Context, input: any)` | `/** @type {Workflow} */` above the export | `async def main(c: Context, input)` |
 
 In VS Code, `luau-lsp` takes the file by `"luau-lsp.types.definitionFiles": { "substantial": "scripts/substantial-script.d.luau" }`.
+
+For Python, the editor is one that checks with Pyright, as VS Code does. mypy does not read `__builtins__.pyi`.
 
 The decisions are in [the script notes](decisions/script-workflows.md), and those of Lua in [the Luau notes](decisions/luau-workflows.md).
 

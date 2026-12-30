@@ -30,7 +30,7 @@ That check runs the script's first lines and no more. A call with the wrong argu
 
 - (c) A script is checked in full, whatever its comments ask of the checker.
 
-- (d) Where the embedder gives the type of the entry, a script that names no types is checked as the function its program calls. If the check does not find that function in the script, then it says so as a mistake.
+- (d) Where the embedder gives the type of the entry, a script that names no types is checked as the function its program calls, and a value that a call or a module gives it is checked by its type. If that type is `any` or not known, then the check says so as a mistake.
 
 - (e) The checker is an engine of its own, so only a program that names it carries it.
 

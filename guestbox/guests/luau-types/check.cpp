@@ -146,6 +146,8 @@ struct Names : Luau::AstVisitor {
     std::map<Luau::AstLocal*, std::vector<Luau::AstExpr*>> locals;
     std::map<std::string, std::vector<Luau::AstExpr*>> globals;
     std::set<Luau::AstExpr*> imports;
+    /// The names it imports.
+    std::set<std::string> modules;
     bool aside = false;
 
     void gives(Luau::AstExpr* name, Luau::AstExpr* value) {
@@ -173,8 +175,12 @@ struct Names : Luau::AstVisitor {
         return true;
     }
     bool visit(Luau::AstExprCall* node) override {
-        if (node->args.size && node->args.data[0]->is<Luau::AstExprConstantString>())
-            imports.insert(node->func);
+        auto* global = node->func->as<Luau::AstExprGlobal>();
+        auto* name = node->args.size ? node->args.data[0]->as<Luau::AstExprConstantString>() : nullptr;
+        if (global && global->name == "require" && name) {
+            imports.insert(global);
+            modules.insert(std::string(name->value.data, name->value.size));
+        }
         return true;
     }
     bool visit(Luau::AstExprGlobal* node) override {
@@ -195,7 +201,7 @@ struct Functions {
             known &= follow(value);
         return known;
     }
-    /// Whether each is found, or has a type that its author names.
+    /// Whether each is found, and not known by its type alone.
     bool follow(Luau::AstExpr* value) {
         if (!seen.insert(value).second)
             return true;
@@ -214,15 +220,13 @@ struct Functions {
         }
         if (auto* local = value->as<Luau::AstExprLocal>()) {
             auto values = names.locals.find(local->local);
-            return local->local->annotation || (values != names.locals.end() && all(values->second));
+            return !local->local->annotation && values != names.locals.end() && all(values->second);
         }
         if (auto* global = value->as<Luau::AstExprGlobal>()) {
             auto values = names.globals.find(global->name.value);
             return values != names.globals.end() && all(values->second);
         }
-        // What is no function at all is a mistake by its type.
-        return !value->is<Luau::AstExprCall>() && !value->is<Luau::AstExprIndexName>() && !value->is<Luau::AstExprIndexExpr>() &&
-            !value->is<Luau::AstExprVarargs>();
+        return false;
     }
 };
 
@@ -264,6 +268,8 @@ struct Entry {
         auto* function = statement ? statement->type->as<Luau::AstTypeFunction>() : nullptr;
         if (!function || parsed.result.root->body.size != 1)
             return add(wrong, "entry", {0, 0}, "it is not the type of a function: " + type);
+        if (function->generics.size || function->genericPacks.size)
+            return add(wrong, "entry", {0, 0}, "a program calls its entry with types it knows, and not generic ones: " + type);
         std::string text = "declare function " + named + "(f: " + type + "): " + type + "\n";
         const std::string whole = alias + type;
         for (Luau::AstType* parameter : function->argTypes.types) {
@@ -274,15 +280,17 @@ struct Entry {
     }
 
     /// Has the script's value checked as what its program calls, each parameter without a type given that of the entry.
-    void puts(const Parsed& parsed, const Names& names, const std::string& name, Source& script, std::string& mistakes) const {
+    /// Gives that value where it may be another than the functions found.
+    Luau::AstExpr* puts(const Parsed& parsed, const Names& names, const std::string& name, Source& script, std::string& mistakes) const {
         auto body = parsed.result.root->body;
         auto* last = body.size ? body.data[body.size - 1]->as<Luau::AstStatReturn>() : nullptr;
-        if (!last || last->list.size != 1)
-            return add(mistakes, name, parsed.result.root->location.end, "the script returns no single value, where its program calls a function");
+        if (!last || last->list.size != 1) {
+            add(mistakes, name, parsed.result.root->location.end, "the script returns no single value, where its program calls a function");
+            return nullptr;
+        }
         Luau::AstExpr* value = last->list.data[0];
         Functions functions{names, {}, {}};
-        if (!functions.follow(value))
-            add(mistakes, name, value->location.begin, "the function that the script returns is not found from here: return it by its name, or give its type with `::`");
+        bool found = functions.follow(value);
         script.puts.push_back({value->location.begin, named + "("});
         script.puts.push_back({value->location.end, ")"});
         for (Luau::AstExprFunction* function : functions.found)
@@ -292,16 +300,37 @@ struct Entry {
         std::stable_sort(script.puts.begin(), script.puts.end(), [](const Put& a, const Put& b) { return a.at < b.at; });
         for (auto put = script.puts.rbegin(); put != script.puts.rend(); ++put)
             script.text.insert(offset(script.text, put->at), put->text);
+        return found ? nullptr : value;
+    }
+
+    /// Whether the check knows the type of the value that `puts` had it look at.
+    static bool known(const std::string& key) {
+        const auto& body = frontend->getSourceModule(key)->root->body;
+        auto* called = body.data[body.size - 1]->as<Luau::AstStatReturn>()->list.data[0]->as<Luau::AstExprCall>();
+        Luau::AstExpr* value = called->args.data[0];
+        Luau::ModulePtr module = frontend->moduleResolver.getModule(key);
+        const Luau::TypeId* one = module->astTypes.find(value);
+        // What a call gives is several values, the first of which its program calls.
+        const Luau::TypePackId* several = module->astTypePacks.find(value);
+        std::optional<Luau::TypeId> type = one ? std::optional(*one) : several ? Luau::first(*several) : std::nullopt;
+        if (!type)
+            return false;
+        Luau::TypeId is = Luau::follow(*type);
+        return !Luau::get<Luau::AnyType>(is) && !Luau::get<Luau::UnknownType>(is) && !Luau::get<Luau::ErrorType>(is);
     }
 };
 
 std::string check() {
     std::string name = field("name"), definitions = field("definitions"), entry = field("entry"), wrong, mistakes;
+    lua_getfield(json, -1, "entry");
+    bool has_entry = lua_type(json, -1) == LUA_TSTRING;
+    lua_pop(json, 1);
     std::string source = field("source");
     Parsed parsed(source);
     Names names;
     parsed.result.root->visit(&names);
-    bool aside = names.aside;
+    std::map<std::string, Names> others;
+    std::string written = source + definitions;
     lua_getfield(json, -1, "modules");
     if (lua_istable(json, -1)) {
         for (lua_pushnil(json); lua_next(json, -2); lua_pop(json, 1)) {
@@ -309,9 +338,8 @@ std::string check() {
             const char* at = lua_tolstring(json, -1, &n);
             std::string text(at ? at : "", n);
             Parsed module(text);
-            Names own;
-            module.result.root->visit(&own);
-            aside |= own.aside;
+            module.result.root->visit(&others[lua_tostring(json, -2)]);
+            written += text;
             given->sources[lua_tostring(json, -2)] = {strict(text, module), {}};
         }
     }
@@ -319,23 +347,43 @@ std::string check() {
 
     define(definitions, "definitions", wrong);
     Entry called{"__entry"};
-    while (source.find(called.named) != std::string::npos || definitions.find(called.named) != std::string::npos)
+    while (written.find(called.named) != std::string::npos)
         called.named += '_';
-    if (!entry.empty())
+    if (has_entry)
         called.define_as(entry, wrong);
     if (!wrong.empty())
         return "{\"definitions\":[" + wrong + "]}";
 
     Source script{strict(source, parsed), {}};
-    if (!entry.empty() && parsed.result.errors.empty())
-        called.puts(parsed, names, name, script, mistakes);
+    Luau::AstExpr* returned = nullptr;
+    if (has_entry && parsed.result.errors.empty())
+        returned = called.puts(parsed, names, name, script, mistakes);
+    // What the script imports, by the modules it imports too.
+    bool aside = names.aside;
+    std::set<std::string> reached = names.modules;
+    std::vector<std::string> left(reached.begin(), reached.end());
+    while (!left.empty()) {
+        auto other = others.find(left.back());
+        left.pop_back();
+        if (other == others.end())
+            continue;
+        aside |= other->second.aside;
+        for (const std::string& next : other->second.modules)
+            if (reached.insert(next).second)
+                left.push_back(next);
+    }
     const std::string key = SCRIPT + name;
     std::vector<std::string> modules;
     for (const auto& [module, _] : given->sources)
         modules.push_back(module);
     given->sources[key] = script;
 
-    std::vector<std::string> gave_up = frontend->check(key).timeoutHits;
+    Luau::FrontendOptions options = frontend->options;
+    options.retainFullTypeGraphs = returned != nullptr;
+    std::vector<std::string> gave_up = frontend->check(key, options).timeoutHits;
+    if (returned && !Entry::known(key))
+        add(mistakes, name, returned->location.begin,
+            "the type of what the script returns is not known, so it is not checked: return a function of the script, or give its type with `::`");
     tell(key, script, mistakes);
     for (const std::string& module : modules) {
         // One imported by a name that is not written there is checked with the rest: it may be any.

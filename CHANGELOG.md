@@ -8,6 +8,10 @@ Release notes are also published on [GitHub Releases](https://github.com/zifeo/s
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-30
+
+Substantial 0.8.1 checks the types of a script of Lua before it runs, puts the types of a script where its editor reads them, and gives Guestbox the version of Substantial.
+
 ### Added
 
 - Each GitHub release holds the engines of Guestbox as files, with their notices, the types that an editor reads for a script, and the digest of every file.
@@ -23,6 +27,8 @@ Release notes are also published on [GitHub Releases](https://github.com/zifeo/s
 
 - `definitions()` of a kit of JavaScript or Python types `c.patched` as a value, which it is, and `c.cost` as a call to wait for. A Python script written by those types failed on `await c.patched(..)`.
 - The definitions take scripts that are right and that they refused: in Lua, a list that starts empty in the state of `c:iterate`, an error read after `pcall`, and a function without a value given to `c:saga`, `c:all`, `c:race`, `c:poll`, `c:schedule` or `c:handle`; in JavaScript, the same list; in Python, `asyncio.timeout(days(2))`.
+
+[0.8.1]: https://github.com/zifeo/substantial/compare/v0.8.0...v0.8.1
 
 ## [0.8.0] - 2026-12-29
 
