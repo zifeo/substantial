@@ -158,8 +158,14 @@ struct Names : Luau::AstVisitor {
         else if (auto* global = name->as<Luau::AstExprGlobal>())
             globals[global->name.value].push_back(value);
         else if (auto* field = name->as<Luau::AstExprIndexName>())
-            if (auto* table = field->expr->as<Luau::AstExprLocal>())
-                fields[{table->local, field->index.value}].push_back(value);
+            keeps(field->expr, field->index.value, value);
+        else if (auto* field = name->as<Luau::AstExprIndexExpr>())
+            if (auto* key = field->index->as<Luau::AstExprConstantString>())
+                keeps(field->expr, std::string(key->value.data, key->value.size), value);
+    }
+    void keeps(Luau::AstExpr* table, const std::string& name, Luau::AstExpr* value) {
+        if (auto* local = table->as<Luau::AstExprLocal>())
+            fields[{local->local, name}].push_back(value);
     }
     bool visit(Luau::AstStatLocal* node) override {
         for (size_t i = 0; i < node->vars.size && i < node->values.size; i++)
@@ -247,7 +253,7 @@ struct Functions {
         }
         if (auto* field = value->as<Luau::AstExprIndexName>())
             if (auto* table = field->expr->as<Luau::AstExprLocal>())
-                return all(of_table(table->local, field->index.value));
+                return !table->local->annotation && all(of_table(table->local, field->index.value));
         return false;
     }
 };

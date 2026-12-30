@@ -116,6 +116,15 @@ fn a_script_that_names_no_types_is_checked_as_what_its_program_calls() {
             );
         }
     }
+    // A table is judged by the type its author names, and by all that is written in it.
+    for table in ["local M: any", "local M"] {
+        let script = format!(
+            "{table} = {{ main = function(host, input) return 1 end }}\nM['main'] = 1\nreturn M.main"
+        );
+        let mistakes = checker().check(&typed(&script, Some(ENTRY)), LIMITS);
+        assert!(!mistakes.unwrap().is_empty(), "{script}");
+    }
+
     let nothing = checker().check(&typed("local x = 1\n", Some(ENTRY)), LIMITS);
     let mistakes = nothing.unwrap();
     assert!(told(&mistakes).contains("returns no single value"));
