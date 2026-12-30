@@ -15,6 +15,9 @@ description = "Runs a script of an unknown author as a machine of turns, within 
 # The engine of each language, a crate of its own.
 javascript = ["dep:guestbox-javascript"]
 luau = ["dep:guestbox-luau"]
+# The type checker of Luau, beside its engine.
+# § one akh9wxdm1.e@em9af
+luau-types = ["luau", "guestbox-luau/types"]
 python = ["dep:guestbox-python"]
 shell = ["dep:guestbox-shell"]
 # Compiles a guest for this machine, with Cranelift. Without it the crate runs guests compiled before.

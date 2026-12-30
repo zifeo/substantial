@@ -1554,6 +1554,195 @@ fn the_definitions_hold_the_verbs_and_those_of_the_kit() {
     }
 }
 
+#[test]
+fn the_definitions_are_written_where_an_editor_reads_them() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = kit().write_types(&folder).unwrap();
+    assert_eq!(file, folder.path().join("substantial-script.d.luau"));
+    let written = std::fs::read_to_string(file).unwrap();
+    let (first, definitions) = written.split_once('\n').unwrap();
+    assert!(first.starts_with("-- Written by"), "{first}");
+    assert_eq!(definitions, kit().definitions());
+    let settings = std::fs::read_to_string(folder.path().join(".luaurc")).unwrap();
+    let settings: Value = serde_json::from_str(&settings).unwrap();
+    assert_eq!(settings, json!({ "languageMode": "strict" }));
+}
+
+#[cfg(feature = "luau-types")]
+mod types {
+    use super::*;
+
+    const FLOW: &str = "return function(c, input)
+  local prices = require('prices')
+  c:sleep(minutes(1))
+  return c:charge(input.order, prices.total(2))
+end";
+
+    fn priced() -> Kit {
+        Kit::new(Limits {
+            memory: 64 << 20,
+            ..PATIENT
+        })
+        .step("charge", |order: String, amount: f64| async move {
+            Ok::<_, anyhow::Error>(format!("{order} {amount}"))
+        })
+        .signature("charge", "(order: string, amount: number) -> string")
+        .module(
+            "prices",
+            "local prices = {}\nfunction prices.total(n: number): number return n * 2 end\nreturn prices",
+        )
+    }
+
+    fn told(kit: &Kit, source: &str) -> Vec<String> {
+        let mistakes = kit.check_types("flow.luau", source).unwrap();
+        mistakes.iter().map(ToString::to_string).collect()
+    }
+
+    #[test]
+    fn a_script_is_checked_against_its_kit() {
+        assert!(told(&priced(), FLOW).is_empty());
+        for (right, wrong, mistake) in [
+            (
+                "c:charge(",
+                "c:chrage(",
+                "flow.luau:4:10: Key 'chrage' not found in table 'Context'",
+            ),
+            (
+                "input.order",
+                "42",
+                "flow.luau:4:19: Expected this to be 'string', but got 'number'",
+            ),
+            (
+                "minutes(1)",
+                "'1'",
+                "flow.luau:3:11: Expected this to be 'number', but got 'string'",
+            ),
+            (
+                "prices.total",
+                "prices.tax",
+                "flow.luau:4:32: Key 'tax' not found in table 'prices'",
+            ),
+        ] {
+            assert_eq!(told(&priced(), &FLOW.replace(right, wrong)), [mistake]);
+        }
+    }
+
+    #[test]
+    fn the_scripts_of_the_documentation_are_right() {
+        let steps = "ask charge check_fraud copy_files export_url fetch list_page print_ticket register \
+                     reserve reserve_seat send_receipt sh ship summarize upload";
+        let kit = steps
+            .split_whitespace()
+            .fold(kit_within(PATIENT), |kit, step| {
+                kit.step(
+                    step,
+                    |value: Value| async move { Ok::<_, anyhow::Error>(value) },
+                )
+            });
+        let pages = [
+            include_str!("../../README.md"),
+            include_str!("../../docs/interfaces.md"),
+        ];
+        let blocks = pages.iter().flat_map(|page| page.split("```lua\n").skip(1));
+        let mut seen = 0;
+        for block in blocks.map(|block| block.split("```").next().unwrap()) {
+            let whole = block.starts_with("return function(c");
+            let script = match whole {
+                true => block.to_owned(),
+                false => format!("return function(c, input)\n{block}\nend"),
+            };
+            let mut mistakes = told(&kit, &script);
+            // An extract names what the script around it has.
+            mistakes.retain(|said| whole || !said.contains("Unknown global"));
+            assert_eq!(mistakes, [""; 0], "{script}");
+            seen += 1;
+        }
+        assert!(seen > 10, "{seen}");
+    }
+
+    #[test]
+    fn every_verb_is_taken_as_a_script_writes_it() {
+        let source = "return function(c, input)
+  c:handle('ask', function(value) return nil end)
+  c:handle('tell', function(value) c:publish('k', value) end)
+  c:handle_all({ a = function(value) end, b = function(value) return value end })
+  local ok, e = pcall(function() c:sleep(1) end)
+  if not ok then c:log('warn', e.kind .. e.message) c:log('info', 3) end
+  local _, kind = xpcall(function() c:sleep(1) end, function(e) return e.kind end)
+  local told
+  c:handle('told', function(value) told = value end)
+  c:wait_until(function() return told end)
+  local fine, gave = pcall(c.receive, c, 'x', { timeout = 3 })
+  if fine then c:log('info', gave) end
+  c:saga(function() c:sleep(1) end)
+  local paid = c:saga(function()
+    if input.card then return c:receive('paid') end
+    return nil
+  end)
+  local early = c:saga(function()
+    if input.card then return 1 end
+  end)
+  c:schedule(function(at) c:start('tick', { at = at }) end)
+  c:schedule(function(at) if at > 3 then return true end end)
+  c:schedule(function(at) return at < 3 end, { upgrade = true })
+  local found = c:poll(function() return c:receive('status') end, { every = minutes(1), timeout = hours(1) })
+  local other = c:poll(function() if input.x then return 3 end end, { every = 1, timeout = 2 })
+  local first = c:race({ function() return c:receive('a') end, function() c:sleep(3) end })
+  local child = c:start('order', {})
+  local held = c:wait_until(function() return child:done() and input.ready end, { timeout = 3 })
+  local names = {}
+  for _, item in input.items do table.insert(names, item.name) end
+  for i, item in ipairs(input.items) do names[i] = item.name .. '!' end
+  for state in c:iterate({ notes = {}, turn = 0 }, { upgrade = true }) do
+    state.turn = state.turn + 1
+    state.last = c:now()
+    table.insert(state.notes, { head = found, other = other, first = first, early = early })
+    if #state.notes > 3 then break end
+  end
+  if held then c:continue_as_new({ paid = paid }) end
+  if input.stop then return c:cancel('stop') end
+  local seed = math.floor(c:random() * 10)
+  local rows = object()
+  rows.total = seed
+  rows[c:uuid()] = null
+  return rows
+end";
+        assert_eq!(told(&priced(), source), [""; 0]);
+    }
+
+    #[test]
+    fn what_a_workflow_does_not_have_is_a_mistake() {
+        for call in [
+            "coroutine.running()",
+            "debug.traceback()",
+            "os.time()",
+            "unpack({})",
+        ] {
+            let source = format!("return function(c) return {call} end");
+            assert_eq!(told(&priced(), &source).len(), 1, "{call}");
+        }
+    }
+
+    #[test]
+    fn a_check_that_cannot_answer_is_no_script_without_mistakes() {
+        let refused = |kit: Kit, source: &str| match kit.check_types("flow.luau", source) {
+            Err(Error::ConfigError(why)) => why,
+            other => panic!("{other:?}"),
+        };
+        let wrong = refused(priced().types("type Json = Missing"), FLOW);
+        assert!(wrong.contains("definitions"), "{wrong}");
+        let small = Limits {
+            memory: 5 << 20,
+            ..PATIENT
+        };
+        let long = "do local n: number = 1 end\n".repeat(20_000) + FLOW;
+        let stopped = refused(Kit::new(small), &long);
+        assert!(stopped.contains("Memory"), "{stopped}");
+        let twice = refused(priced().module("prices", "return 1"), FLOW);
+        assert!(twice.contains("given twice"), "{twice}");
+    }
+}
+
 /// On a real store and a real clock, a run goes on in a worker that made its script anew.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_run_goes_on_with_another_worker() {

@@ -1,10 +1,10 @@
 # What this engine holds
 
-`guestbox-luau` is under MPL-2.0. Its `engine.wasm` is a compiled program that holds the work of others, under the licences below.
+`guestbox-luau` is under MPL-2.0. Its `engine.wasm` and its `types.wasm` are compiled programs that hold the work of others, under the licences below.
 
 ## Luau 0.748, MIT
 
-The engine.
+The engine, and the type checker.
 
 ```text
 MIT License

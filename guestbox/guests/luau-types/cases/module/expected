@@ -1,0 +1,2 @@
+main:4:25: Expected this to be 'string', but got 'number'
+main:5:10: Key 'missing' not found in table 'prices'

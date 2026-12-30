@@ -1,6 +1,6 @@
 # The guests
 
-One folder per language, each a `build.sh`, the sources it needs by digest (`sources`), its C or C++ entry and its prelude. `./build.sh <language>...` builds each into its crate of [`engines`](../engines) and compares it with `SHA256SUMS`. Git holds those of JavaScript and Luau.
+One folder per language, each a `build.sh`, the sources it needs by digest (`sources`), its C or C++ entry and its prelude. `./build.sh <language>...` builds each into its crate of [`engines`](../engines) and compares it with `SHA256SUMS`. Git holds those of JavaScript and Luau. `luau-types` is no guest but the type checker of Luau, built the same way, as `types.wasm` of the crate of its engine.
 
 ## The contract
 
@@ -16,6 +16,8 @@ A guest is a WebAssembly module, no component. It exports:
 | `guest_panic() -> u64` | What the guest said before it trapped, never freed |
 | `guest_prelude(at, n)` | May be left out. Loads the source of an embedder's prelude, before any script, in the place of one before |
 | `wizer-initialize()` | Starts the engine, once, as the guest is prepared |
+
+A type checker exports `memory`, `guest_alloc`, `guest_free`, `guest_panic` and `wizer-initialize` as a guest does, and `guest_types(at, n) -> u64` in the place of the turns.
 
 Between two calls of an export, a guest keeps its state in its memory alone: the host gives each script the memory that a prelude left.
 
@@ -41,6 +43,11 @@ What crosses:
   "end": null        // or { "Done": value }, or
                      // { "Failed": { "call": 0, "error": { "kind": "...", "message": "...", "line": 3 } } }
 }
+// guest_types
+{ "name": "flow", "source": "...", "modules": { "prices": "..." }, "definitions": "declare ...",
+  "entry": "(host: Host, input: any) -> ...any" }   // or null
+{ "mistakes": [{ "module": "flow", "line": 1, "column": 8, "message": "..." }] }
+{ "definitions": [{ "module": "definitions", "line": 1, "column": 1, "message": "..." }] }   // they do not load
 // guestbox.function takes { "name": "hash", "args": [...] } and gives a `result` as above
 ```
 
@@ -56,3 +63,7 @@ What crosses:
 ## The script and the prelude
 
 A script defines its entry: `export default (host, input)` in JavaScript, `async def main(host, input)` in Python, and `return function(host, input)` in Luau. `host` has the embedder's calls and functions as methods. An embedder's prelude is a function of that `host` giving what the script gets in its place, in the same form: `export default (host, tools) => ...`, `def prelude(host, tools)`, `return function(host, tools)`. `tools` has two functions. `at_rest(f)` (`atRest` in JavaScript) calls `f` each time the script has nothing left to do before its turn is given, and lets it go on when `f` returns true. `fail(e)` ends the script with the error `e`. The prelude is called once, as the script starts: a script called again gets the same object. Luau has two things more, as it has no task of its own and no other way to a global by its name: `tools.beside(f)` runs `f` beside the script, which ends without waiting for it, and `_G`, which the script does not find, holds the globals.
+
+## The type checker
+
+`luau-types/cases` holds scripts, right and wrong, each with what Luau's checker says of it when it is built for the machine, in `expected`. After `build.sh`, `luau-types/native.sh dist/sources` builds that one from the same release and compares. `RECORD=1` writes them there instead, for a new case or a new release.

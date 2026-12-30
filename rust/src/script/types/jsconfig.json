@@ -1,0 +1,13 @@
+{
+  "compilerOptions": {
+    "checkJs": true,
+    "strict": true,
+    "noImplicitAny": false,
+    "useUnknownInCatchVariables": false,
+    "noEmit": true,
+    "target": "es2023",
+    "module": "esnext",
+    "lib": ["es2023", "webworker"],
+    "types": []
+  }
+}

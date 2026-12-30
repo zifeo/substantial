@@ -42,6 +42,8 @@ fn engines() {
         ("javascript", guestbox::engines::JAVASCRIPT),
         #[cfg(feature = "luau-runner")]
         ("luau", guestbox::engines::LUAU),
+        #[cfg(feature = "luau-types")]
+        ("luau-types", guestbox::engines::LUAU_TYPES),
         #[cfg(feature = "python-runner")]
         ("python", guestbox::engines::PYTHON),
     ];

@@ -20,6 +20,20 @@ An embedder takes a script from someone who should hear at once that it cannot r
 
 **§ <a id="cyfygr4fc">cyfygr4fc</a> An embedder may check a script without calling it: its modules compile, it loads, and it gives its entry, or the check says what is wrong and at which line.**
 
+That check runs the script's first lines and no more. A call with the wrong argument, or a name written wrong in its function, shows once the script meets it, maybe days later. The type checker of its language finds both beforehand, and is as large as the engine that runs it.
+
+**§ <a id="akh9wxdm1">akh9wxdm1</a> Where its embedder asks, a script and the modules it imports are checked against the types of what the embedder gives, by the checker that the script's language is known with, and each mistake comes with its module, its line and its column.**
+
+- (a) If a bound stops the check, then it ends as stopped by that bound, apart from a script without mistakes.
+
+- (b) If the definitions of the embedder do not load, then the check says so of them, apart from the mistakes of the script.
+
+- (c) A script is checked in full, whatever its comments ask of the checker.
+
+- (d) Where the embedder gives the type of the entry, a script that names no types is checked as the function its program calls, and a value that a call or a module gives it is checked by its type. If that type is `any` or not known, then the check says so as a mistake.
+
+- (e) The checker is an engine of its own, so only a program that names it carries it.
+
 A function called many times spends most of each call on its start, and a cache it fills is lost with it. A program that serves many customers wants the opposite, nothing passed from one call to the next. The embedder chooses, call by call.
 
 **§ <a id="aqwp37e26">aqwp37e26</a> When a script ended with its value, its embedder may call its function again with another input, and the function finds its globals and its modules as the calls before left them.**

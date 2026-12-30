@@ -91,6 +91,7 @@ export function instance({ module, prepared }, { clock, chance, functions = {}, 
     raw: (value) => turn("guest_start", value),
     answer: (id, value) => turn("guest_answer", { id, result: { Ok: value } }),
     fail: (id, kind, message) => turn("guest_answer", { id, result: { Err: { kind, message } } }),
+    types: (value) => turn("guest_types", value),
     memory: () => exports.memory,
   };
 }

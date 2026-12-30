@@ -1,5 +1,7 @@
 //! What differs from one language of scripts to another: its engine, its names and its types.
 
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use guestbox::Guest;
@@ -42,6 +44,29 @@ macro_rules! engine {
         })
     }};
 }
+
+/// The type checker of Luau, loaded once for the process.
+#[cfg(feature = "luau-types")]
+pub(super) fn checker() -> Result<&'static guestbox::Checker> {
+    static CHECKER: OnceLock<std::result::Result<guestbox::Checker, String>> = OnceLock::new();
+    let checker = CHECKER.get_or_init(|| {
+        let compiled = include_bytes!(concat!(env!("OUT_DIR"), "/luau-types.cwasm"));
+        // SAFETY: the bytes come from this build's script, which `Guest::precompile_for` gave them.
+        unsafe { guestbox::Checker::load(compiled) }.map_err(|e| e.to_string())
+    });
+    checker.as_ref().map_err(|e| Error::Module(e.clone()))
+}
+
+/// What the editor of a language reads beside the scripts.
+struct Beside {
+    /// The file of the definitions, and the comment that opens it.
+    definitions: (&'static str, &'static str),
+    /// The file that has the editor check the scripts strictly, and what it says.
+    settings: Option<(&'static str, &'static str)>,
+}
+
+/// What opens a file that `Kit::write_types` wrote, after the comment of its language.
+const WRITTEN: &str = "Written by `write_types` of Substantial's Kit, again at each call.";
 
 impl Tongue {
     // § one h5zz26e34@0fd1h
@@ -234,6 +259,69 @@ impl Tongue {
         }
     }
 
+    fn beside(self) -> Beside {
+        match self {
+            #[cfg(feature = "javascript-runner")]
+            Self::JavaScript => Beside {
+                definitions: ("substantial-script.d.ts", "//"),
+                settings: Some(("jsconfig.json", include_str!("types/jsconfig.json"))),
+            },
+            #[cfg(feature = "luau-runner")]
+            Self::Luau => Beside {
+                definitions: ("substantial-script.d.luau", "--"),
+                settings: Some((".luaurc", "{ \"languageMode\": \"strict\" }\n")),
+            },
+            // The one name whose definitions Pyright takes for every file.
+            #[cfg(feature = "python-runner")]
+            Self::Python => Beside {
+                definitions: ("__builtins__.pyi", "#"),
+                settings: None,
+            },
+        }
+    }
+
+    // § one vvx4gk76c@80emd
+    /// Writes `definitions` in `folder` where the editor of the language reads them, and gives their file.
+    pub(super) fn write(self, folder: &Path, definitions: &str) -> Result<PathBuf> {
+        let beside = self.beside();
+        let (name, comment) = beside.definitions;
+        let file = folder.join(name);
+        let opens = format!("{comment} {WRITTEN}\n");
+        let another = || {
+            Error::ConfigError(format!(
+                "{} is not of `write_types`, which leaves it as it is",
+                file.display()
+            ))
+        };
+        // § one vvx4gk76c.a@90qgq
+        let new = match std::fs::read_to_string(&file) {
+            Ok(there) if !there.starts_with(&opens) => return Err(another()),
+            Ok(_) => false,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
+            Err(e) => return Err(e.into()),
+        };
+        // Before the definitions, which say that the first time is past.
+        if let Some((name, settings)) = beside.settings
+            && new
+        {
+            let made = std::fs::File::create_new(folder.join(name));
+            match made.and_then(|mut file| file.write_all(settings.as_bytes())) {
+                Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(e.into()),
+                _ => {}
+            }
+        }
+        let made = match new {
+            true => std::fs::File::create_new(&file),
+            false => std::fs::File::create(&file),
+        };
+        let mut made = made.map_err(|e| match e.kind() {
+            std::io::ErrorKind::AlreadyExists => another(),
+            _ => e.into(),
+        })?;
+        made.write_all(format!("{opens}{definitions}").as_bytes())?;
+        Ok(file)
+    }
+
     /// The definition of a step, its signature read by [`Tongue::reads`].
     fn step(self, name: &str, signature: &str) -> String {
         match self {
@@ -304,7 +392,7 @@ impl Tongue {
         steps: impl Iterator<Item = (&'a str, &'a str)>,
         functions: impl Iterator<Item = (&'a str, &'a str)>,
     ) -> String {
-        // § gymgpvmf8@t78e6
+        // § d927pmp6q@bpt0a
         let steps: String = steps.map(|(name, s)| self.step(name, s)).collect();
         let functions: String = functions.map(|(name, s)| self.function(name, s)).collect();
         // The line that says so, in the comments of its language.
@@ -321,7 +409,7 @@ impl Tongue {
             #[cfg(any(feature = "javascript-runner", feature = "python-runner"))]
             _ => format!("{verbs}\n{own}{functions}"),
         }
-        // § end gymgpvmf8
+        // § end d927pmp6q
     }
 }
 

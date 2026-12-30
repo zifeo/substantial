@@ -32,12 +32,14 @@
 //! # fn main() {}
 //! ```
 
+mod cell;
 mod engine;
 mod guest;
 mod held;
 mod image;
 mod running;
 mod turn;
+mod types;
 mod wasi;
 mod world;
 
@@ -46,6 +48,9 @@ mod world;
 pub mod engines {
     #[cfg(feature = "javascript")]
     pub use guestbox_javascript::WASM as JAVASCRIPT;
+    /// The type checker of Luau, for [`Checker::compile`](crate::Checker::compile).
+    #[cfg(feature = "luau-types")]
+    pub use guestbox_luau::TYPES as LUAU_TYPES;
     #[cfg(feature = "luau")]
     pub use guestbox_luau::WASM as LUAU;
     #[cfg(feature = "python")]
@@ -57,6 +62,7 @@ pub mod engines {
 pub use guest::Guest;
 pub use running::Running;
 pub use turn::{Bound, Call, End, Failure, Raised, Script, Turn};
+pub use types::{Checker, Mistake, Typed};
 pub use world::{Limits, World};
 
 /// Why a guest does not load or a script does not start. A script's own errors are its [`End`].
@@ -66,6 +72,10 @@ pub enum Error {
     Guest(String),
     #[error("the embedder's prelude does not load: {0}")]
     Prelude(String),
+    #[error("the definitions do not load: {0}")]
+    Definitions(String),
+    #[error("the check of the types passed a bound: {0:?}")]
+    Stopped(Bound),
     #[error("the limits do not hold: {0}")]
     Limits(String),
 }

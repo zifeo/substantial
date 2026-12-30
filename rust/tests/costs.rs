@@ -1228,7 +1228,7 @@ fn minus(a: Tally, b: Tally) -> Tally {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_end_cancels_its_children() {
     for end in ["cancelled", "completed", "failed"] {
-        // § one fca4h4ker@8qrv5
+        // § one fca4h4ker@qfzxn
         // silcrow:follow
         let (one, parent, _) = an_end_with_children(end, 1).await;
         let (three, three_parent, _) = an_end_with_children(end, 3).await;
@@ -1309,8 +1309,15 @@ async fn an_end_cancels_its_children() {
         let label = format!("a {end} end, the parent after its child's end");
         let notice = ops(0, 0, 1, 1, 2, 4);
         after(&one, &parent, &label, &[notice]);
-        let label = format!("a {end} end, the parent after each of its 3 children's ends");
-        after(&three, &three_parent, &label, &[notice, notice, notice]);
+        let label = format!("a {end} end, the parent after its 3 children's ends");
+        // Those that come together wake it once, which deletes their notices and one entry.
+        let woken = own(&three, &three_parent)[1..].to_vec();
+        let expected: Vec<Tally> = (woken.iter())
+            .map(|t| ops(0, 0, 1, 1, t.delete, 4))
+            .collect();
+        after(&three, &three_parent, &label, &expected);
+        let notices: usize = woken.iter().map(|t| t.delete - 1).sum();
+        assert_eq!(notices, 3, "{woken:?}");
     }
 }
 

@@ -39,12 +39,13 @@ cargo add serde_json
 | --- | --- | --- |
 | `javascript` | `JAVASCRIPT` | `guestbox-javascript` |
 | `luau` | `LUAU` | `guestbox-luau` |
+| `luau-types` | `LUAU_TYPES`, which [checks types](#types) and runs nothing | `guestbox-luau` |
 | `python` | `PYTHON` | `guestbox-python` |
 | `shell` | `SHELL` | `guestbox-shell` |
 
 `compile` adds the compiler that turns an engine into machine code. Leave it out of a program that loads engines [compiled before](#compiled-before).
 
-Guestbox and its engines have the version of Substantial. The [releases](https://github.com/zifeo/substantial/releases) also hold the engines as files, `guestbox-<language>-<version>.wasm`, for a host in another language: [the contract](guests/README.md) says what they export and import.
+Guestbox and its engines have the version of Substantial. The [releases](https://github.com/zifeo/substantial/releases) also hold the engines as files, `guestbox-<engine>-<version>.wasm`, for a host in another language: [the contract](guests/README.md) says what they export and import.
 
 ## What a script finds
 
@@ -81,6 +82,27 @@ The `fetch` of Python takes and gives what `httpx` does: `params`, `headers`, `j
 - **Functions** of `World::function` answer at once, in the middle of a turn.
 - **A prelude** of the embedder, in the script's language, gives scripts another object than `host`: `Guest::with_prelude` loads it once, and every script starts from there.
 - **A check**, `Guest::check`, loads a script and calls nothing: it says what is wrong with one before its first use.
+
+## Types
+
+`Checker` reads a script and the modules it imports, and says each mistake in their types before anything runs: a call by a wrong name, a missing argument, a field that is not there. It suits a script that an agent just wrote, handed back with its mistakes. Luau has one, Luau's own:
+
+```rust
+let checker = Checker::compile(guestbox::engines::LUAU_TYPES)?;
+let mistakes = checker.check(
+    &Typed {
+        name: "sizes.luau",
+        source: "return function(host, url) return #host:fetsh(url) end",
+        modules: Default::default(),
+        definitions: "export type Host = { fetch: (self: Host, url: string) -> string }",
+        entry: Some("(host: Host, input: any) -> ...any"),
+    },
+    limits,
+)?;
+assert_eq!(mistakes[0].to_string(), "sizes.luau:1:36: Key 'fetsh' not found in table 'Host'");
+```
+
+`definitions` is a `.d.luau`, as an editor reads. `entry` is the type of what the script returns: by it, a script that names no types is checked too. The check is strict whatever the script's comments ask. It has the bounds of a script, and one that passes them is `Error::Stopped`, never an empty list.
 
 ## Kept or started anew
 

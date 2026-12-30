@@ -8,5 +8,10 @@ repository = "https://github.com/zifeo/substantial"
 readme = "../../README.md"
 keywords = ["sandbox", "wasm", "guestbox", "luau"]
 categories = ["wasm"]
-description = "The engine of Guestbox for Luau: Luau in WebAssembly"
-include = ["src/lib.rs", "engine.wasm", "LICENSES.md"]
+description = "The engine of Guestbox for Luau: Luau in WebAssembly, and its type checker"
+# `types.wasm` is too large for git, which does not hold it: `guests/build.sh` writes it.
+include = ["src/lib.rs", "engine.wasm", "types.wasm", "LICENSES.md"]
+
+[features]
+# The type checker, `TYPES`.
+types = []

@@ -1423,7 +1423,9 @@ end
 
 - `step(name, f)` adds the step `c:<name>(..)`, an async function of up to six JSON arguments, recorded; `step_with` sets its `retry`, `timeout` and `heartbeat_timeout`, and `undo(name, f)` how a saga or a rollback undoes it: `f` takes the step's value, then as many of its arguments as it wants. `function(name, f)` adds a global function, which runs again at every replay: it gives the same value for the same arguments and has no effect.
 - `module(name, source)` is what `require("<name>")` gives; a name may start with `@`.
-- `definitions()` gives the types of the verbs, the steps and the functions a script finds, as text for a type checker of Luau such as `luau-lsp`; `signature(name, "(a: T) -> R")` and `types(text)` complete it for the embedder's own. The checker is not part of the runner.
+- `definitions()` gives the types of the verbs, the steps and the functions a script finds, as text; `signature(name, "(a: T) -> R")` and `types(text)` complete it for the embedder's own.
+- `write_types(folder)` writes them beside the scripts, where an editor reads them ([Types](#types)).
+- `check_types(name, source)`, with the feature `luau-types`, gives the mistakes in the types of a script and of the modules it imports, each with its `module`, `line`, `column` and `message`, and none for a script that is right. It runs nothing of the script, which may name no types: the function it writes and returns has those of a workflow, and what a module makes of that function, as in `return m.workflow(Input, function(c, input) .. end)`, is checked by the types of the module. Where those give `any`, the check says so as a mistake. It is a `ConfigError` for definitions that do not load, and for a check that passes the kit's bounds.
 - `script(name, source)` loads a script once. `script.workflow(name)` serves it, and `script.run(c, input)` runs it within a workflow of the embedder's own, which may find the source in its input: one workflow then serves every script.
 
 **In a script**, a verb is a method of `c`, under its name in Rust, options in a last table. Durations and times are numbers of seconds, `minutes(n)`, `hours(n)` and `days(n)` give them.
@@ -1478,6 +1480,21 @@ A script of JavaScript is a module whose default export is the workflow, `export
 - A verb given up, as a task that Python cancels, is given up in the run: a `receive` given up takes no message.
 - A bug keeps the class of its error as its kind, such as `TypeError`, and a bound passed is `ScriptBound`.
 - Reading the clock or a chance otherwise than by `c.now()`, `c.random()` and `c.uuid()` is an error, as another answer at each replay would be.
+
+### Types
+
+`kit.write_types("scripts")` is called by the program that has the kit, as it starts or in a command of its own, and again whenever the kit changes. It replaces the definitions it wrote, writes the settings only the first time and where there are none, and refuses with `ConfigError` to replace definitions that another wrote.
+
+| | Lua | JavaScript | Python |
+|---|---|---|---|
+| The definitions | `substantial-script.d.luau` | `substantial-script.d.ts` | `__builtins__.pyi` |
+| The settings | `.luaurc` | `jsconfig.json` | |
+| Said to the editor | the file of the definitions, in the settings of `luau-lsp` | nothing | nothing |
+| Said in the script | `function(c: Context, input: any)` | `/** @type {Workflow} */` above the export | `async def main(c: Context, input)` |
+
+In VS Code, `luau-lsp` takes the file by `"luau-lsp.types.definitionFiles": { "substantial": "scripts/substantial-script.d.luau" }`.
+
+For Python, the editor is one that checks with Pyright, as VS Code does. mypy does not read `__builtins__.pyi`.
 
 The decisions are in [the script notes](decisions/script-workflows.md), and those of Lua in [the Luau notes](decisions/luau-workflows.md).
 
