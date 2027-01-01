@@ -185,7 +185,7 @@ jobs:
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
         run: |
-          for crate in guestbox-javascript guestbox-luau guestbox-python guestbox-shell guestbox substantial-macros substantial-wasm-sdk substantial; do
+          for crate in guestbox-javascript guestbox-luau guestbox-python guestbox-shell guestbox guestbox-fs substantial-macros substantial-wasm-sdk substantial; do
             version="$(cargo metadata --no-deps --format-version 1 | jq -r --arg c "$crate" '.packages[] | select(.name == $c).version')"
             if curl -sf "https://index.crates.io/${crate:0:2}/${crate:2:2}/$crate" | jq -se --arg v "$version" 'any(.[]; .vers == $v)' >/dev/null; then
               echo "$crate $version is already on crates.io, skipping."

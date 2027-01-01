@@ -1502,7 +1502,27 @@ The decisions are in [the script notes](decisions/script-workflows.md), and thos
 
 ## I-33 Entities
 
-Bind a definition and business key with `sub.entity`. A command serializes its changes with other successful commands on the same key. A query reads one snapshot. All three native hosts share the [entity format and retry contract](entities.md). A workflow makes a call in a step, passing a stable request ID derived from its step key.
+Bind a definition and business key with `sub.entity`. A command serializes its changes with other successful commands on the same key. A query reads one snapshot. All three native hosts share the [entity format and retry contract](entities.md). A workflow calls the entity in a step with a stable ID. Bounded lifetimes need a dated ID saved with the operation.
+
+### Following a workflow
+
+Use a projection to share the type of one published value. In TypeScript, declare `const progress = s.projection<number>("progress")`, call `progress.publish(c, 42)` in the workflow and `await progress.read(run)` in the client. Python uses `s.Projection[int]("progress")` with the same methods. Rust uses `s::Projection::<u32>::new("progress")?`, `progress.publish(&c, &42)?` and `progress.read(&run).await?`. The key and serialized value still cross the host boundary. Writers and readers must agree on the schema. Reading the last publication costs the same as `run.read`.
+
+`watch` yields nonempty pages from `changes` including gaps and rewinds. Save the cursor after processing each page. A chain can restart after its end, so stop the loop explicitly. Each poll costs one head read plus one per run traversed. An idle watcher at one second polls about 86,400 times a day. Polling is demand driven and stops when the consumer leaves.
+
+| Host | Start or resume | Stop an outstanding wait |
+| --- | --- | --- |
+| TypeScript | `run.watch(cursor, { interval: s.seconds(5), signal })` | Abort the signal. A pending read can finish first. |
+| Python | `run.watch(cursor, interval=timedelta(seconds=5))` | Cancel the consumer task. |
+| Rust | `Box::pin(run.watch(cursor, s::seconds(5)))` | Drop the stream. |
+
+TypeScript and Python poll once per second while idle unless given an interval. A page can contain many changes. A publication read after a page may already reflect a newer commit.
+
+### Limiting a wait
+
+Set the workflow's existing `retention` to the chosen number of days after completion. For a message loop, call `await s.Lifetime.standard.receive(c, "answer", deadline)` on each turn. Python accepts a UTC datetime, TypeScript a Date, and Rust uses `s::Lifetime::STANDARD.receive::<String>(&c, "answer", Some(deadline)).await`. The earlier of the idle timeout and the supplied deadline bounds the wait. Omit the deadline (Rust `None`) for idle alone. Derive a fixed deadline once from the workflow clock or pass it in the input, carrying it through continuations.
+
+Handle `WaitTimeout` to finish the workflow. The timer covers this receive only. Steps use their own timeouts. Changing a recorded wait requires the same versioning care as changing a sleep. Active workflows keep their state until they end.
 
 ## I-22 For implementers
 

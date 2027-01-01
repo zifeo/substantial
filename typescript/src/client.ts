@@ -5,7 +5,13 @@ import { inputObject } from "./child.ts";
 import { type Imported, importedOf } from "./copies.ts";
 import { type Core, CoreModule } from "./core.ts";
 import { type Budget, effectiveBudget, type Prices } from "./cost.ts";
-import { bindEntity, type Entity, type EntityRef, type Methods } from "./entity.ts";
+import {
+  bindEntity,
+  type Entity,
+  type EntityRef,
+  entityRequestId,
+  type Methods,
+} from "./entity.ts";
 import {
   ConfigError,
   type Failure,
@@ -237,12 +243,17 @@ export class Substantial {
     this.#metering = metering;
   }
 
+  /** Create a retry ID using this client's clock, including in tests. */
+  entityRequestId(): string {
+    return entityRequestId(this.#host);
+  }
+
   /** Bind a business key. No storage request until the first operation. */
   entity<S, C extends Methods<S>, Q extends Methods<Readonly<S>>>(
     definition: Entity<S, C, Q>,
     key: string,
-  ): EntityRef<C, Q> {
-    return bindEntity(this.#store, definition, key);
+  ): EntityRef<C, Q, S> {
+    return bindEntity(this.#store, definition, key, this.#host);
   }
 
   /** Creates the namespace the store URL names, or opens it if it exists. */

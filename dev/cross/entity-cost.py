@@ -21,6 +21,7 @@ async def main() -> None:
     definition = s.entity(
         "counter",
         lambda: {"total": 0},
+        lifetime=s.Lifetime.forever,
         commands={"add": add},
         queries={"total": lambda state: state["total"]},
     )
@@ -38,6 +39,19 @@ async def main() -> None:
         print("phase write")
         assert await counter.add(4, request_id="python") == 7
         print("phase end")
+        bounded = sub.entity(
+            s.entity(
+                "counter",
+                lambda: {"total": 0},
+                lifetime=s.Lifetime.standard,
+                commands={"add": add},
+                queries={},
+            ),
+            "bounded",
+        )
+        request = os.environ["SUBSTANTIAL_ENTITY_REQUEST"]
+        assert await bounded.if_revision(0).add(11, request_id=request) == 11
+        await bounded.if_revision(1).close()
 
 
 if __name__ == "__main__":

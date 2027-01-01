@@ -81,7 +81,7 @@ const route = s.step("route_v1", async (ref: string): Promise<Desk> => {
   throw new s.Permanent("NoRoute");
 });
 
-const triage = s.workflow("triage", async (_c, ref: string) => {
+const triage = s.workflow("triage", async (_c, { ref }: { ref: string }) => {
   try {
     return await route(ref);
   } catch (e) {

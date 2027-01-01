@@ -15,7 +15,7 @@ fn add(s: &mut Counter, n: &i64) -> Result<i64> {
 async fn commands_and_replies_survive_later_commits_and_restart() -> Result<()> {
     let dir = tempfile::tempdir().unwrap();
     let url = format!("file://{}", dir.path().display());
-    let definition = entity("counter", Counter::default)?;
+    let definition = entity("counter", substantial::Lifetime::FOREVER, Counter::default)?;
     {
         let sub = Substantial::create(&url).await?;
         let counter = sub.entity(&definition, "repo")?;
@@ -52,7 +52,10 @@ async fn commands_and_replies_survive_later_commits_and_restart() -> Result<()> 
 #[tokio::test]
 async fn every_acknowledged_receipt_remains_readable_inside_its_head() -> Result<()> {
     let sub = Substantial::create("memory://entity-depth").await?;
-    let c = sub.entity(&entity("counter", Counter::default)?, "nested")?;
+    let c = sub.entity(
+        &entity("counter", substantial::Lifetime::FOREVER, Counter::default)?,
+        "nested",
+    )?;
     let value = (0..124).fold(serde_json::Value::Null, |v, _| {
         serde_json::Value::Array(vec![v])
     });
@@ -77,7 +80,7 @@ async fn every_acknowledged_receipt_remains_readable_inside_its_head() -> Result
 async fn two_clients_have_one_commit_order_per_key() -> Result<()> {
     let dir = tempfile::tempdir().unwrap();
     let url = format!("file://{}", dir.path().display());
-    let def = entity("counter", Counter::default)?;
+    let def = entity("counter", substantial::Lifetime::FOREVER, Counter::default)?;
     let a = Substantial::create(&url).await?;
     let b = Substantial::open(url).await?;
     let x = a.entity(&def, "a")?;
@@ -112,7 +115,7 @@ async fn entity_s3() -> Result<()> {
             }
         })
         .await?;
-    let def = entity("counter", Counter::default)?;
+    let def = entity("counter", substantial::Lifetime::FOREVER, Counter::default)?;
     let c = sub.entity(&def, "shared")?;
     println!("phase read");
     assert_eq!(c.query(|s| s.total).await?, 1);
@@ -121,5 +124,84 @@ async fn entity_s3() -> Result<()> {
     println!("phase write");
     assert_eq!(c.with_id("rust")?.command("add", 2, add).await?, 3);
     println!("phase end");
+    let bounded = entity("counter", substantial::Lifetime::STANDARD, Counter::default)?;
+    let request = std::env::var("SUBSTANTIAL_ENTITY_REQUEST").unwrap();
+    let guarded = sub
+        .entity(&bounded, "bounded")?
+        .if_revision(0)?
+        .with_id(&request)?;
+    assert_eq!(guarded.command("add", 11, add).await?, 11);
+    Ok(())
+}
+
+#[tokio::test]
+async fn revision_and_closure_survive_retries() -> Result<()> {
+    let sub = Substantial::create("memory://guarded").await?;
+    for lifetime in [
+        substantial::Lifetime::STANDARD,
+        substantial::Lifetime::FOREVER,
+    ] {
+        let def = entity("counter", lifetime, Counter::default)?;
+        let c = sub.entity(
+            &def,
+            if lifetime == substantial::Lifetime::FOREVER {
+                "one"
+            } else {
+                "two"
+            },
+        )?;
+        if lifetime != substantial::Lifetime::FOREVER {
+            assert!(matches!(
+                c.with_id("1/old")?.command("add", 1, add).await,
+                Err(Error::RequestExpired)
+            ));
+        }
+        assert_eq!(c.snapshot().await?.revision, 0);
+        c.command("add", 1, add).await?;
+        let one = c
+            .with_id(&substantial::entity_request_id())?
+            .if_revision(1)?;
+        assert_eq!(one.command("add", 2, add).await?, 3);
+        assert!(matches!(
+            c.if_revision(1)?.command("add", 1, add).await,
+            Err(Error::RevisionConflict { actual: 2, .. })
+        ));
+        c.if_revision(2)?.close().await?;
+        let snap = c.snapshot().await?;
+        assert!(snap.closed);
+        assert_eq!(snap.value.total, 3);
+        assert_eq!(one.command("add", 2, add).await?, 3);
+        assert!(matches!(
+            c.command("add", 1, add).await,
+            Err(Error::EntityClosed)
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(feature = "testing")]
+#[tokio::test]
+async fn a_retry_cannot_recreate_an_expired_entity_in_virtual_time() -> Result<()> {
+    use chrono::{TimeZone, Utc};
+    use substantial::{Lifetime, days, testing::Env};
+    let env = Env::open(Utc.with_ymd_and_hms(1970, 1, 1, 0, 0, 0).unwrap()).await?;
+    let definition = entity("managed", Lifetime::EPHEMERAL, Counter::default)?;
+    let key = env.entity(&definition, "repo")?;
+    let first = key.with_id(&env.entity_request_id())?.if_revision(0)?;
+    assert!(matches!(
+        key.with_id("00/id")?.command("add", 1, add).await,
+        Err(Error::InvalidArgument(_))
+    ));
+    assert_eq!(first.command("add", 1, add).await?, 1);
+    assert_eq!(first.command("add", 1, add).await?, 1);
+    env.advance(days(1)).await?;
+    assert!(key.snapshot().await?.closed);
+    env.advance(days(1)).await?;
+    assert!(matches!(
+        first.command("add", 1, add).await,
+        Err(Error::RequestExpired)
+    ));
+    assert_eq!(key.snapshot().await?.revision, 0);
+    assert_eq!(key.command("add", 2, add).await?, 2);
     Ok(())
 }

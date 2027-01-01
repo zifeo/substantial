@@ -28,14 +28,9 @@ LOCATIONS = [
     ("rust/Cargo.toml", r"(?m)^(guestbox = \{ version = )", 2, False),
     ("guestbox/Cargo.toml", r"(?m)^(version = )", 1, False),
     ("guestbox/Cargo.toml", r"(?m)^(guestbox-\w+ = \{ version = )", 4, False),
-    # These standalone workspaces lock the local crates they use.
-    (
-        "guestbox/fs/Cargo.lock",
-        r'(name = "guestbox(?:-javascript|-luau|-python|-shell)?"\nversion = )',
-        5,
-        False,
-    ),
-    ("guestbox/python/Cargo.lock", r'(name = "guestbox"\nversion = )', 1, False),
+    ("guestbox/fs/Cargo.toml", r"(?m)^(version = )", 1, False),
+    ("guestbox/fs/Cargo.toml", r"(?m)^(guestbox = \{ version = )", 2, False),
+    ("guestbox/python/Cargo.lock", r'(name = "guestbox(?:-fs)?"\nversion = )', 2, False),
     *(
         (f"guestbox/engines/{language}/Cargo.toml", r"(?m)^(version = )", 1, False)
         for language in ("javascript", "luau", "python", "shell")
@@ -43,8 +38,8 @@ LOCATIONS = [
     (
         "Cargo.lock",
         r'(name = "(?:substantial(?:-macros|-wasm-sdk)?'
-        r'|guestbox(?:-javascript|-luau|-python|-shell)?)"\nversion = )',
-        8,
+        r'|guestbox(?:-fs|-javascript|-luau|-python|-shell)?)"\nversion = )',
+        9,
         False,
     ),
     ("pyproject.toml", r"(?m)^(version = )", 1, False),

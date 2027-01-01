@@ -23,6 +23,8 @@ pub trait Runtime {
 pub trait Session {
     type Error;
 
+    /// Set the clock observed by the script before resuming it.
+    fn set_time(&mut self, time: std::time::SystemTime);
     /// Resume with a new turn budget.
     fn answer(&mut self, id: u32, result: Result<Value, Failure>) -> Result<Turn, Self::Error>;
     /// Resume within the previous budget, for calls the host answers immediately.
@@ -52,6 +54,10 @@ impl Runtime for Guest {
 
 impl Session for Running {
     type Error = Error;
+
+    fn set_time(&mut self, time: std::time::SystemTime) {
+        Running::set_time(self, time);
+    }
 
     fn answer(&mut self, id: u32, result: Result<Value, Failure>) -> Result<Turn, Error> {
         Ok(Running::answer(self, id, result))

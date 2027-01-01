@@ -2,13 +2,21 @@
 
 Mount one revision, give tools the same working copy, and discard it on replay. The program supplies relative file names with exact lengths in bytes and a synchronous reader for that revision. The reader is trusted. Bound its time and memory, restrict it to the manifest and keep the revision immutable. Never join script input directly to a host directory.
 
-From the repository root, build the matching engines with `bash guestbox/guests/build.sh shell python` following [the guest build instructions](../guests/README.md). The shell needs the mount support in this tree. An older release image will not understand the capability. Run the acceptance case with
+Use matching versions of the filesystem and the guest engines. The initial 0.1.0 package only handles paths.
+
+```toml
+[dependencies]
+guestbox = { version = "0.8.2", features = ["compile", "shell", "python"] }
+guestbox-fs = "0.8.2"
+```
+
+When working from source, build the matching engines from the repository root with `bash guestbox/guests/build.sh shell python javascript luau` following [the guest build instructions](https://github.com/zifeo/substantial/blob/main/guestbox/guests/README.md). Run the acceptance case with
 
 ```sh
 cargo test --locked --manifest-path guestbox/fs/Cargo.toml a_kept_shell -- --nocapture
 ```
 
-Use the local `guestbox-fs` crate and enable `compile,shell,python` on `guestbox` for this example.
+For example, give the shell a file and a Python command.
 
 ```rust
 use guestbox::{engines, Guest, Limits, World};

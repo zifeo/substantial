@@ -439,6 +439,7 @@ pub(crate) fn failure_of(e: &Error) -> Failure {
 }
 
 fn error_kind(e: &Error) -> &'static str {
+    // § r3sd261h4.c@g3znp
     match e {
         Error::Failed(_) => "Failed",
         Error::Fail(_) => "Fail",
@@ -456,6 +457,9 @@ fn error_kind(e: &Error) -> &'static str {
         Error::RunEnded { .. } => "RunEnded",
         Error::RunNotFound { .. } => "RunNotFound",
         Error::InvalidArgument(_) => "InvalidArgument",
+        Error::RevisionConflict { .. } => "RevisionConflict",
+        Error::RequestExpired => "RequestExpired",
+        Error::EntityClosed => "EntityClosed",
         Error::RunExists { .. } => "RunExists",
         Error::NotAtRest { .. } => "NotAtRest",
         Error::ImportRefused(_) => "ImportRefused",

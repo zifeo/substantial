@@ -252,6 +252,7 @@ impl<O> Run<O> {
     /// The last value published under `key` by any run of the chain, `None` before the first.
     pub async fn read<T: DeserializeOwned>(&self, key: &str) -> Result<Option<T>> {
         self.check_chain()?;
+        // § one px8dv58y7.a@4wtfz
         check_key("published key", key)?;
         let read = b::ReadPlan {
             prefix: String::new(),

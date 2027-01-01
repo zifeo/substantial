@@ -2,7 +2,7 @@
 
 mod copies;
 mod entity;
-pub use entity::{Entity, EntityRef, entity};
+pub use entity::{Entity, EntityRef, EntitySnapshot, Lifetime, entity, entity_request_id};
 mod open;
 mod run;
 mod runs;
@@ -16,7 +16,9 @@ use futures::stream::{self, BoxStream, StreamExt};
 use serde::Serialize;
 use tokio::sync::watch;
 
-pub use copies::{Apart, ApartEvent, Change, Changes, Gap, Held, Imported, Settled, Trial};
+pub use copies::{
+    Apart, ApartEvent, Change, Changes, Gap, Held, Imported, Projection, Settled, Trial,
+};
 pub(crate) use open::Source;
 #[cfg(feature = "testing")]
 pub(crate) use open::attached;

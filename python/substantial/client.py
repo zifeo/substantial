@@ -14,6 +14,7 @@ from typing import Any, Self
 from substantial._proto import dumps, json_value, layout, plan, unicode
 from substantial.child import effective_budget, input_object
 from substantial.clock import REAL, Clock
+from substantial.context import Context
 from substantial.copies import (
     Changes,
     HistoryEvent,
@@ -25,7 +26,7 @@ from substantial.copies import (
 from substantial.core import Core
 from substantial.cost import Prices, budget_proto
 from substantial.durations import millis
-from substantial.entity import Entity, EntityRef
+from substantial.entity import Entity, EntityRef, entity_request_id
 from substantial.errors import (
     ConfigError,
     Failure,
@@ -62,6 +63,23 @@ _ENDS = {
     layout.STATUS_FAILED: "failed",
     layout.STATUS_CANCELLED: "cancelled",
 }
+
+
+@dataclass(frozen=True)
+class Projection[T]:
+    """One typed publication shared by a workflow and its readers."""
+
+    key: str
+
+    def __post_init__(self) -> None:
+        # § px8dv58y7.a@za488
+        check_key("published key", self.key)
+
+    def publish(self, context: Context, value: T) -> None:
+        context.publish(self.key, value)
+
+    async def read(self, run: Run[Any]) -> T | None:
+        return await run.read(self.key)
 
 
 class RunStatus(StrEnum):
@@ -154,9 +172,13 @@ class Substantial:
         # The same waits by the head they wait on, woken by the end a worker of this handle writes.
         self._ends = Waiters()
 
+    def entity_request_id(self) -> str:
+        """Create a retry ID using this client's clock, including in tests."""
+        return entity_request_id(self._clock, self._ulid)
+
     def entity[S](self, definition: Entity[S], key: str) -> EntityRef[S]:
         """Bind an entity to a business key in this namespace."""
-        return EntityRef(self._store, definition, key)
+        return EntityRef(self._store, definition, key, self._clock, self._ulid)
 
     async def close(self) -> None:
         """Closes the store, its connections included."""
@@ -676,6 +698,21 @@ class Run[R]:
             raise StoreError(value.message)
         return [history_event(e, _datetime) for e in value.events]
 
+    async def watch(
+        self, cursor: str | None = None, *, interval: timedelta = timedelta(seconds=1)
+    ) -> AsyncGenerator[Changes]:
+        """Follow change pages through retries and resets until the caller stops."""
+        # § cbry7zn19@xmp30
+        if not millis(interval):
+            raise InvalidArgument("invalid watch interval")
+        while True:
+            page = await self.changes(cursor)
+            cursor = page.cursor
+            if page.items or page.gap is not None:
+                yield page
+            else:
+                await asyncio.sleep(interval.total_seconds())
+
     async def changes(self, cursor: str | None = None) -> Changes:
         """The events the chain recorded since `cursor`, the `cursor` of an earlier call, or since
         its first run without one, through its compressions, retries and resets. One read, and one
@@ -753,6 +790,7 @@ class Run[R]:
     async def read(self, key: str) -> Any:
         """The last value published under `key` by any run of the chain, or `None`."""
         check_key("run id", self.chain)
+        # § one px8dv58y7.a@45rnm
         check_key("published key", key)
         data = plan.ReadPlan(prefix="", chain=self.chain, key=key)
         case, value = outcome_of("read", *await self._sub._plan(plan.PlanInput(read=data)), "read")

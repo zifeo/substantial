@@ -13,9 +13,11 @@ Release notes are also published on [GitHub Releases](https://github.com/zifeo/s
 ### Added
 
 - Rust, Python and TypeScript clients can bind an entity to a business key, read committed state and retry commands with the same request ID to recover their reply.
-- Guestbox exposes its Rust runtime and session interfaces for embedders.
+- Entities have explicit lifetimes, revision checks, snapshots and closure. Bounded retries carry their original request time.
+- Workflows can publish typed values and limit a message wait by inactivity and a deadline. Clients can follow changes from a saved cursor.
+- Guestbox exposes its Rust runtime and session interfaces for embedders, including clock updates between turns.
 - Script workers infer scalar step signatures from Rust, check results before recording success and verify them again on replay.
-- The Guestbox development packages share a working copy across a shell, JavaScript, Python and Luau. Files load on demand, including binary files. The host can register each interpreter as a shell command.
+- The `guestbox-fs` crate and the Guestbox development SDKs share a working copy across a shell, JavaScript, Python and Luau. Files load on demand, including binary files. The host can register each interpreter as a shell command.
 - The TypeScript development package runs guests in a worker with cancellation and a deadline. On Node it also supports a sampled CPU limit.
 
 ### Changed

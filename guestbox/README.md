@@ -9,7 +9,7 @@ Run a script from a user, a project or an agent inside WebAssembly. Give it only
 | [TypeScript on Node](https://github.com/zifeo/substantial/blob/main/guestbox/typescript/README.md) | ✓ | ✓ | ✓ | ✓ | Supervised Worker, optional sampled CPU, deadline and abort |
 | [TypeScript in a browser](https://github.com/zifeo/substantial/blob/main/guestbox/typescript/README.md) | ✓ | ✓ | ✓ | ✓ | Web Worker, deadline and abort |
 
-Every host limits guest linear memory and text. TypeScript's synchronous `start` needs an external supervisor to interrupt a script. Use `runInWorker` for isolated jobs. The TypeScript and Python SDKs and [Guestbox FS](https://github.com/zifeo/substantial/blob/main/guestbox/fs/README.md) are local development packages. See [its limits](#its-limits).
+Every host limits guest linear memory and text. TypeScript's synchronous `start` needs an external supervisor to interrupt a script. Use `runInWorker` for isolated jobs. [Guestbox FS](https://github.com/zifeo/substantial/blob/main/guestbox/fs/README.md) shares files across engines. The TypeScript and Python SDKs are local development packages. See [its limits](#its-limits).
 
 ## What happens when the shell runs Python?
 

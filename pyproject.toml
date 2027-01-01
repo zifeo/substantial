@@ -1,8 +1,9 @@
 [project]
 name = "substantial"
 version = "0.8.2"
-description = "Brokerless durable execution: the Python host of the Substantial core"
+description = "Embeddable durable orchestration for Python. Resume workflows after crashes using S3, Postgres, Redis or SQLite."
 readme = "README.md"
+keywords = ["durable execution", "orchestration", "workflows", "sqlite", "s3"]
 license = "MPL-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"

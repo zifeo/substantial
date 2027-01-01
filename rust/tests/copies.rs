@@ -389,3 +389,45 @@ async fn a_copy_that_a_worker_holds_is_not_replaced() {
     run.cancel("done").await.unwrap();
     env.settle().await.unwrap();
 }
+
+#[tokio::test]
+async fn lifetime_caps_a_durable_receive_at_its_absolute_deadline() {
+    type Stage = substantial::Projection<u32>;
+    assert!(matches!(Stage::new("."), Err(Error::InvalidArgument(_))));
+    let review = Workflow::new("review", |c: Context, _: Turns| async move {
+        Stage::new("stage")?.publish(&c, &42)?;
+        let end = t0() + chrono::Duration::minutes(1);
+        match substantial::Lifetime::STANDARD
+            .receive::<String>(&c, "answer", Some(end))
+            .await
+        {
+            Err(Error::WaitTimeout { .. }) => Ok(String::from("expired")),
+            other => other,
+        }
+    });
+    let env = Env::open(t0()).await.unwrap();
+    let _worker = env
+        .worker(review.clone())
+        .preset(Preset::Script)
+        .start()
+        .unwrap();
+    let run = env.start(review, Turns { turns: 0 }).await.unwrap();
+    env.settle().await.unwrap();
+    let first = run.changes(None).await.unwrap();
+    env.advance(minutes(1)).await.unwrap();
+    assert_eq!(run.result().await.unwrap(), "expired");
+    assert_eq!(
+        Stage::new("stage").unwrap().read(&run).await.unwrap(),
+        Some(42)
+    );
+    let mut invalid = Box::pin(run.watch(None, Duration::from_micros(1)));
+    assert!(matches!(
+        invalid.try_next().await,
+        Err(Error::InvalidArgument(_))
+    ));
+    let mut stream = Box::pin(run.watch(Some(&first.cursor), Duration::from_secs(1)));
+    assert_eq!(
+        stream.try_next().await.unwrap().unwrap(),
+        run.changes(Some(&first.cursor)).await.unwrap()
+    );
+}

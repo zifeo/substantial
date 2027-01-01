@@ -311,3 +311,44 @@ test("a copy that a worker holds is not replaced", async () => {
   await run.cancel("done");
   await env.settle();
 });
+
+test(
+  "lifetime caps a durable receive at its absolute deadline",
+  withEnv(async (env) => {
+    assert.throws(() => s.projection<number>("."), s.InvalidArgument);
+    const stage = s.projection<number>("stage");
+    const policy = s.Lifetime.standard;
+    const review = s.workflow(
+      "review",
+      async (c, _: Record<string, never>) => {
+        stage.publish(c, 42);
+        try {
+          return await policy.receive<string>(
+            c,
+            "answer",
+            new Date((await c.now()).getTime() + 60000),
+          );
+        } catch (error) {
+          if (error instanceof s.WaitTimeout) return "expired";
+          throw error;
+        }
+      },
+      { retention: policy.retention ?? undefined },
+    );
+    await using _worker = env.worker([review], { preset: "script" });
+    const run = await env.start(review, {});
+    await env.settle();
+    const first = await run.changes();
+    await env.advance(s.minutes(1));
+    assert.equal(await run.result(), "expired");
+    assert.equal(await stage.read(run), 42);
+    const rest = await run.changes(first.cursor);
+    const stream = run.watch(first.cursor);
+    assert.deepEqual((await stream.next()).value, rest);
+    await stream.return(undefined);
+    const stop = new AbortController();
+    const waiting = run.watch(rest.cursor, { signal: stop.signal }).next();
+    stop.abort();
+    assert.equal((await waiting).done, true);
+  }),
+);

@@ -31,3 +31,7 @@ A duration has a bound as well: 2^53 - 1 milliseconds, the largest integer TypeS
 **§ <a id="b60bm4szk">b60bm4szk</a> A duration the workflow code gives a verb is at most 2^53 - 1 milliseconds, and a longer one raises `InvalidArgument`.**
 
 - (a) A duration given anywhere, to a verb, a retry policy or a setting, that taken to the microsecond is not a whole number of milliseconds raises `InvalidArgument`; a Rust workflow's step or heartbeat timeout, given at its declaration, panics with that error instead.
+
+A message may renew an idle period while a decision still has a fixed due date.
+
+**§ <a id="c30h88akm">c30h88akm</a> A lifetime bounds each message wait by the earliest of its configured idle timeout and any supplied deadline, measured on the workflow clock.**
