@@ -16,6 +16,16 @@ pub const LIMITS: Limits = Limits {
     text: 1 << 20,
 };
 
+/// Filling a guest's memory can itself take more than 100 ms on a busy runner.
+/// Keep the short deadline for tests that actually measure the compute bound.
+pub fn compute_for(bound: &Bound) -> Duration {
+    if *bound == Bound::Compute {
+        Duration::from_millis(100)
+    } else {
+        Duration::from_secs(5)
+    }
+}
+
 /// The calls of every test's embedder.
 pub const CALLS: [&str; 5] = ["double", "echo", "fail", "never", "sleep"];
 
