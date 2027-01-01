@@ -9,6 +9,7 @@ local native_isyieldable, info = coroutine.isyieldable, debug.info
 local WAIT, busy, failure = turns.WAIT, turns.busy, turns.failure
 local pcall, setmetatable, tostring, type = pcall, given.setmetatable, tostring, type
 local freeze, pack, unpack = table.freeze, table.pack, table.unpack
+local gmatch = string.gmatch
 
 function fail(kind, message)
   if type(kind) ~= "string" or type(message) ~= "string" then
@@ -171,6 +172,13 @@ local function start(begin, embedder)
       gave = embedder(host, turns.tools)
     end
     globals._G = nil
+    -- § cyfygr4fc@br1cp
+    local returned
+    if begin.check then
+      globals["(returned)"] = function(at)
+        returned = at
+      end
+    end
     given.close(native_running())
     for module, text in begin.check and sources or {} do
       local refused, at = given.source(module, text)
@@ -178,7 +186,7 @@ local function start(begin, embedder)
         native_error(failure("SyntaxError", module .. ":" .. at .. ": " .. refused))
       end
     end
-    local load, line = given.source(name, begin.source)
+    local load, line = given.source(name, begin.source, begin.check)
     if line then
       local refused = failure("SyntaxError", load)
       turns.origins[refused] = { line = line }
@@ -186,11 +194,25 @@ local function start(begin, embedder)
     end
     entry = load()
     if type(entry) ~= "function" then
-      native_error("the script returns a " .. type(entry) .. ", not its entry, a function(host, input)", 0)
+      local why = "the script returns a " .. type(entry) .. ", not its entry, a function(host, input)"
+      if not begin.check then
+        native_error(why, 0)
+      end
+      if not returned then
+        -- Falling off the end of a chunk leaves no return statement.
+        returned = 1
+        for _ in gmatch(begin.source, "\n") do
+          returned += 1
+        end
+      end
+      local refused = failure("LuauError", why)
+      turns.origins[refused] = { line = returned }
+      native_error(refused)
     end
     if begin.check then
       return nil
     end
+    -- § end cyfygr4fc
     return enter(main, begin.input)
   end)
 end

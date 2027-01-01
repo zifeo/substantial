@@ -13,6 +13,48 @@ use substantial::{Context, Error, Retry, RunStatus, Substantial, Workflow, heart
 
 const BEAT: Duration = Duration::from_millis(150);
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_body_cannot_outrun_its_timer_by_finishing_in_one_poll() {
+    let sub = Substantial::create("memory://one-poll").await.unwrap();
+    let busy = Workflow::without_input("busy", |c| async move {
+        let mut results = Vec::new();
+        for beats in [false, true] {
+            let step = c.step("work", move || async move {
+                // No yield at which the timer could interrupt the body.
+                std::thread::sleep(Duration::from_millis(35));
+                if beats {
+                    heartbeat()?;
+                }
+                Ok::<_, Error>("late".to_owned())
+            });
+            let short = Duration::from_millis(10);
+            let step = if beats {
+                step.heartbeat_timeout(short).timeout(LONG)
+            } else {
+                step.timeout(short)
+            };
+            results.push(match step.await {
+                Err(Error::StepFailed { cause, .. }) if cause.retryable => {
+                    format!("{}: {}", cause.kind, cause.message)
+                }
+                other => format!("{other:?}"),
+            });
+        }
+        Ok(results)
+    });
+    let worker = script(&sub, &busy).start().unwrap();
+    let run = sub.start(&busy, ()).await.unwrap();
+    let results = run.result().timeout(LONG).await.unwrap();
+    worker.shutdown().await.unwrap();
+    assert_eq!(
+        results,
+        [
+            "StepTimeout: attempt past 10ms",
+            "StepTimeout: no heartbeat within 10ms"
+        ]
+    );
+}
+
 /// A step that runs 500 ms, beating every 50 ms when `beats`: `ok`, or its cause's type and
 /// message.
 async fn working(
@@ -246,6 +288,40 @@ async fn a_blocking_step_learns_at_its_heartbeat_that_it_was_abandoned() {
 fn a_heartbeat_outside_a_step_panics() {
     // § vvp37rp40.a@s1h9x
     assert!(std::panic::catch_unwind(heartbeat).is_err());
+}
+
+#[tokio::test]
+async fn a_heartbeat_uses_the_same_rounded_milliseconds_as_a_timeout() {
+    let env = shop::env().await;
+    let flow = Workflow::without_input("rounded", |c| async move {
+        let beat = || async { heartbeat() };
+        let small = c
+            .step("small", beat)
+            .heartbeat_timeout(Duration::from_nanos(499))
+            .await;
+        assert!(matches!(small, Err(Error::InvalidArgument(_))));
+        c.step("rounded", beat)
+            .heartbeat_timeout(Duration::from_nanos(999_999))
+            .await
+    });
+    let worker = shop::service(&env, &flow);
+    env.start(&flow, ()).await.unwrap().result().await.unwrap();
+    worker.shutdown().await.unwrap();
+    shop::done(env).await;
+}
+
+#[test]
+fn a_workflow_checks_and_stores_its_timeouts_in_whole_milliseconds() {
+    let flow = || Workflow::without_input("rounded", |_| async { Ok(()) });
+    let small = Duration::from_nanos(499);
+    assert!(std::panic::catch_unwind(|| flow().with_step_timeout(small)).is_err());
+    assert!(std::panic::catch_unwind(|| flow().with_heartbeat_timeout(small)).is_err());
+    let rounded = Duration::from_nanos(999_999);
+    let workflow = flow()
+        .with_step_timeout(rounded)
+        .with_heartbeat_timeout(rounded);
+    assert_eq!(workflow.step_timeout(), Some(Duration::from_millis(1)));
+    assert_eq!(workflow.heartbeat_timeout(), Some(Duration::from_millis(1)));
 }
 
 #[tokio::test]

@@ -1,7 +1,7 @@
 {
   "name": "substantial",
   "version": "0.8.2",
-  "description": "Brokerless durable execution: the TypeScript host of the Substantial core",
+  "description": "Embeddable durable orchestration for TypeScript. Resume workflows after crashes using S3, Postgres, Redis or SQLite.",
   "license": "MPL-2.0",
   "repository": {
     "type": "git",
@@ -13,6 +13,7 @@
   },
   "keywords": [
     "durable execution",
+    "durable orchestration",
     "workflow",
     "state machine",
     "postgres",

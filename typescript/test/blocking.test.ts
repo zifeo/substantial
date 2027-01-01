@@ -53,9 +53,10 @@ test("an error of the code blocks the run until a fix", async () => {
     assert.deepEqual([info?.waitingOn, info?.error], ["blocked", broken]);
     assert.equal(info?.dueAt?.getTime(), env.now.getTime() + 1000);
     // § end hzew2nw4v
-    // § one esrj9sk56.f@842fe
+    // § esrj9sk56.f@dv0pk
     const kinds = (await run.history()).map((e) => e.kind);
     assert.deepEqual(kinds, ["step"], "recorded before the block");
+    // § end esrj9sk56.f
     const blocked = told.filter((e) => e instanceof s.Blocked);
     assert.deepEqual(blocked, [new s.Blocked("doubling", "d", broken)]);
     const replays = told.filter((e) => e instanceof s.Replay);

@@ -1,7 +1,7 @@
 // Steps (I-6): the declared step, the step call, its attempts, and the step key.
 import { AsyncLocalStorage } from "node:async_hooks";
 import { create } from "@bufbuild/protobuf";
-import type { Clock } from "./clock.ts";
+import { type Clock, late } from "./clock.ts";
 import { MAX } from "./cost.ts";
 import { Duration } from "./durations.ts";
 import { Abandoned, InvalidArgument, messageOf, NotInWorkflow, typeName } from "./errors.ts";
@@ -81,17 +81,17 @@ interface CommonOptions<T> {
    * `StepTimeout`. None unless set. */
   readonly heartbeatTimeout?: Duration;
   /** Turns the recorded JSON into the value the code sees, the first time too. */
-  readonly decode?: (value: unknown) => T;
+  readonly decode?: (value: unknown) => T | PromiseLike<T>;
 }
 
 export interface StepOptions<T> extends CommonOptions<T> {
   /** Takes the step's value; a rollback runs it. */
-  readonly undo?: (value: T) => unknown;
+  readonly undo?: (value: NoInfer<T>) => unknown;
 }
 
 export interface DeclaredStepOptions<A extends unknown[], T> extends CommonOptions<T> {
   /** Takes the step's value then its arguments; a rollback runs it. */
-  readonly undo?: (value: T, ...args: A) => unknown;
+  readonly undo?: (value: NoInfer<T>, ...args: { [I in keyof A]: NoInfer<A[I]> }) => unknown;
 }
 
 const KNOWN = new Set(["retry", "timeout", "heartbeatTimeout", "decode", "undo"]);
@@ -133,7 +133,6 @@ export function callStep<T>(
   args: unknown[],
   options: DeclaredStepOptions<unknown[], unknown>,
 ): Promise<T> {
-  // § wv67rmrjm@hrkcc
   if (typeof name !== "string") throw new InvalidArgument(`a step name is a string, not ${name}`);
   if (typeof fn !== "function") throw new InvalidArgument(`a step runs a function, not ${fn}`);
   const { retry, timeout, heartbeatTimeout, decode, undo } = options;
@@ -148,28 +147,27 @@ export function callStep<T>(
     ...(policy === undefined ? {} : { retry: policy }),
   });
   const call = makeCall({ case: "step", value: { name, options: stepOptions } });
-  // § vjy5p3exq@9y7k8
-  const decoded = (value: Parameters<typeof decodeValue>[0]) => {
-    const json = decodeValue(value);
-    return decode === undefined ? json : decode(json);
-  };
+  // § vjy5p3exq@6s90d
+  const fromJson = (json: unknown) => (decode === undefined ? json : decode(json));
+  const decoded = (value: Parameters<typeof decodeValue>[0]) => fromJson(decodeValue(value));
   // § end vjy5p3exq
   const body: StepBody = () => fn(...args);
-  // § vvp37rp40@pqbem
+  // § vvp37rp40@4k28b
   const heartbeatMs = (heartbeatTimeout ?? shared.heartbeatTimeout)?.ms;
   // § end vvp37rp40
-  // § a5c1mfs8d@vy8ns
   const undoSpec =
     undo === undefined
       ? undefined
       : {
-          body: (value: unknown) => () => undo(value, ...args),
+          // § one a5c1mfs8d@gt1sq, vjy5p3exq@58jg4
+          body: (value: unknown) => async () => undo(await fromJson(value), ...args),
+          // § a5c1mfs8d.a@eghb6
           retry: policy,
           timeoutMs,
-          // § one vvp37rp40.b@6wbrg
+          // § one vvp37rp40.b@5cgfj
           heartbeatMs,
         };
-  // § end a5c1mfs8d
+  // § one wv67rmrjm@wzpn3, vjy5p3exq@h257j
   return shared.future<T>(call, decoded, {
     body,
     heartbeatMs,
@@ -182,7 +180,7 @@ export function step<A extends unknown[], R, T = Awaited<R>>(
   name: string,
   fn: (...args: A) => R,
   options: DeclaredStepOptions<A, T> = {},
-): (...args: A) => Promise<T> {
+): (...args: A) => Promise<NoInfer<T>> {
   checkStepName(name);
   if (typeof fn !== "function") throw new InvalidArgument(`a step runs a function, not ${fn}`);
   checkOptions(options as DeclaredStepOptions<unknown[], unknown>);
@@ -224,8 +222,12 @@ export async function attempt(
   const charges: layout.Amount[] = [];
   const heartbeat =
     heartbeatMs === undefined ? undefined : { timeoutMs: heartbeatMs, last: clock.elapsed() };
+  // § one vvp37rp40.a@jbv18
   const beat = () => {
-    if (heartbeat !== undefined) heartbeat.last = clock.elapsed();
+    if (heartbeat === undefined) return;
+    const now = clock.elapsed();
+    if (late(now, undefined, heartbeat)) throw new Abandoned();
+    heartbeat.last = now;
   };
   const outcome = await clock.attempt(
     name,
@@ -236,18 +238,21 @@ export async function attempt(
     heartbeat,
   );
   // A copy: an attempt left running charges on, past its end.
-  // § cvnf47vy8@4ags5
+  // § cvnf47vy8@rgey5
   const charged = [...charges];
   if (outcome === "silent") {
-    // § vvp37rp40@bnhts
+    // § vvp37rp40@zp0dp
     const silent = failure("StepTimeout", `no heartbeat within ${heartbeatMs} ms`, true);
     return { outcome: silent, charges: charged, abandoned: false };
   }
-  // § v4n6ja42e@brnpd
+  // § v4n6ja42e@khfty
   if (outcome !== undefined) return { outcome, charges: charged, abandoned: false };
-  // § one aym52h8ch@v2svs, epxcjcz4s@sz46c
-  const timedOut = failure("StepTimeout", `attempt past ${timeoutMs} ms`, true);
-  return { outcome: timedOut, charges: charged, abandoned: abandoned.aborted };
+  // § one aym52h8ch@pgsbc, epxcjcz4s@2srt3
+  return {
+    outcome: failure("StepTimeout", `attempt past ${timeoutMs} ms`, true),
+    charges: charged,
+    abandoned: abandoned.aborted,
+  };
   // § end v4n6ja42e
 }
 
@@ -255,26 +260,31 @@ async function outcomeOf(
   body: StepBody,
   running: { key: string; signal: AbortSignal; charges: layout.Amount[]; beat: () => void },
 ): Promise<run.Outcome> {
-  // § epxcjcz4s@a05n3
+  // § epxcjcz4s@k94xx
   let value: unknown;
   try {
     value = await current.exit(() => attempts.run(running, async () => await body()));
   } catch (e) {
-    // § epxcjcz4s.a@3r0xk
+    // § epxcjcz4s.a@19yn1
     return failure(typeName(e), messageOf(e), !(e instanceof Permanent));
   }
+  // § end epxcjcz4s
+  // § vjy5p3exq@dwc2n
   let text: string;
   try {
     text = jsonText(value);
   } catch (e) {
+    // § one epxcjcz4s@63dhr
     return failure("Json", messageOf(e), false);
   }
+  // § end vjy5p3exq
   let json: Uint8Array;
   try {
     json = capped(new TextEncoder().encode(text), "the step's value");
   } catch (e) {
-    // § h8wg39cct.b@pg09q
+    // § one h8wg39cct.b@ke505, epxcjcz4s@asn0b
     return failure(typeName(e), messageOf(e), false);
   }
+  // § one vjy5p3exq@kpt1c
   return create(run.OutcomeSchema, { outcome: { case: "value", value: jsonValue(json) } });
 }

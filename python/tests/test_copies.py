@@ -298,3 +298,30 @@ async def test_a_copy_that_a_worker_holds_is_not_replaced() -> None:
             await env.settle()
             await run.cancel("done")
             await env.settle()
+
+
+async def test_lifetime_caps_a_durable_receive_at_its_absolute_deadline() -> None:
+    with pytest.raises(s.InvalidArgument):
+        s.Projection[int](".")
+    stage = s.Projection[int]("stage")
+
+    @s.workflow
+    async def review(c: s.Context) -> str:
+        stage.publish(c, 42)
+        try:
+            return await s.Lifetime.standard.receive(c, "answer", T0 + timedelta(minutes=1))
+        except s.WaitTimeout:
+            return "expired"
+
+    async with s.testing.Env.open(now=T0) as env, env.worker([review], preset="script"):
+        run = await env.start(review, {})
+        await env.settle()
+        first = await run.changes()
+        await env.advance(s.minutes(1))
+        assert await run.result() == "expired"
+        assert await stage.read(run) == 42
+        with pytest.raises(s.InvalidArgument):
+            await anext(run.watch(interval=timedelta(microseconds=1)))
+        stream = run.watch(first.cursor)
+        assert await anext(stream) == await run.changes(first.cursor)
+        await stream.aclose()

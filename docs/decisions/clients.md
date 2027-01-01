@@ -14,6 +14,10 @@ Ids and names become store keys. Keys are lowercase, so a file system that folds
 
 - (c) A step name starting with `substantial.` raises `InvalidArgument` in every host, where the step is declared, else at its first call, and a Rust declared step of such a name fails to compile.
 
+An undo has its step's name followed by `.undo` ([dzbz2dz7v](core/steps.md#dzbz2dz7v)). Reserving the suffix keeps a step of the code from taking the key of an undo.
+
+- (d) A step name ending in `.undo` raises `InvalidArgument` where the step is declared or, for an inline step, at its call. A Rust declared step of such a name fails to compile.
+
 **§ <a id="cq034wpjp">cq034wpjp</a> A `start` names its run by the `id` the caller gives, else by a ULID the host draws, in lowercase.**
 
 A start with an id already started for the same workflow, version, input and budget returns that run, and with another one raises `RunExists` ([jbkv4v0we](core/lifecycle.md#jbkv4v0we)). The input is compared in its canonical encoding ([values](values.md#canonical-inputs)).

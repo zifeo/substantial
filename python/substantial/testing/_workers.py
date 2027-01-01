@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import math
 from collections import Counter
 from collections.abc import Coroutine
 from datetime import timedelta
@@ -125,10 +126,10 @@ class WorkerClock(Clock):
         if heartbeat.timeout_ms is None:
             await self.wait({ready}, None if deadline is None else layout.Time(ms=deadline))
             return None if ready.done() else "timeout"
-        # § vvp37rp40@5gpv0
+        # § one vvp37rp40@4zfdc, aym52h8ch@g1rj7
         while True:
             at = min(t for t in (deadline, heartbeat.silent_at()) if t is not None)
-            await self.wait({ready}, layout.Time(ms=at))
+            await self.wait({ready}, layout.Time(ms=math.ceil(at)))
             if ready.done():
                 return None
             late = heartbeat.late(self.world.time.ms, deadline)

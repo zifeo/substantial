@@ -464,14 +464,14 @@ def _prune(root: Path, directory: Path) -> None:
         at = at.parent
 
 
-def _reclaim(root: Path, directory: Path, now: int) -> None:
+def _reclaim(root: Path, directory: Path, now: int, *, prune_empty: bool) -> None:
     """Removes the directory of a key whose only version is a tombstone `SUPERSEDED_KEPT_S` old,
     then each parent left empty, up to the root: a key deleted leaves nothing behind.
 
     The tombstone goes first: a create that read it links the version after it, which stays. A
     directory goes only by `rmdir`, which fails while it holds anything, so it never takes a
     version linked into it; a link that finds its directory gone makes it again."""
-    # § w8a4smsae@56xwk
+    # § w8a4smsae@54z0c
     listed = _versions(directory)
     if len(listed) == 1:
         path = directory / _version(listed[0])
@@ -487,6 +487,8 @@ def _reclaim(root: Path, directory: Path, now: int) -> None:
         if not (old and buried):
             return
         _remove_version(path)
+    elif listed or not prune_empty:
+        return
     _prune(root, directory)
 
 
@@ -516,9 +518,16 @@ def _sweep(root: Path, now: int) -> int:
     buried long enough with their empty parents; how many keys it buried. Every step is a link
     that may fail or a removal that may find nothing, so sweeps of several processes may
     overlap."""
-    # § qf98sbvzj.a@d861f
+    # § qf98sbvzj.a@vychw
     directories: list[Path] = []
     _key_dirs(root, True, directories)
+    # A writer stages its file before making its directories. Check after listing them:
+    # sweeping an empty directory on every pass could keep the first link from ever landing.
+    try:
+        with os.scandir(root / TMP) as files:
+            prune_empty = next(files, None) is None
+    except OSError:
+        prune_empty = False
     buried = 0
     # The deepest first, so a parent is tried once its children are gone.
     for directory in reversed(directories):
@@ -526,7 +535,7 @@ def _sweep(root: Path, now: int) -> int:
             buried += 1
         else:
             _clean(directory, now)
-            _reclaim(root, directory, now)
+            _reclaim(root, directory, now, prune_empty=prune_empty)
     return buried
 
 

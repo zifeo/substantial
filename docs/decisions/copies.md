@@ -51,3 +51,7 @@ A person who corrects the code of a waiting run wants to know, before a worker r
 - (a) The input of a child, a message and a published value are compared, and so are the arguments of a step where the history holds them: those of a script and of a Wasm workflow, which cross as JSON. The host's own steps close over theirs, which it does not see.
 
 - (b) Code of another workflow is refused with `InvalidArgument`.
+
+A reader may disconnect between deliveries or see a reset after an end.
+
+**§ <a id="cbry7zn19">cbry7zn19</a> A watcher follows changes from the supplied cursor until stopped, passing on every page with events, a rewind or a gap and skipping empty pages.**

@@ -15,9 +15,9 @@ _NAME = re.compile(r"[A-Za-z0-9._-]{1,128}")
 def check_key(what: str, value: object) -> str:
     """Run and message ids, workflow names and published keys, which go into store keys."""
     if (
+        # § px8dv58y7@zvbfg
         isinstance(value, str)
         and _KEY.fullmatch(value) is not None
-        # § px8dv58y7@91frb
         and value not in (".", "..")
         # § end px8dv58y7
         # § px8dv58y7.b@015z8
@@ -34,6 +34,7 @@ def check_key(what: str, value: object) -> str:
 
 def check_name(what: str, value: object) -> str:
     """Step and message names."""
+    # § one px8dv58y7@1yr17
     if isinstance(value, str) and _NAME.fullmatch(value) is not None:
         return value
     # § px8dv58y7.a@57asn
@@ -63,6 +64,9 @@ def check_step_name(value: object) -> str:
     # § one px8dv58y7.c@pmts8
     if name.startswith("substantial."):
         raise InvalidArgument(f"step name {name!r} starts with substantial., which is reserved")
+    # § one px8dv58y7.d@mc8g7
+    if name.endswith(".undo"):
+        raise InvalidArgument(f"step name {name!r} ends with .undo, which is reserved")
     return name
 
 

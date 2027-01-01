@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use rand_chacha::rand_core::RngCore;
+use rand_chacha::rand_core::Rng;
 use serde_json::Value;
 use wasmtime::{Caller, Linker, Module, Val};
 

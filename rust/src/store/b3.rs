@@ -64,7 +64,7 @@ impl Answer {
         &self,
         out: &ListObjectsV2Output,
     ) -> Result<Vec<(String, Object)>, Fault> {
-        // § x24qvbnpt@b66xx
+        // § x24qvbnpt@x8m8e
         let answered = self.0.lock().expect("never poisoned");
         // A server without the extension answers the listing alone.
         // § one x24qvbnpt.a@ye5zh
@@ -93,7 +93,7 @@ impl Answer {
             ));
         }
         if inlined.len().to_string() != *count {
-            // § x24qvbnpt.a@8adf9
+            // § x24qvbnpt.a@xw01x
             return Err(Fault::Permanent(format!(
                 "a listing answered {INLINE_COUNT} {count} with {} bodies",
                 inlined.len()

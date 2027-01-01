@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Guestbox worker tests</title>
+<pre id="result">Running…</pre>
+<script type="module">
+  import { checkWorker } from "./test-browser.mjs";
+  const result = document.getElementById("result");
+  const worker = new Worker("./test-browser.mjs", { type: "module" });
+  try {
+    const scenario = await new Promise((resolve, reject) => {
+      worker.onmessage = ({data}) => data.error ? reject(new Error(data.error)) : resolve(data);
+      worker.onerror = event => reject(new Error(event.message));
+      setTimeout(() => reject(new Error("Worker timeout")), 30000);
+    });
+    result.textContent = JSON.stringify({ scenario, stop: await checkWorker() }, null, 2);
+  } catch (error) {
+    result.textContent = String(error);
+    throw error;
+  } finally {
+    worker.terminate();
+  }
+</script>

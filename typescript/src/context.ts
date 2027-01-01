@@ -45,7 +45,7 @@ export interface Context {
   /** The run's logger, muted while a replay walks the recorded history. */
   readonly log: Log;
   /** Runs `fn` as the step `name`. */
-  step<R, T = Awaited<R>>(name: string, fn: () => R, options?: StepOptions<T>): Promise<T>;
+  step<R, T = Awaited<R>>(name: string, fn: () => R, options?: StepOptions<T>): Promise<NoInfer<T>>;
   /** Runs `fn` as the step `name` until it returns something other than `null` or `undefined`,
    * sleeping `every` between two tries; `undefined` once `timeout`, counted from the first call,
    * has passed. */
@@ -225,7 +225,11 @@ export class RunContext implements Context {
     this.log = runLog(shared);
   }
 
-  step<R, T = Awaited<R>>(name: string, fn: () => R, options: StepOptions<T> = {}): Promise<T> {
+  step<R, T = Awaited<R>>(
+    name: string,
+    fn: () => R,
+    options: StepOptions<T> = {},
+  ): Promise<NoInfer<T>> {
     const opts = options as DeclaredStepOptions<unknown[], unknown>;
     checkStepName(name);
     checkOptions(opts);
@@ -252,7 +256,7 @@ export class RunContext implements Context {
     const deadline = (await this.now()).getTime() + timeout.ms;
     for (;;) {
       // Not ready is the recorded `null`, which `decode` never sees.
-      // § one c5kkpjdz5.b@gzsmy
+      // § one c5kkpjdz5.b@jtvsc
       const value = await this.step(name, fn, retry === undefined ? {} : { retry });
       // § c5kkpjdz5@q7zbs
       if (value !== null && value !== undefined) {
@@ -451,7 +455,7 @@ export class RunContext implements Context {
 
   async continueAsNew<I>(input?: I, options: ContinueOptions<I> = {}): Promise<never> {
     const { workflow } = known(options, ["workflow"], "continueAsNew");
-    // § one aaev3rs1q.b@577br
+    // § one aaev3rs1q.b@26r3r
     const data = inputObject(input);
     // § gjnefe4w6@bg3y9
     if (workflow === undefined) throw new ContinuedAsNew(undefined, undefined, data);

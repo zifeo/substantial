@@ -2,6 +2,7 @@
 // act on its last run.
 
 import { create } from "@bufbuild/protobuf";
+import type { Context } from "./context.ts";
 import { type Changes, changesOf, type HistoryEvent, historyEvent, notAtRest } from "./copies.ts";
 import { type Budget, budgetProto } from "./cost.ts";
 import { Duration, delay, MAX_TIMER_MS } from "./durations.ts";
@@ -26,6 +27,20 @@ import { abandonedOn } from "./stores/attempts.ts";
 import { type Changed, listingChanged } from "./stores/s3.ts";
 import { type Store, StoreFailure } from "./stores/store.ts";
 import type { AnyWorkflow } from "./workflow.ts";
+
+/** One typed publication shared by a workflow and its readers. */
+export function projection<T>(key: string) {
+  // § px8dv58y7.a@4gnt9
+  checkKey("published key", key);
+  return Object.freeze({
+    publish(context: Context, value: T): void {
+      context.publish(key, value);
+    },
+    read<O>(run: Run<O>): Promise<T | undefined> {
+      return run.read<T>(key);
+    },
+  });
+}
 
 export type RunStatus =
   "pending" | "running" | "suspended" | "blocked" | "completed" | "failed" | "cancelled";
@@ -237,6 +252,7 @@ export class Run<O = unknown> {
   }
 
   #notFound(): RunNotFound {
+    // § one hnjtggsx7.a@w6mcx
     return new RunNotFound(this.chain);
   }
 
@@ -341,6 +357,7 @@ export class Run<O = unknown> {
 
   /** The last value published under `key` by any run of the chain, `undefined` if none. */
   async read<T = unknown>(key: string): Promise<T | undefined> {
+    // § one px8dv58y7.a@86xa9
     const value = {
       prefix: "",
       chain: checkKey("run id", this.chain),
@@ -364,6 +381,31 @@ export class Run<O = unknown> {
     if (history.case === "failed") throw new StoreError(history.value.message);
     if (history.case !== "events") throw new ProtocolError("empty history outcome");
     return history.value.events.map(historyEvent);
+  }
+
+  /** Follow nonempty change pages through retries and resets, until the caller stops. */
+  async *watch(
+    cursor?: string,
+    options: { interval?: Duration; signal?: AbortSignal } = {},
+  ): AsyncGenerator<Changes> {
+    // § cbry7zn19@n94dz
+    const { interval, signal } = options;
+    const ms = interval === undefined ? 1000 : interval.ms;
+    if (!Number.isSafeInteger(ms) || ms < 1 || ms > MAX_TIMER_MS)
+      throw new InvalidArgument("invalid watch interval");
+    while (!signal?.aborted) {
+      const page = await this.changes(cursor);
+      if (signal?.aborted) return;
+      cursor = page.cursor;
+      if (page.items.length || page.gap) {
+        yield page;
+        continue;
+      }
+      const timer = delay(ms);
+      signal?.addEventListener("abort", timer.cancel, { once: true });
+      await timer.promise;
+      signal?.removeEventListener("abort", timer.cancel);
+    }
   }
 
   /** The events the chain recorded since `cursor`, the `cursor` of an earlier call, or since its
@@ -546,7 +588,7 @@ export class Run<O = unknown> {
           deadline === undefined ? Number.POSITIVE_INFINITY : deadline - performance.now();
         if (left <= 0) throw timedOut();
         const { store } = this.#ns;
-        // § y025f8qen.h@1e4t8
+        // § y025f8qen.h@srq3n
         const pause = delay(store.capabilities.wait ? left : Math.min(wait, left));
         // Ends the waiting listings once the race is settled, as Python cancels them.
         const settled = new AbortController();
@@ -558,7 +600,6 @@ export class Run<O = unknown> {
         if (store.capabilities.wait) {
           // The first listing waits for nothing: it takes the etag the next one waits on, and the
           // read after it sees any commit that landed before it.
-          // § one hnjtggsx7.a@qwb91
           const over = AbortSignal.any([settled.signal, signal]);
           const listed = changed(store, resultKey, etag, !raises, over);
           ends.push(

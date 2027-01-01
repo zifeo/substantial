@@ -7,6 +7,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
+use super::contract::{Contract, Scalar};
 use crate::workflow::scheduler::StepBody;
 use crate::workflow::{outcome, to_json};
 
@@ -20,6 +21,8 @@ mod sealed {
     pub trait Step<M> {
         /// How many arguments it takes.
         const TAKES: usize;
+
+        fn contract() -> super::Contract;
 
         fn body(self) -> super::Body;
     }
@@ -69,6 +72,11 @@ macro_rules! functions {
             $($a: DeserializeOwned + Clone + Send + Sync + 'static,)*
         {
             const TAKES: usize = $takes;
+
+            fn contract() -> Contract {
+                // § jykpjtmsh@4g54j
+                Contract::new(vec![$(Scalar::of::<$a>()),*], Scalar::of::<T>())
+            }
 
             #[allow(non_snake_case, unused_mut)]
             fn body(self) -> Body {

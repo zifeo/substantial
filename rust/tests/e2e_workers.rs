@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use common::{Hidden, Interrupted, LONG, Recording, eventually, namespaces, script};
 use substantial::__internal::{self as internal, Cas};
 use substantial::{Context, Error, RunStatus, Substantial, Workflow};
-use tokio::sync::Notify;
+use tokio::sync::{Barrier, Notify};
 
 /// A step sleeping `ms` that counts its attempts and the most attempts in flight at once.
 #[derive(Clone, Default)]
@@ -17,6 +17,7 @@ struct Probe {
     attempts: Arc<AtomicU32>,
     in_flight: Arc<AtomicU32>,
     most: Arc<AtomicU32>,
+    together: Option<Arc<Barrier>>,
 }
 
 impl Probe {
@@ -33,6 +34,10 @@ impl Probe {
                 let attempt = probe.attempts.fetch_add(1, Ordering::SeqCst) + 1;
                 let now = probe.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
                 probe.most.fetch_max(now, Ordering::SeqCst);
+                // A store claim can take longer than the preceding step's sleep.
+                if let Some(barrier) = &probe.together {
+                    barrier.wait().await;
+                }
                 tokio::time::sleep(Duration::from_millis(ms(attempt))).await;
                 probe.in_flight.fetch_sub(1, Ordering::SeqCst);
                 Ok::<_, Error>(attempt)
@@ -56,7 +61,10 @@ impl Probe {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn concurrency_bounds_the_replays_at_once() {
     for (ns, concurrency) in namespaces().into_iter().zip([1, 2, 2]) {
-        let probe = Probe::default();
+        let probe = Probe {
+            together: Some(Arc::new(Barrier::new(concurrency as usize))),
+            ..Probe::default()
+        };
         let workflow = probe.workflow(|_| 100);
         let sub = internal::create(ns.store).await.unwrap();
         let runs =
@@ -70,7 +78,7 @@ async fn concurrency_bounds_the_replays_at_once() {
         for run in runs {
             run.result().timeout(LONG).await.unwrap();
         }
-        // § rb377j7db@k1q58
+        // § rb377j7db@92nsg
         assert_eq!(
             probe.most.load(Ordering::SeqCst),
             concurrency,
@@ -267,7 +275,7 @@ async fn two_workers_racing_for_a_commit() {
             .unwrap();
         assert_eq!(value, 2, "{}: the second worker's attempt won", ns.name);
         thaw.send(true).unwrap();
-        // § rnx5b50bn.b@5vetk
+        // § rnx5b50bn.b@fb7hm
         let head = format!("runs/{}", run.chain());
         eventually("the frozen commit", async || {
             slow.cased()
@@ -325,7 +333,7 @@ async fn a_full_worker_sees_a_cancel_from_another_process_within_max_idle() {
     })
     .await;
     let within = cancelled.elapsed();
-    // § vmk2ydwta.h@gth9e
+    // § vmk2ydwta.h@p1e45
     assert!(within < max_idle + Duration::from_millis(500), "{within:?}");
     match run.result().timeout(LONG).await {
         Err(Error::RunFailed {

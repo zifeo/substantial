@@ -7,11 +7,13 @@ import { iso, T0, withEnv } from "./testing_helpers.ts";
 
 // The PSP's charges and the ledger's ops, as the fakes of a shop would record them.
 const charges: string[] = [];
+const chargeSignals: AbortSignal[] = [];
 const applied: string[] = [];
 const inFlight = [0, 0];
 
 beforeEach(() => {
   charges.length = 0;
+  chargeSignals.length = 0;
   applied.length = 0;
   inFlight.splice(0, 2, 0, 0);
 });
@@ -21,6 +23,7 @@ type Order = { order: string };
 
 async function charge(order: string): Promise<string> {
   charges.push(order);
+  chargeSignals.push(s.stepSignal());
   return `pay-${order}`;
 }
 
@@ -89,7 +92,9 @@ test(
     const run = await env.start(checkout, { order: "a-42" });
     await env.settle();
     assert.equal(hold.held, 1);
+    assert.equal(chargeSignals[0]?.aborted, false);
     hold.crash();
+    assert.equal(chargeSignals[0]?.reason.name, "AbortError");
     assert.equal(hold.held, 0);
     await env.advance(s.seconds(34));
     assert.deepEqual(charges, ["a-42"]);
@@ -246,9 +251,9 @@ test(
     await env.settle();
     assert.equal(hold.held, 1, "no listing yet");
     await env.advance(s.seconds(30));
-    // § vmk2ydwta.h@vatv7
+    // § vmk2ydwta.h@vn8qb
     assert.equal(hold.held, 0, "at the next listing, within max_idle");
-    // § vmk2ydwta.f@32vrn
+    // § vmk2ydwta.f@hxg86
     assert.ok(raised instanceof s.Cancelled, String(raised));
     assert.equal(await run.status(), "cancelled");
     const kinds = (await run.history()).map((e) => e.kind);
@@ -263,6 +268,7 @@ test("a held attempt released before its timeout counts once", async () => {
     [0, 2],
   ] as const) {
     charges.length = 0;
+    chargeSignals.length = 0;
     await using env = await s.testing.Env.open({ now: T0 });
     await using _worker = env.worker([retrying], service);
     const hold = env.hold("charge");
@@ -270,10 +276,13 @@ test("a held attempt released before its timeout counts once", async () => {
     await env.advance(s.milliseconds(s.minutes(5).ms - early));
     // At 5:00 the attempt has timed out: the release comes too late.
     assert.equal(hold.held, early ? 1 : 0);
+    assert.equal(chargeSignals[0]?.aborted, !early);
+    if (!early) assert.equal(chargeSignals[0]?.reason.name, "TimeoutError");
     hold.release();
     await env.advance(s.seconds(1));
     assert.equal(await run.result(), "pay-a-42");
     assert.equal(charges.length, attempts);
+    assert.equal(chargeSignals.at(-1)?.aborted, false);
   }
 });
 

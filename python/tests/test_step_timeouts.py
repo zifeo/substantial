@@ -23,8 +23,11 @@ from substantial import (
     Substantial,
     UndoFailed,
     Workflow,
+    heartbeat,
     workflow,
 )
+from substantial.clock import Clock
+from substantial.step import attempt
 from substantial.stores.memory import MemoryStore
 
 SHORT = timedelta(milliseconds=200)
@@ -184,6 +187,76 @@ async def test_a_timed_out_async_step_is_interrupted() -> None:
         assert await (await sub.start(hanging)).result(timeout=LONG) == "StepTimeout"
     await asyncio.sleep(0.6)
     assert reached == ["interrupted"]
+
+
+@pytest.mark.parametrize("translate", [False, True], ids=["return", "raise"])
+async def test_a_step_cannot_replace_its_timeout_by_catching_cancellation(translate: bool) -> None:
+    interrupted = asyncio.Event()
+
+    async def hang() -> str:
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            interrupted.set()
+            if translate:
+                raise ValueError("late failure") from None
+            return "late success"
+        raise AssertionError("unexpected wakeup")
+
+    @workflow
+    async def hanging(c: Context) -> str:
+        return await c.step("hang", hang, timeout=SHORT)
+
+    sub = await Substantial._create(MemoryStore(f"late-{secrets.token_hex(4)}"))
+    async with script(sub, [hanging]):
+        with pytest.raises(RunFailed) as failed:
+            await (await sub.start(hanging)).result(timeout=LONG)
+        assert failed.value.cause == Failure("StepTimeout", "attempt past 200 ms", True)
+        assert interrupted.is_set()
+
+
+@pytest.mark.parametrize("beats", [False, True])
+async def test_timeouts_measure_the_interval_across_a_millisecond_boundary(
+    monkeypatch: pytest.MonkeyPatch, beats: bool
+) -> None:
+    ticks = 900_000
+    monkeypatch.setattr(time, "monotonic_ns", lambda: ticks)
+
+    async def brief() -> str:
+        nonlocal ticks
+        ticks += 200_000
+        if beats:
+            heartbeat()
+        return "ok"
+
+    outcome, _ = await attempt(
+        Clock(), "brief", brief, "key", 10 if beats else 1, 1 if beats else None
+    )
+    assert outcome.HasField("value"), outcome
+
+
+@pytest.mark.parametrize("beats", [False, True])
+async def test_a_step_cannot_outrun_its_timer_by_keeping_the_loop_busy(beats: bool) -> None:
+    class BusyClock(Clock):
+        ms = 0
+
+        def elapsed(self) -> int:
+            return self.ms
+
+    clock = BusyClock()
+
+    async def busy() -> str:
+        clock.ms += 15
+        if beats:
+            heartbeat()
+        return "late"
+
+    outcome, _ = await attempt(
+        clock, "work", busy, "key", 100 if beats else 10, 10 if beats else None
+    )
+    assert outcome.error.type == "StepTimeout"
+    assert outcome.error.retryable
+    assert outcome.error.message == ("no heartbeat within 10 ms" if beats else "attempt past 10 ms")
 
 
 async def test_an_uninterruptible_step_runs_to_its_end_with_its_outcome_dropped() -> None:

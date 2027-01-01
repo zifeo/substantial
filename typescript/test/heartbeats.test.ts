@@ -3,6 +3,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { RealClock } from "../src/clock.ts";
+import { MAX_TIMER_MS } from "../src/durations.ts";
 import * as s from "../src/mod.ts";
 import {
   Abandoned,
@@ -19,10 +21,82 @@ import {
   UndoFailed,
   workflow,
 } from "../src/mod.ts";
+import { attempt } from "../src/step.ts";
 import { eventually, LONG, script, token } from "./helpers.ts";
 import { T0 } from "./testing_helpers.ts";
 
 const BEAT = milliseconds(150);
+
+test("an attempt cannot outrun its timer by keeping the event loop busy", async (t) => {
+  const clock = new RealClock();
+  let now = 0;
+  t.mock.method(clock, "elapsed", () => now);
+  for (const beats of [false, true]) {
+    const body = () => {
+      now += 15;
+      if (beats) heartbeat();
+      return "late";
+    };
+    const { outcome } = await attempt(
+      clock,
+      "work",
+      body,
+      "key",
+      beats ? 100 : 10,
+      new AbortController().signal,
+      beats ? 10 : undefined,
+    );
+    assert.equal(outcome.outcome.case, "error");
+    assert.equal(outcome.outcome.value.type, "StepTimeout");
+    assert.equal(outcome.outcome.value.retryable, true);
+    assert.equal(
+      outcome.outcome.value.message,
+      beats ? "no heartbeat within 10 ms" : "attempt past 10 ms",
+    );
+  }
+});
+
+test("an attempt and a heartbeat longer than one Node timer expire at their deadlines", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const timers = t.mock.method(globalThis, "setTimeout");
+  const clock = new RealClock();
+  let now = 0;
+  t.mock.method(clock, "elapsed", () => now);
+  const tick = (ms: number) => {
+    now += ms;
+    t.mock.timers.tick(ms);
+  };
+  for (const beats of [false, true]) {
+    const long = MAX_TIMER_MS + 10;
+    const heartbeat = beats ? { timeoutMs: long, last: now } : undefined;
+    let signal: AbortSignal | undefined;
+    const result = clock.attempt(
+      "work",
+      "key",
+      (s) => {
+        signal = s;
+        return new Promise(() => {});
+      },
+      beats ? long * 3 : long,
+      new AbortController().signal,
+      heartbeat,
+    );
+    assert.ok(signal);
+    tick(MAX_TIMER_MS);
+    assert.equal(signal.aborted, false);
+    if (heartbeat) heartbeat.last = now;
+    tick(9);
+    assert.equal(signal.aborted, false);
+    if (beats) tick(MAX_TIMER_MS);
+    assert.equal(signal.aborted, false);
+    tick(1);
+    assert.equal(signal.aborted, true);
+    assert.equal(await result, beats ? "silent" : undefined);
+  }
+  for (const { arguments: args } of timers.mock.calls) {
+    assert.ok(Number(args[1]) <= MAX_TIMER_MS);
+  }
+});
 
 /** A step that runs 500 ms, beating every 50 ms when `beats`: "ok", or its cause's type and
  * message. */
@@ -165,12 +239,19 @@ test("a heartbeat outside a step throws", () => {
 
 test("a held attempt is silent past its heartbeat timeout", async () => {
   await using env = await s.testing.Env.open({ now: T0 });
+  let signal: AbortSignal | undefined;
   const held = workflow("held", async (c: Context) => {
     try {
-      await c.step("export", () => null, {
-        timeout: s.minutes(10),
-        heartbeatTimeout: s.minutes(1),
-      });
+      await c.step(
+        "export",
+        () => {
+          signal = s.stepSignal();
+        },
+        {
+          timeout: s.minutes(10),
+          heartbeatTimeout: s.minutes(1),
+        },
+      );
       return "ok";
     } catch (e) {
       if (e instanceof StepFailed) return e.cause.type;
@@ -182,8 +263,11 @@ test("a held attempt is silent past its heartbeat timeout", async () => {
   const run = await env.start(held);
   await env.advance(milliseconds(s.minutes(1).ms - 1));
   assert.equal(hold.held, 1, "still within its heartbeat timeout");
+  assert.equal(signal?.aborted, false);
   await env.advance(milliseconds(1));
   assert.equal(hold.held, 0);
+  assert.equal(signal?.reason.name, "TimeoutError");
+  assert.match(signal?.reason.message, /no heartbeat/);
   assert.equal(await run.result(), "StepTimeout");
   await env.check();
 });

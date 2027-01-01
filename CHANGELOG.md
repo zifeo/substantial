@@ -8,6 +8,30 @@ Release notes are also published on [GitHub Releases](https://github.com/zifeo/s
 
 ## [Unreleased]
 
+## [0.8.2] - 2027-01-01
+
+### Added
+
+- Rust, Python and TypeScript clients can bind an entity to a business key, read committed state and retry commands with the same request ID to recover their reply.
+- Entities have explicit lifetimes, revision checks, snapshots and closure. Bounded retries carry their original request time.
+- Workflows can publish typed values and limit a message wait by inactivity and a deadline. Clients can follow changes from a saved cursor.
+- Guestbox exposes its Rust runtime and session interfaces for embedders, including clock updates between turns.
+- Script workers infer scalar step signatures from Rust, check results before recording success and verify them again on replay.
+- The `guestbox-fs` crate and the Guestbox development SDKs share a working copy across a shell, JavaScript, Python and Luau. Files load on demand, including binary files. The host can register each interpreter as a shell command.
+- The TypeScript development package runs guests in a worker with cancellation and a deadline. On Node it also supports a sampled CPU limit.
+
+### Changed
+
+- Step names ending in `.undo` are reserved for compensation. For example, a saga that rolls back `charge` records its compensation as `charge.undo`. A user step with that name could collide with the compensation. Check existing workflows before upgrading. Use a distinct name such as `refund` for an independent step and check replay compatibility for open runs. Existing compensation callbacks keep their names.
+
+### Fixed
+
+- Python preserves workflow and step options when a decorator is called directly.
+- The hosts validate patch identifiers separately from step names and reject invalid values before storing them.
+- Fixed edge cases in heartbeat timeouts, compensation arguments and concurrent file store updates.
+
+[0.8.2]: https://github.com/zifeo/substantial/compare/v0.8.1...v0.8.2
+
 ## [0.8.1] - 2026-12-30
 
 Substantial 0.8.1 checks the types of a script of Lua before it runs, puts the types of a script where its editor reads them, and gives Guestbox the version of Substantial.

@@ -116,7 +116,14 @@ async fn charges_reach_the_cost_by_step_and_in_total() {
             charge("USD", 5)
         })
         .await?;
-        c.step("fee", || async { charge("USD", 1) }).await?;
+        // The function that constructs the future is part of the attempt too.
+        c.step("fee", || {
+            let fee = charge("USD", 1);
+            assert!(step_key().ends_with("/fee/0"));
+            substantial::heartbeat().unwrap();
+            std::future::ready(fee)
+        })
+        .await?;
         c.cost().await
     });
     let worker = env.worker(&wf).preset(Preset::Service).start().unwrap();

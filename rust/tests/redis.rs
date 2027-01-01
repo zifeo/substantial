@@ -271,47 +271,6 @@ async fn a_password_reaches_the_server() {
         .unwrap();
 }
 
-/// Counts the listings of the namespace of `url` the server runs from now on, until dropped:
-/// MONITOR, not the server's command counts, as other clients list on it meanwhile.
-struct Listings {
-    count: Arc<AtomicU32>,
-    task: tokio::task::JoinHandle<()>,
-}
-
-impl Listings {
-    async fn start(url: &str) -> Self {
-        let location = RedisLocation::parse(url).unwrap();
-        let (host, port) = &location.nodes[0];
-        let client = redis::Client::open(format!("redis://{host}:{port}")).unwrap();
-        let mut lines = client
-            .get_async_monitor()
-            .await
-            .unwrap()
-            .into_on_message::<String>();
-        let index = format!("\"{{{}}}:i\"", location.namespace);
-        let count = Arc::new(AtomicU32::new(0));
-        let counted = count.clone();
-        let task = tokio::spawn(async move {
-            while let Some(line) = lines.next().await {
-                if line.contains("\"ZRANGE\"") && line.contains(&index) {
-                    counted.fetch_add(1, Ordering::SeqCst);
-                }
-            }
-        });
-        Listings { count, task }
-    }
-
-    fn count(&self) -> u32 {
-        self.count.load(Ordering::SeqCst)
-    }
-}
-
-impl Drop for Listings {
-    fn drop(&mut self) {
-        self.task.abort();
-    }
-}
-
 fn wait(seconds: u32, etag: &Option<String>) -> Option<ListWait> {
     Some(ListWait {
         etag: etag.clone(),
@@ -325,7 +284,6 @@ fn wait(seconds: u32, etag: &Option<String>) -> Option<ListWait> {
 async fn a_waiting_listing_returns_as_a_key_lands_without_polling() {
     let url = redis_url("redis");
     let _shared = (SERVER.read().await, failover_lock(false));
-    let listings = Listings::start(&url).await;
     let store = internal::open(&url, &Credentials::None, retry()).unwrap();
     store
         .create("q/a", Bytes::from_static(b"a"), None)
@@ -334,7 +292,18 @@ async fn a_waiting_listing_returns_as_a_key_lands_without_polling() {
     let first = store.list("q/", None, 10, wait(0, &None)).await.unwrap();
     assert_eq!(first.keys, ["q/a"]);
     assert!(first.etag.is_some());
-    let before = listings.count();
+    // Start MONITOR after the initial listing. Read up to a namespace-specific ECHO
+    // so the count cannot race a background task that is still receiving commands.
+    let location = RedisLocation::parse(&url).unwrap();
+    let (host, port) = &location.nodes[0];
+    let client = redis::Client::open(format!("redis://{host}:{port}")).unwrap();
+    let mut lines = client
+        .get_async_monitor()
+        .await
+        .unwrap()
+        .into_on_message::<String>();
+    let index = format!("\"{{{}}}:i\"", location.namespace);
+    let end = format!("\"ECHO\" \"{}\"", location.namespace);
     let started = Instant::now();
     let unchanged = store
         .list("q/", None, 10, wait(2, &first.etag))
@@ -342,7 +311,27 @@ async fn a_waiting_listing_returns_as_a_key_lands_without_polling() {
         .unwrap();
     assert_eq!(unchanged, first);
     assert!(started.elapsed() >= Duration::from_secs(2));
-    assert_eq!(listings.count() - before, 1, "listed once, then waited");
+    let _: String = redis::cmd("ECHO")
+        .arg(&location.namespace)
+        .query_async(&mut admin().await)
+        .await
+        .unwrap();
+    let listings = tokio::time::timeout(LONG, async {
+        let mut count = 0;
+        while let Some(line) = lines.next().await {
+            if line.ends_with(&end) {
+                return count;
+            }
+            if line.contains("\"ZRANGE\"") && line.contains(&index) {
+                count += 1;
+            }
+        }
+        panic!("Redis monitor closed before ECHO")
+    })
+    .await
+    .expect("Redis monitor did not receive ECHO");
+    drop(lines);
+    assert_eq!(listings, 1, "listed once, then waited");
     let held = tokio::spawn({
         let (store, etag) = (store.clone(), first.etag.clone());
         async move { store.list("q/", None, 10, wait(20, &etag)).await }

@@ -3,13 +3,56 @@
 
 use std::time::Duration;
 
-use serde_json::{Value, json};
+use serde_json::{Value, json, value::RawValue};
 use substantial::{Context, Error, Preset, Substantial, Workflow};
 
 mod common;
 use common::LONG;
 
 const DOUBLES: usize = 20_000;
+
+#[tokio::test]
+async fn numbers_in_preencoded_json_obey_the_same_bounds_as_typed_numbers() {
+    let url = format!("memory://raw-{:x}", rand::random::<u64>());
+    let sub = Substantial::create(url).await.unwrap();
+    let echo = Workflow::new("echo", |_: Context, input: Value| async move { Ok(input) });
+    let run = sub.start(&echo, ()).await.unwrap();
+    // A serde_json::Number also serializes through a string with arbitrary_precision.
+    let big = json!({"n": [9_007_199_254_740_993_u64]});
+    assert!(matches!(
+        run.send("n", &big).await,
+        Err(Error::InvalidArgument(_))
+    ));
+    for n in [
+        "9007199254740992",
+        "-9007199254740993",
+        "18446744073709551616",
+        "1e999",
+    ] {
+        let raw = RawValue::from_string(format!(r#"{{"n":[{{"x":{n}}}]}}"#)).unwrap();
+        let result = run.send("n", [&raw]).await;
+        assert!(
+            matches!(result, Err(Error::InvalidArgument(_))),
+            "{n}: {result:?}"
+        );
+        assert!(
+            matches!(sub.start(&echo, &raw).await, Err(Error::InvalidArgument(_))),
+            "{n}"
+        );
+    }
+    // A non-canonical double retains its exponent. An input would turn it into a large integer.
+    let large = RawValue::from_string(r#"{"n":1e16}"#.into()).unwrap();
+    run.send("n", &large).await.unwrap();
+    assert!(matches!(
+        sub.start(&echo, &large).await,
+        Err(Error::InvalidArgument(_))
+    ));
+    let safe = RawValue::from_string(
+        r#"{"9007199254740992":["a\"9007199254740993\\",9007199254740991,-9007199254740991,1e+21]}"#.into(),
+    ).unwrap();
+    run.send("n", &safe).await.unwrap();
+    sub.start(&echo, &safe).await.unwrap();
+}
 
 /// Doubles of every magnitude, from random bits, then of the magnitudes code handles most; the
 /// first is one that a parser off by one unit in the last place reads as its neighbor.

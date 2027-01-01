@@ -173,11 +173,12 @@ def method(f, name):
     return given
 
 
-def fail(e):
+# § one vzwgkqdvr@02re1, cyfygr4fc@d7nkc
+def fail(e, *, fallback=None):
     global end
     if end is not None:
         return
-    line = e.lineno if isinstance(e, SyntaxError) and e.filename == file else None
+    line = e.lineno if isinstance(e, SyntaxError) and e.filename == file else fallback
     trace = e.__traceback__
     while trace:
         if trace.tb_frame.f_code.co_filename == file:
@@ -253,28 +254,45 @@ def start(text):
         finder.give(given.get("modules") or {})
         loop.calls = given.get("calls") or ()
         os.environ.update(given.get("variables") or {})
-        if given.get("check"):
-            for name, (source, _) in finder.given.items():
-                compile(source, name, "exec", dont_inherit=True)
-        run(given["source"], file, module)
+        # § cyfygr4fc@3hehp
+        source = given["source"]
+        checking = given.get("check")
+        if checking:
+            for name, (body, _) in finder.given.items():
+                compile(body, name, "exec", dont_inherit=True)
+            line = _guestbox.check_entry(
+                module.__dict__, file, lambda: run(source, file, module)
+            )
+        else:
+            run(source, file, module)
         entry = getattr(module, "main", None)
         if not callable(entry):
-            raise TypeError("the script defines no `async def main(host, input)`")
+            missing = TypeError("the script defines no `async def main(host, input)`")
+            if not checking:
+                raise missing
+            if not line:
+                # Only an absent entry is diagnosed at the end of the source.
+                line = (
+                    1 + source.count("\n") + source.count("\r") - source.count("\r\n")
+                )
+            fail(missing, fallback=line)
+            return turn()
         host = Host(given)
         if host_prelude:
             host = host_prelude(
                 host, types.SimpleNamespace(at_rest=rests.append, fail=fail)
             )
-        if given.get("check"):
+        if checking:
             end = '{"Done":null}'
         else:
             enter(given.get("input"))
+        # § end cyfygr4fc
     except BaseException as e:
         fail(e)
     return turn()
 
 
-# § one aqwp37e26@qk4ec
+# § one aqwp37e26@tsz0g
 def again(text):
     global end
     end = None

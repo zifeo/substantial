@@ -9,7 +9,7 @@ import weakref
 from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any, Protocol, overload
+from typing import TYPE_CHECKING, Any, Protocol, TypedDict, Unpack, overload
 
 from substantial._proto import dumps, json_value, layout, run, unicode
 from substantial.clock import Clock, Heartbeat, Late
@@ -36,6 +36,7 @@ class LiveAttempt:
         self.key = key
         self.charges: list[layout.Amount] = []
         self.clock = clock
+        # § one vvp37rp40@pwrrk
         self.heartbeat = Heartbeat(heartbeat_ms, clock.elapsed())
         self.abandoned = False
 
@@ -67,16 +68,17 @@ def heartbeat() -> None:
     `heartbeat_timeout` fails its attempt with a retryable `StepTimeout` once that long passed
     without one. Raises `Abandoned` once the worker abandoned the attempt, so that a step it
     cannot interrupt, a plain `def` in its thread, ends."""
-    # § vvp37rp40.a@s0mh1
+    # § vvp37rp40.a@xt0ab
     try:
         running = _ATTEMPT.get()
     except LookupError:
         raise NotInWorkflow("heartbeat is called inside a step") from None
-    # § vvp37rp40.c@dv1h0
-    if running.abandoned:
+    now = running.clock.elapsed()
+    # § vvp37rp40.c@bq8v8
+    if running.abandoned or running.heartbeat.late(now, None) is not None:
         raise Abandoned("the step attempt was abandoned")
     # § end vvp37rp40.c
-    running.heartbeat.beat = running.clock.elapsed()
+    running.heartbeat.beat = now
 
 
 def charge(currency: str, nano: int) -> None:
@@ -172,8 +174,8 @@ def call_step(
     if saga is not None:
         options.saga = saga
     call = run.Call(step=run.Call.Step(name=name, options=options))
-    # § one wv67rmrjm@434gt, vjy5p3exq@jxet1
     spec = StepSpec(body_of(fn, args, kwargs), undo_spec, heartbeat_ms)
+    # § one wv67rmrjm@dzzc9, vjy5p3exq@rbhsv
     return shared.future(call, decode_json, spec)
 
 
@@ -193,13 +195,14 @@ class Step[**P, R]:
         if not callable(fn):
             raise InvalidArgument(f"a step is a function, not {fn!r}")
         check_options(retry, timeout, undo, heartbeat_timeout)
+        # A callable may have attributes named like the options. The declaration wins.
+        functools.update_wrapper(self, fn)
         self.fn = fn
-        self.name: str = check_step_name(fn.__name__ if name is None else name)
+        self.name: str = check_step_name(getattr(fn, "__name__", None) if name is None else name)
         self.retry = retry
         self.timeout = timeout
         self.heartbeat_timeout = heartbeat_timeout
         self.undo = undo
-        functools.update_wrapper(self, fn)
 
     def __repr__(self) -> str:
         return f"<step {self.name}>"
@@ -227,19 +230,22 @@ class _StepDecorator(Protocol):
     def __call__[**P, R](self, fn: Callable[P, R], /) -> Step[P, R]: ...
 
 
+class _StepOptions(TypedDict, total=False):
+    name: str | None
+    retry: Retry | None
+    timeout: timedelta | None
+    heartbeat_timeout: timedelta | None
+    undo: Callable[..., Any] | None
+
+
 @overload
-def step[**P, R](fn: Callable[P, Awaitable[R]], /) -> Step[P, R]: ...
+def step[**P, R](
+    fn: Callable[P, Awaitable[R]], /, **options: Unpack[_StepOptions]
+) -> Step[P, R]: ...
 @overload
-def step[**P, R](fn: Callable[P, R], /) -> Step[P, R]: ...
+def step[**P, R](fn: Callable[P, R], /, **options: Unpack[_StepOptions]) -> Step[P, R]: ...
 @overload
-def step(
-    *,
-    name: str | None = None,
-    retry: Retry | None = None,
-    timeout: timedelta | None = None,
-    heartbeat_timeout: timedelta | None = None,
-    undo: Callable[..., Any] | None = None,
-) -> _StepDecorator: ...
+def step(**options: Unpack[_StepOptions]) -> _StepDecorator: ...
 def step(
     fn: Callable[..., Any] | None = None,
     /,
@@ -250,23 +256,25 @@ def step(
     heartbeat_timeout: timedelta | None = None,
     undo: Callable[..., Any] | None = None,
 ) -> Step[..., Any] | _StepDecorator:
-    """`@step` or `@step(name=, retry=, timeout=, heartbeat_timeout=, undo=)`; `undo` takes the
-    step's value then its arguments.
+    """`@step`, `@step(...)` or `step(fn, ...)`. An undo takes the step's value then its arguments.
 
     An attempt the worker abandons, past its timeout or its worker's shutdown grace, or as a cancel
     of its run reaches it, is cancelled at its `await` when `async`; a plain `def`, run in a
     thread, cannot be stopped and runs to its end, its outcome dropped, unless it calls
     `heartbeat()`, which then raises `Abandoned`."""
-    if fn is not None:
-        return Step(fn)
-    return lambda f: Step(
-        f,
-        name=name,
-        retry=retry,
-        timeout=timeout,
-        heartbeat_timeout=heartbeat_timeout,
-        undo=undo,
-    )
+
+    # § cdcy5jsgf@ww5wq
+    def declare(f: Callable[..., Any]) -> Step[..., Any]:
+        return Step(
+            f,
+            name=name,
+            retry=retry,
+            timeout=timeout,
+            heartbeat_timeout=heartbeat_timeout,
+            undo=undo,
+        )
+
+    return declare if fn is None else declare(fn)
 
 
 def _failure(type_: str, message: str, retryable: bool) -> run.Outcome:
@@ -309,7 +317,7 @@ async def attempt(
 
 
 async def _outcome(body: StepBody) -> run.Outcome:
-    # § epxcjcz4s@8c948
+    # § epxcjcz4s@ghnjc
     try:
         value = await body()
         # A sync function such as `lambda: charge(card)` may return a coroutine to await.
@@ -322,12 +330,15 @@ async def _outcome(body: StepBody) -> run.Outcome:
     # is left with an error no one reads.
     except (Exception, Abandoned) as e:
         return _failure(type(e).__name__, str(e), True)
+    # § end epxcjcz4s
+    # § one vjy5p3exq@k88kh, epxcjcz4s@12qp7
     try:
         data = dumps(value)
     except (TypeError, ValueError) as e:
         return _failure("Json", str(e), False)
     try:
+        # § one vjy5p3exq@ryah6
         return run.Outcome(value=json_value(data))
     except ValueTooLarge as e:
-        # § h8wg39cct.b@ph14j
+        # § one h8wg39cct.b@ph14j, epxcjcz4s@9asgm
         return _failure(type(e).__name__, str(e), False)

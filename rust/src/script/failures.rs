@@ -139,6 +139,7 @@ impl Raised {
             End::Failed { error, .. } => error,
             End::Stopped { bound, line } => return Err(stopped(script, &bound, line)),
         };
+        // § cx659q59m@dmhmq
         // § one vx0hcm53y.c@7e5b6
         let place = raised.line.map(|line| format!("{}:{line}", script.name));
         if let Some(e) = self.known(&raised.kind, &raised.message) {

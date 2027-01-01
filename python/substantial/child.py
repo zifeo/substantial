@@ -44,10 +44,11 @@ def input_object(input: dict[str, Any] | None) -> bytes:
         # silcrow:follow
         check_json(input, canonical=True)
         data = rfc8785.dumps(input)
-    except (ValueError, rfc8785.CanonicalizationError) as e:
-        # § one aaev3rs1q.a@7h966, aaev3rs1q.c@r670b
+    # rfc8785 reaches the recursion limit on a cycle instead of raising ValueError like json.
+    except (ValueError, RecursionError, rfc8785.CanonicalizationError) as e:
+        # § one aaev3rs1q.a@h0hn3, aaev3rs1q.c@mabce
         raise InvalidArgument(f"the input is not JSON: {e}") from None
-    # § one h8wg39cct.c@v33z9
+    # § one h8wg39cct.c@570qs
     # silcrow:follow
     return checked(data)
 
@@ -153,7 +154,7 @@ def start[R](
     if not isinstance(workflow, Workflow):
         # § bxb0ygj7m@7zqd7
         raise InvalidArgument(f"start takes a workflow, not {workflow!r}")
-    # § aaev3rs1q.b@e0fhr
+    # § aaev3rs1q.b@pahas
     data = run.Call.Start(
         workflow=workflow.name,
         input=json_value(input_object(input)),

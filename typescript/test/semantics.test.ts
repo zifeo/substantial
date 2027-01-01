@@ -99,13 +99,12 @@ eachAdapter(
   "reserved names are refused to a client send and a step",
   async (store) => {
     assert.throws(() => step("substantial.charge", () => null), /reserved/);
+    assert.throws(() => step("charge.undo", () => null), /\.undo.*reserved/);
     const stepper = workflow("stepper", async (c: Context) => {
-      try {
-        await c.step("substantial.charge", () => null);
-      } catch (e) {
-        if (e instanceof InvalidArgument) return true;
+      for (const name of ["substantial.charge", "charge.undo"]) {
+        assert.throws(() => c.step(name, () => null), InvalidArgument);
       }
-      return false;
+      return (await c.step("charge.undone", () => true)) && (await c.receive("charge.undo"));
     });
     const sub = await createOn(store);
     const run = await sub.start(stepper);
@@ -113,6 +112,7 @@ eachAdapter(
       run.send("substantial.cancel", "forged"),
       (e) => e instanceof InvalidArgument && /reserved/.test(e.message),
     );
+    await run.send("charge.undo", true);
     await using _ = script(sub, [stepper]);
     assert.equal(await run.result({ timeout: LONG }), true);
   },

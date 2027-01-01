@@ -5,6 +5,7 @@ import {
   type Failure,
   InvalidArgument,
   makeFailure,
+  messageOf,
   ProtocolError,
   ValueTooLarge,
 } from "./errors.ts";
@@ -42,42 +43,90 @@ function plain(value: object): boolean {
 // toJSON, drop undefined in an object and write a hole of a sparse array as null: values are
 // checked whole first, and refused instead. So is, in a `shared` value, one given to a run of any
 // host, a number written as an integer that a Python or Rust run may refuse to write again.
-function strict(root: unknown, shared: boolean): void {
-  const seen = new Set<object>();
-  const stack: unknown[] = [root];
-  while (stack.length > 0) {
-    const value = stack.pop();
-    // § one z6zyx22ss@gb17q, aaev3rs1q.a@6vdkv
+function strict(root: unknown, shared: boolean, canonical = false): unknown {
+  // Read each property once. A getter may return something else on a second read.
+  const copies = new Map<object, Record<string, unknown>>();
+  function checkText(text: string): void {
+    // § one z6zyx22ss.g@mem5c, aaev3rs1q.a@480q3
+    if (!text.isWellFormed()) throw new TypeError("a text holds half of a surrogate pair");
+  }
+  function checked(value: unknown): unknown {
+    // § one z6zyx22ss@q9z2t, aaev3rs1q.a@fj094
     if (typeof value === "number" && !Number.isFinite(value)) {
       throw new TypeError(`${value} is not a JSON number`);
     }
-    // § one aaev3rs1q.e@pejrd, z6zyx22ss.f@8s2a1
+    // § one aaev3rs1q.e@fjqbe, z6zyx22ss.f@znhxj
     if (shared && typeof value === "number" && writtenPastSafe(value)) {
       throw new TypeError(
         `${value} is written as an integer past 2^53 - 1, which Python and Rust may refuse: give it as a string`,
       );
     }
-    // § z6zyx22ss.b@3k1yf
+    // § z6zyx22ss.b@8d6s0
     if (value === undefined) throw new TypeError("undefined is not JSON");
+    // § one aaev3rs1q.a@ppq0v
     if (typeof value === "function" || typeof value === "symbol" || typeof value === "bigint") {
       throw new TypeError(`a ${typeof value} is not JSON`);
     }
+    if (typeof value === "string") checkText(value);
     if (typeof value === "object" && value !== null) {
+      if (JSON.isRawJSON(value)) {
+        // A raw primitive keeps its spelling except in canonical inputs. Even a number
+        // normally written with an exponent can be a bare integer in the raw text.
+        // Parsing can join an escape to a lone surrogate which UTF-8 encoding would replace.
+        // § one z6zyx22ss.g@3hjrh, aaev3rs1q.a@m0ep9
+        checkText(value.rawJSON);
+        const primitive = checked(JSON.parse(value.rawJSON));
+        // § one aaev3rs1q.a@kr5ax, z6zyx22ss.f@brkr9
+        if (
+          shared &&
+          typeof primitive === "number" &&
+          !Number.isSafeInteger(primitive) &&
+          /^-?\d+$/.test(value.rawJSON)
+        ) {
+          throw new TypeError("a raw integer past 2^53 - 1 must be given as a string");
+        }
+        return canonical ? primitive : value;
+      }
       if (!plain(value)) {
         throw new TypeError(`a ${value.constructor?.name ?? "object"} is not a plain JSON object`);
       }
-      // A cycle is left to JSON.stringify, which refuses it.
-      if (seen.has(value)) continue;
-      seen.add(value);
-      if (Array.isArray(value)) {
-        for (let i = 0; i < value.length; i++) {
-          if (!(i in value)) throw new TypeError(`the hole at ${i} of a sparse array is not JSON`);
-        }
-      }
-      stack.push(...Object.values(value));
+      const known = copies.get(value);
+      if (known !== undefined) return known;
+      // No inherited setters or toJSON, even for a key spelled __proto__.
+      const copy = Array.isArray(value) ? Object.setPrototypeOf([], null) : Object.create(null);
+      copies.set(value, copy);
+      return copy;
     }
-    // § end z6zyx22ss.b
+    return value;
   }
+  const result = checked(root);
+  // A Map also visits the children added as we go. JSON.stringify refuses cycles.
+  // § one z6zyx22ss.b@df52z, aaev3rs1q.a@51kzt
+  for (const [source, copy] of copies) {
+    const keys = Reflect.ownKeys(source);
+    if (Array.isArray(source)) {
+      // JSON visits even non-enumerable indices, and turns a missing one into null.
+      const length = source.length;
+      for (let i = 0; i < length; i++) {
+        if (!Object.hasOwn(source, i))
+          throw new TypeError(`the hole at ${i} of a sparse array is not JSON`);
+        copy[i] = checked(source[i]);
+      }
+    }
+    for (const key of keys) {
+      if (typeof key === "symbol") throw new TypeError("a symbol is not JSON");
+      if (Object.hasOwn(copy, key)) continue;
+      checkText(key);
+      // JSON never reads a hidden field, except a toJSON hook. Check hidden data
+      // without invoking getters that could rewrite children still in the queue.
+      const field = Object.getOwnPropertyDescriptor(source, key);
+      if (!field) throw new TypeError("undefined is not JSON");
+      if (field.enumerable) copy[key] = checked(Reflect.get(source, key));
+      else if (Object.hasOwn(field, "value")) checked(field.value);
+      else if (key === "toJSON") throw new TypeError("a hidden toJSON accessor is not JSON");
+    }
+  }
+  return result;
 }
 
 // From 1e21 on, a number is written with an exponent, which every host reads as a double.
@@ -85,20 +134,11 @@ function writtenPastSafe(value: number): boolean {
   return Math.abs(value) > Number.MAX_SAFE_INTEGER && Math.abs(value) < 1e21;
 }
 
-// JSON.stringify escapes half of a surrogate pair, which no UTF-8 reader takes back. The backslashes
-// before are counted: a text that spells such an escape is whole.
-const HALF_PAIR = /(?<!\\)(?:\\\\)*\\ud[89a-f]/;
-
 /** The JSON text of a value of the code; `undefined` is `null`, as a function without result. */
 export function jsonText(value: unknown, shared = false): string {
-  const whole = value === undefined ? null : value;
-  strict(whole, shared);
-  // § one e1dc4dar4@y61q4
-  const text = JSON.stringify(whole);
-  // § z6zyx22ss.g@p040v
-  if (HALF_PAIR.test(text)) throw new TypeError("a text holds half of a surrogate pair");
-  // § end z6zyx22ss.g
-  return text;
+  const whole = strict(value === undefined ? null : value, shared);
+  // § one e1dc4dar4@cbxas
+  return JSON.stringify(whole);
 }
 
 // Far larger values trap the core, which then fails every run of its worker (D1).
@@ -121,11 +161,11 @@ export function capped(json: Uint8Array, what: string): Uint8Array {
 export function encodeJson(value: unknown, what: string, shared = false): Uint8Array {
   // § h8wg39cct.c@gmycy
   let json: Uint8Array;
-  // § one z6zyx22ss.c@06ngp
+  // § one z6zyx22ss.c@s63xn
   try {
     json = encoder.encode(jsonText(value, shared));
   } catch (e) {
-    throw new InvalidArgument(`${what} is not JSON: ${e instanceof Error ? e.message : e}`);
+    throw new InvalidArgument(`${what} is not JSON: ${messageOf(e)}`);
   }
   return capped(json, what);
 }
@@ -137,15 +177,16 @@ export function encodeMessage(value: unknown): Uint8Array {
 
 /** As `encodeMessage`, canonical (RFC 8785): keys sorted, numbers as ECMAScript prints them. */
 export function encodeCanonical(value: unknown, what: string): Uint8Array {
-  // § aaev3rs1q.a@ea1pp
   let json: Uint8Array;
   try {
-    // The strict text first: canonicalize alone would turn a Map into {}.
-    // § one aaev3rs1q@dgsnc
-    json = encoder.encode(canonicalize(JSON.parse(jsonText(value, true))));
+    // Keep the checked copy free of inherited toJSON hooks through canonicalization.
+    // § one aaev3rs1q@fqdy7, e1dc4dar4.a@dm4s6
+    json = encoder.encode(canonicalize(strict(value === undefined ? null : value, true, true)));
   } catch (e) {
-    throw new InvalidArgument(`${what} is not JSON: ${e instanceof Error ? e.message : e}`);
+    // § one z6zyx22ss.c@n0c91, aaev3rs1q.a@6dx62
+    throw new InvalidArgument(`${what} is not JSON: ${messageOf(e)}`);
   }
+  // § one h8wg39cct.c@tq8ez
   return capped(json, what);
 }
 

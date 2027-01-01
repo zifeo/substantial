@@ -2,18 +2,93 @@
 
 # Substantial
 
-Brokerless durable execution for Rust, Python, Lua and TypeScript.
+**Embeddable durable orchestration for Rust, Python and TypeScript.**
 
-Write a workflow as a plain async function. Substantial records the result of each step, so after a crash, a restart or a deploy the function picks up where it was, without running recorded steps again. A step cut before its record runs again, so a step runs at least once. Retries, sleeps of days and messages from the outside wait without holding a process. The only infrastructure is a store: memory, a directory, SQLite, Postgres, Redis or S3. No broker, no server.
+## Why
 
-A workflow lives in one of two places, with the same verbs, stores and history in both:
+On Friday, CI builds and tests a container image. On Monday, a reviewer approves it. The CI job is gone and the branch has moved on. Which image do you deploy?
 
-- **[With an SDK](#with-an-sdk)**, it is a function of your program, in Python, Rust or TypeScript: to change it, you deploy the program.
-- **[With a runner](#with-a-runner)**, it reaches a Rust program as data, without a build: a script in Lua, JavaScript or Python that a person or an agent wrote, or a module compiled to WebAssembly. It runs in a sandbox.
+With Substantial, you write the whole release as one async function. On Friday, the worker records the image digest and exits. On Monday, the approval webhook starts a new process. It resumes the same run, checks that the approval matches and deploys **the image that passed on Friday**.
 
-Both sections below run the same order: charge the customer, wait for the delivery address, wait out a delay, ship.
+The run ID ties the build, approval and deployment together in one [history](#live-runs-history-and-retry). Your application supplies the code and the storage. Substantial handles retries, timers and the handoff between processes. There's no orchestration server to run.
 
-## With an SDK
+## Try a restart
+
+Use Python 3.12 or later and a local SQLite file. Run `pip install substantial` and save this as `release.py`. The two steps print what a build service and a deployment service would do.
+
+```python
+import asyncio
+import sys
+import substantial as s
+
+@s.step
+async def build(commit: str) -> str:
+    print("Building", commit)
+    return f"image-{commit}"
+
+@s.step
+async def deploy(image: str) -> None:
+    print("Deploying", image)
+
+@s.workflow
+async def release(c: s.Context, commit: str) -> None:
+    image = await build(commit)
+    while await c.receive("approved") != image:
+        pass
+    await deploy(image)
+
+async def main():
+    async with s.Substantial.create("sqlite:releases.db") as sub:
+        run = await sub.start(release, {"commit": "a42"}, id="release-a42")
+        if len(sys.argv) == 2:
+            try:
+                await run.send("approved", sys.argv[1], id=f"approval-{sys.argv[1]}")
+            except s.RunEnded:
+                pass  # A webhook can arrive again after deployment.
+        await sub.worker([release], preset="script").settle()
+        print(await run.status())
+
+asyncio.run(main())
+```
+
+Run these commands in the same directory. Each starts a new process and exits.
+
+```sh
+python release.py            # Building a42, then suspended
+python release.py image-b17  # suspended, the approval is for another image
+python release.py image-a42  # Deploying image-a42, then completed
+python release.py image-a42  # completed, even if the webhook is delivered twice
+```
+
+`settle()` runs the work due now. The next process replays the function from the start. The recorded result of `build` supplies the image, so only the first command prints `Building`. In production, store the artifact in a registry, return its immutable digest and authenticate the webhook before sending approval.
+
+If a process dies **before** recording a step's result, that step can run again. Pass `s.step_key()` to external services that support idempotency keys.
+
+## Where does my workflow run?
+
+The worker is the part of your application that executes workflow code. In the example above, Python runs both the client and the worker. You can do the same entirely in TypeScript or Rust. Each SDK can also start a run, send messages and read results for workflows served by another worker through a shared store.
+
+| What the worker executes locally | Rust worker | Python worker | TypeScript worker |
+| --- | :---: | :---: | :---: |
+| [Workflow in your application](#with-an-sdk) | Rust | Python | TypeScript |
+| [Sandboxed workflows](#with-a-runner) in Luau (Lua), JavaScript, Python, Rust, and WebAssembly components | Yes | No | No |
+| [Standalone Guestbox script](https://github.com/zifeo/substantial/tree/main/guestbox) inside a step (Shell, JavaScript, Python or Luau) | Yes | Yes¹ | Yes¹ |
+
+¹ The Python and TypeScript Guestbox bindings are development packages. A script inside a step returns one result to the workflow. To let the script itself wait for messages, sleep and resume from history, use a [workflow runner](#runners).
+
+All three SDKs use WebAssembly for Substantial's internal protocol. Only the Rust SDK currently loads a user-supplied workflow component. For example, a Python client can start a Rust workflow using a matching workflow declaration and read its result while a Rust worker executes it.
+
+**Storage** · [S3, Postgres, Redis, SQLite, a local directory or memory for tests](#support-by-language-and-store)
+
+**Deployment** · [One process, several machines or workers started on demand](#workers)
+
+[Checkout in three languages](#with-an-sdk) · [The same checkout in a sandbox](#with-a-runner) · [Install](#install) · [Workflow rules](#rules-of-workflow-code) · [Reference](#reference)
+
+<a name="with-an-sdk"></a>
+
+## A checkout in three languages
+
+A customer buys a gift. The recipient supplies the shipping address later. This example simulates both sides in one program and adds payment retries and a shipping delay. Save this version as `checkout.py`. The Rust and TypeScript versions follow below.
 
 ```python
 import asyncio
@@ -43,16 +118,21 @@ async def checkout(c: s.Context, order: str, amount: int) -> dict:
 
 async def main() -> None:
     async with (
-        s.Substantial.create("memory://shop") as sub,
+        s.Substantial.create("sqlite:shop.db") as sub,
         sub.worker([checkout], preset="script"),
     ):
         run = await sub.start(checkout, {"order": "a-42", "amount": 1999}, id="order-a-42")
-        await run.send("address", "1 rue du Lac, Lausanne")
+        try:
+            await run.send("address", "1 rue du Lac, Lausanne", id="address-a-42")
+        except s.RunEnded:
+            pass  # A restart can find the completed order.
         print(await run.result())
 
 
 asyncio.run(main())
 ```
+
+Run `python checkout.py`. A full checkout prints these three lines.
 
 ```text
 charging 1999 for a-42
@@ -60,17 +140,13 @@ shipping a-42 to 1 rue du Lac, Lausanne
 {'payment': 'pay-a-42', 'tracking': 'track-a-42'}
 ```
 
-- `charge` and `ship` are steps: their results are recorded, and the function, replayed from its first line at every wakeup, gets them back without running them again.
-- A step can be declared, as `charge` is with its retry of up to five attempts and an exponential backoff, or wrapped inline under a name, as `c.step("ship", ...)` does with `ship`, a plain function.
-- A step cut before its record runs again: pass `s.step_key()` to your payment provider as the idempotency key, so that the customer is charged once.
-- `c.receive("address")` takes the message the client sends with `run.send`. A message sent before the workflow asks for it waits in the store until the workflow takes it.
-- `c.sleep` is a durable timer: while it waits, the run is suspended and holds no process.
-- The worker runs the workflow; the client starts it, messages it and awaits its result. They can be the same process, as here, or many processes on many machines sharing the store. Leaving `async with` stops the worker, then closes the client.
-- `id="order-a-42"` makes the start idempotent: starting it again finds the same run.
+Press Ctrl+C a second after the charge appears and restart the program in the same directory. Once the five-second delay has elapsed, you should see the shipping step and the receipt.
 
-To see it survive a crash, replace `memory://shop` with `file:shop`, kill the process during the sleep and run it again: `charge` does not print again, and the run ships and returns. Once the run has ended, `run.send` raises `RunEnded`: change the `id` to start another.
+- `charge` makes up to five attempts with exponential backoff.
+- `run.send` can arrive before `c.receive`. The store keeps the message until the workflow takes it. The order and address IDs make a restart safe to repeat.
+- Neither a message wait nor a timer needs a running process. When a worker next starts, it can process pending messages and due timers.
 
-To run it on your Postgres, install `substantial[postgres]`, set `PGUSER` and `PGPASSWORD`, and name an existing database, `mydb` here, then a namespace, `shop`:
+Use a fresh order ID for another checkout. Each SDK example uses its own SQLite file so you can try the restart in all three languages. For a shared Postgres store, install `substantial[postgres]`, set `PGUSER` and `PGPASSWORD`, and choose an existing database and a namespace. For a local development database named `mydb`, use
 
 ```python
 s.Substantial.create("postgres://localhost:5432/mydb/shop?tls=off&standby=none&connections=10", credentials="env")
@@ -78,6 +154,8 @@ s.Substantial.create("postgres://localhost:5432/mydb/shop?tls=off&standby=none&c
 
 <details>
 <summary>The same in Rust</summary>
+
+Enable the `sqlite` feature with `cargo add substantial --features sqlite`. See [Install](#install) for the other dependencies.
 
 ```rust
 use serde::{Deserialize, Serialize};
@@ -117,11 +195,14 @@ async fn checkout(c: s::Context, Order { order, amount }: Order) -> s::Result<Re
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    let sub = s::Substantial::create("memory://shop").await?;
+    let sub = s::Substantial::create("sqlite:shop-rust.db").await?;
     let worker = sub.worker(checkout).preset(s::Preset::Script).start()?;
     let order = Order { order: "a-42".into(), amount: 1999 };
     let run = sub.start(checkout, order).id("order-a-42").await?;
-    run.send("address", "1 rue du Lac, Lausanne").await?;
+    match run.send("address", "1 rue du Lac, Lausanne").id("address-a-42").await {
+        Ok(()) | Err(s::Error::RunEnded { .. }) => {}
+        Err(error) => return Err(error.into()),
+    }
     println!("{:?}", run.result().await?);
     worker.shutdown().await?;
     Ok(())
@@ -166,10 +247,14 @@ const checkout = s.workflow("checkout", async (c, { order, amount }: { order: st
   return { payment, tracking };
 });
 
-await using sub = await s.Substantial.create("memory://shop");
+await using sub = await s.Substantial.create("sqlite:shop-ts.db");
 await using _worker = sub.worker([checkout], { preset: "script" });
 const run = await sub.start(checkout, { order: "a-42", amount: 1999 }, { id: "order-a-42" });
-await run.send("address", "1 rue du Lac, Lausanne");
+try {
+  await run.send("address", "1 rue du Lac, Lausanne", { id: "address-a-42" });
+} catch (error) {
+  if (!(error instanceof s.RunEnded)) throw error;
+}
 console.log(await run.result());
 ```
 
@@ -183,9 +268,13 @@ Run it with `node checkout.ts`, in a package whose `type` is `module` (`npm pkg 
 
 </details>
 
-## With a runner
+<a name="with-a-runner"></a>
 
-A script holds the workflow alone. The program that runs it gives it its steps, here `charge` and `ship`, and sets the memory it may hold and the processor time it may take between two recorded calls. In `checkout.lua`:
+## Run the same checkout in a sandbox
+
+If the checkout arrives as a script at runtime, a Rust worker can load it into [Guestbox](https://github.com/zifeo/substantial/tree/main/guestbox#the-bounds). The script controls the order of steps and waits. The worker supplies `charge` and `ship` and sets memory and CPU limits. The example uses an in-memory store for a single run. Choose a [persistent store](#stores) to resume across restarts.
+
+Save the Lua version of the checkout as `checkout.lua`.
 
 ```lua
 return function(c, input)
@@ -275,11 +364,16 @@ For the others, only the kit and the file change: `substantial::javascript`, wit
 
 </details>
 
-Each prints the same lines from its steps as the SDKs, then the result as JSON, and any client may start these runs, message them and read their result. A script is corrected while its runs wait: restart the worker with the new text, and they go on, as long as it makes the calls they already recorded. A workflow in Rust can also be [compiled to WebAssembly](#wasm-workflows) and loaded the same way. More in [Runners](#runners).
+Each script prints the same two step messages as the native checkout, followed by the receipt as JSON. To change a script while a run waits, load the updated text and keep its calls compatible with the recorded history. You can also load [Rust workflows compiled to WebAssembly](#wasm-workflows).
 
-- [With an SDK](#with-an-sdk)
-- [With a runner](#with-a-runner)
+## Contents
+
 - [Why](#why)
+- [Try a restart](#try-a-restart)
+- [Where does my workflow run?](#where-does-my-workflow-run)
+- [A checkout in three languages](#with-an-sdk)
+- [Run the same checkout in a sandbox](#with-a-runner)
+- [Deployment options](#deployment-options)
 - [Install](#install)
 - [How to read the snippets](#how-to-read-the-snippets)
 - [Rules of workflow code](#rules-of-workflow-code)
@@ -288,6 +382,7 @@ Each prints the same lines from its steps as the SDKs, then the result as JSON, 
 - [Messages](#messages)
 - [Children](#children)
 - [Clients](#clients)
+- [Entities](#entities)
 - [Stores](#stores)
 - [Support by language and store](#support-by-language-and-store)
 - [Runners](#runners): [Wasm workflows](#wasm-workflows), [Scripts](#scripts)
@@ -304,15 +399,17 @@ Each prints the same lines from its steps as the SDKs, then the result as JSON, 
 - [Development](#development)
 - [License](#license)
 
-## Why
+## Deployment options
 
-A process that charges a card, waits two days for a reply and then ships has to survive everything that happens in two days: a deploy, a crash, a node that goes away. Hand-written, that becomes a state table in a database, a queue, a timer service and the code that reconciles them, none of it visible in the function you meant to write.
+| What you need | Where it runs |
+| --- | --- |
+| Resume a job on one machine | Embed a worker and keep a local [SQLite file](#stores). |
+| Coordinate several services | Share a namespace. A Python workflow can start a [child](#children) served by a Rust worker. Each worker needs the code for the workflow version it serves. |
+| Wake up only when work is due | [Start a worker on demand](#serve-from-a-short-program). Your scheduler or application must start it. A store alone cannot run code. |
+| Wait for a person or a webhook | [Send a message](#messages) to a run by ID. Read [published progress](#clients) without waking it. |
+| Keep state across workflows | Use an [entity](#entities) per business key. A command can require the revision you read and return its recorded reply on retry. |
 
-Substantial keeps the function and moves the state out of it. Each step's result is recorded in a store, and a wakeup replays the function from its first line: recorded steps return their values at once, and execution goes on at the first step that has not run. A sleep or a wait for a message ends the wakeup and frees the process, so a run that waits for a month costs nothing while it waits.
-
-Workers and clients coordinate through the store alone: the Postgres or Redis you already run, an S3 bucket, a SQLite file, a directory or memory. There is no broker and no server to run.
-
-Temporal, Restate and Inngest route every run through a server you operate or rent. DBOS needs none and keeps its state in Postgres or SQLite. Substantial works the same way on those two, and on S3, Redis or a directory too. It is a library in three languages that share one core, so a workflow in one language can start a workflow of another and one namespace can be shared by all three.
+For a shared deployment, choose a store by its [latency and durability guarantees](#support-by-language-and-store). On S3, workers poll for work and you pay per request. See [costs and budgets](#cost-budgets-and-observing).
 
 <p align="right"><a href="#top">back to top ↑</a></p>
 
@@ -334,7 +431,7 @@ The `s3` extra adds aiohttp, which sends the requests of `s3://` stores, and bot
 Rust 1.98 or later, with what the SDK example uses:
 
 ```sh
-cargo add substantial
+cargo add substantial --features sqlite
 cargo add tokio --features macros,rt-multi-thread
 cargo add serde --features derive
 cargo add anyhow
@@ -643,16 +740,50 @@ const cart = await sub.start(shopping, {}, { id: "cart-7", message: { name: "add
 
 <p align="right"><a href="#top">back to top ↑</a></p>
 
+## Entities
+
+A workflow can finish while its repository lives on. An entity gives that repository a stable business key. Queries read committed state. A command records a state change and its reply together. Use a stable request ID to recover the reply after a timeout.
+
+```ts
+const repository = s.entity("repository", {
+  lifetime: s.Lifetime.forever,
+  initial: () => ({ revision: "", approved: false }),
+  commands: {
+    update(state, revision: string) {
+      state.revision = revision;
+      state.approved = false;
+    },
+    approve(state, revision: string) {
+      if (state.revision !== revision) return false;
+      state.approved = true;
+      return true;
+    },
+  },
+  queries: { status: state => state },
+});
+const repo = sub.entity(repository, "project-42");
+await repo.withId("push-17").update("abc123");
+const seen = await repo.snapshot();
+const accepted = await repo.withId("review-91").ifRevision(seen.revision).approve("abc123");
+const status = await repo.status();
+```
+
+Choose a lifetime explicitly. `Lifetime.standard` closes the entity after 30 idle days and keeps it for another 30. Save a dated `sub.entityRequestId()` with the operation for bounded retries. The example uses `forever` for permanent deduplication with application IDs.
+
+Methods run synchronously on the calling client. A conflicting command may compute again. Keep external effects in workflow steps. See [entities in all three hosts](https://github.com/zifeo/substantial/blob/main/docs/entities.md) for the retry contract, storage lifetime and request costs.
+
+<p align="right"><a href="#top">back to top ↑</a></p>
+
 ## Stores
 
 | URL | Store |
 | --- | --- |
-| `memory://<ns>` | memory, in the process, for tests |
-| `file:<path>` | a directory, for development and one machine |
 | `s3://<endpoint>/<bucket>/<ns>?region=<r>` | an S3 bucket with conditional writes, object tags and lifecycle rules filtered by tag: AWS, MinIO, Ceph RGW 8.1 or later |
+| `postgres://<host>:<port>/<database>/<ns>?tls=on&standby=none&connections=10` | the Postgres you already run; `tls`, `standby` and `connections` are required; a write is acknowledged once on the disk of the primary, and with `standby=sync` of its synchronous standby. A failover to an asynchronous standby can lose acknowledged writes |
 | `redis://<host>:<port>/<ns>?db=0&replicas=0`, `redis+sentinel://`, `redis+cluster://` | Redis or Valkey 7.2 or later with `appendonly yes` and `appendfsync always`, one server, Sentinel or a cluster; a write is acknowledged once on the disk of the primary and of `replicas` replicas, all those online on Sentinel and a cluster |
 | `sqlite:<path>` | a SQLite file, for the processes of one machine |
-| `postgres://<host>:<port>/<database>/<ns>?tls=on&standby=none&connections=10` | the Postgres you already run; `tls`, `standby` and `connections` are required; a write is acknowledged once on the disk of the primary, and with `standby=sync` of its synchronous standby. A failover to an asynchronous standby can lose acknowledged writes |
+| `file:<path>` | a directory, for development and one machine |
+| `memory://<ns>` | memory, in the process, for tests |
 
 ```python
 sub = await s.Substantial.open("s3://s3.eu-central-1.amazonaws.com/shop/prod?region=eu-central-1",
@@ -705,11 +836,11 @@ Every language opens every store with the same guarantees, so workers and client
 
 | Store | Python | Rust | TypeScript |
 | --- | --- | --- | --- |
-| `memory://`, `file:` | built in | built in | built in |
 | `s3://` | the `s3` extra | the `s3` feature, on by default | `@aws-sdk/client-s3` |
+| `postgres://` | the `postgres` extra | the `postgres` feature | `pg` |
 | `redis://`, Sentinel, cluster | the `redis` extra | the `redis` feature | `@redis/client` |
 | `sqlite:` | built in | the `sqlite` feature | built in, `node:sqlite` |
-| `postgres://` | the `postgres` extra | the `postgres` feature | `pg` |
+| `memory://`, `file:` | built in | built in | built in |
 
 | Language | Python | Rust | TypeScript |
 | --- | --- | --- | --- |
@@ -722,9 +853,9 @@ Every language opens every store with the same guarantees, so workers and client
 
 | Store | Shared by | Another process's start, message or cancel is seen | Written at each step | What to know |
 | --- | --- | --- | --- | --- |
-| `memory://` | one process | does not apply | the whole run | lost when the process ends |
-| `file:` | one machine | when the worker next looks, every `max_idle` | the whole run | for development |
 | `s3://` | any machine | when the worker next looks, every 30 s in the `service` preset | the whole run | billed by request; one lifecycle rule per retention, and one for 1 day |
+| `file:` | one machine | when the worker next looks, every `max_idle` | the whole run | for development |
+| `memory://` | one process | does not apply | the whole run | lost when the process ends |
 | Redis | any machine | at once | what changed | `maxmemory-policy noeviction`; every run stays in memory until it expires; Sentinel and a cluster need 2 replicas per primary to go on after a failover |
 | `sqlite:` | one machine | within about 20 ms | what changed | a local disk, never a network share; one writer at a time |
 | `postgres://` | any machine | at once | what changed | a UTF-8 database; PgBouncer in transaction mode is refused; `connections` is the most each `Substantial` opens |
@@ -742,7 +873,7 @@ Every language opens every store with the same guarantees, so workers and client
 
 ## Runners
 
-An SDK runs the workflows of your own code. A runner takes one that arrives later, as data: a file, a row, a text an agent just wrote. It runs in a sandbox, within the memory you set and the processor time you allow between two verbs that its run records, on the same history as any workflow, so clients, messages, children and stores do not see the difference. Each runner is a feature of the Rust crate, off by default, and a worker may serve all of them at once.
+Register a function directly when you ship the workflow with your application. Use a runner when you want to load a script or a WebAssembly component separately. Each runner is an optional feature of the Rust SDK. One Rust worker can serve several runners and native workflows together.
 
 | | [SDK](#with-an-sdk) | [Wasm runner](#wasm-workflows) | [Script runners](#scripts) |
 | --- | --- | --- | --- |
@@ -896,9 +1027,10 @@ async def main(c, input):
 
 The kit is the same, from `substantial::javascript` with the `javascript-runner` feature, or from `substantial::python` with `python-runner`. JavaScript runs on QuickJS-NG and Python on CPython with its standard library, the parts that need a file, a thread or a network left out. A script of TypeScript is compiled to JavaScript before the program gives it to the kit.
 
-Every script runs inside WebAssembly, in a sandbox that is a crate of its own, [Guestbox](https://github.com/zifeo/substantial/tree/main/guestbox): a flaw of a language's engine stays in the memory of the script. A flaw of wasmtime, which runs the sandbox, would still reach the program: run the worker of hostile scripts in a virtual machine or gVisor.
+Every script runs inside WebAssembly through [Guestbox](https://github.com/zifeo/substantial/tree/main/guestbox). The runtime shares the worker's process. For untrusted workloads, isolate the worker and restrict the files and operations exposed to the script.
 
 A script in Lua runs on [Luau](https://luau.org), the Lua that Roblox built to run the code of strangers. The syntax of Lua 5.1 is all a script needs, as in the examples here. What Luau adds is there for who wants it: `+=`, `continue`, text with values inside, and types that an editor checks, in a file named `.luau`.
+For a step from `String` to `f64`, the kit infers the signature in all three languages and checks the JSON result before recording success and on replay. See [calling a model from a step](https://github.com/zifeo/substantial/blob/main/docs/model-steps.md) for examples with a worker's own Rust, TypeScript and Python clients.
 
 A script reaches the verbs, what the program gives it, and the part of its language that a replay repeats: no clock, no chance, no file, no network. A loop is written as one and compresses itself. A bug names the script's line and blocks the run, which goes on once the script is corrected. `run.try_with(script.workflow("review"))` says beforehand whether a run accepts the correction, without running anything.
 
@@ -1347,6 +1479,8 @@ A run fails only with an outcome Substantial recorded: a step out of attempts, a
 
 ### Follow a run, or move it
 
+Use a [typed projection](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#following-a-workflow) for the latest published value. Use `changes` with a saved cursor when you need to follow the events of a run. A snapshot and import let you resume a copy in another namespace.
+
 ```python
 seen = await run.changes()                   # every event since the chain's first run
 later = await run.changes(seen.cursor)       # what came since: a view reads only what is new
@@ -1381,6 +1515,8 @@ await laptop.import(text);
 <p align="right"><a href="#top">back to top ↑</a></p>
 
 ## Versions
+
+Keep the old workflow registered while its runs finish. Start new runs on the new version. For a small change within a version, use `c.patched` to preserve the path already taken by older histories. Check a saved history with the replay tester below before deploying.
 
 ```python
 @s.workflow(name="checkout", version=2)
@@ -1521,7 +1657,7 @@ A run past a limit of its budget raises `s.BudgetExceeded` where it waits or cal
 
 ## How it works
 
-- **No broker, no server.** Workers and clients coordinate through the store alone, with six operations: an exclusive create, a compare-and-set naming an ETag, a get, a list, a delete, and an expiry in days that every write carries.
+- **Embedded coordination.** Workers and clients coordinate through the store alone, with six operations: an exclusive create, a compare-and-set naming an ETag, a get, a list, a delete, and an expiry in days that every write carries.
 - **One head per chain.** A chain of runs is one object, its head, rewritten at every commit only if it is still the value its writer read, so of two workers racing on a run one wins. A worker leases a run in its head before it runs a step, and finds due runs, timers and messages by listing the entries of each workflow it serves, one prefix per workflow. Every run stays readable by its id, the runs a chain continued from in archives.
 - **Checked at open.** Opening a namespace refuses a store that accepts two creates of one key, writes under an ETag that is not the key's, or brings a deleted key back, as an S3-compatible store ignoring conditional writes would.
 - **Removed by the store.** An ended run expires with its retention: S3 lifecycle rules, Redis expiries and the daily sweep of a file or SQL store remove it, so a namespace stops growing. On a versioned bucket, old versions stay until a rule of yours removes them. Values are stored as they are, so use the store's encryption, and give write access only to processes you trust with every run. A namespace is not an archive: keep what must last, such as a job's outcome, in your own storage, and large data such as audio in your own bucket, its key in the run.
@@ -1571,10 +1707,10 @@ What each verb does to the store, its round trips, its failure behaviour and its
 
 | Store URL | Credentials |
 | --- | --- |
-| `memory://<ns>`, `file:<path>`, `sqlite:<path>` | none |
 | `s3://<endpoint>/<bucket>/<ns>?region=<r>` | `"env"` (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`), `s.Credentials(...)`, or a function |
-| `redis://`, `redis+sentinel://`, `redis+cluster://` | none, `"env"` (`REDIS_PASSWORD`, `REDIS_USERNAME`), a password, or a function |
 | `postgres://<host>:<port>/<database>/<ns>?tls=on&standby=none&connections=10` | `"env"` (`PGUSER`, `PGPASSWORD`), a password with its user name, or a function |
+| `redis://`, `redis+sentinel://`, `redis+cluster://` | none, `"env"` (`REDIS_PASSWORD`, `REDIS_USERNAME`), a password, or a function |
+| `memory://<ns>`, `file:<path>`, `sqlite:<path>` | none |
 
 | Errors | Raised when |
 | --- | --- |

@@ -296,6 +296,11 @@ class Clock:
 T0 = 1_795_000_000_000
 
 
+def past_links() -> int:
+    """Link times come from the file system, even when the store uses a test clock."""
+    return max(T0, time.time_ns() // 1_000_000) + 100 * DAY_MS
+
+
 async def exact_expiry(store: Store, clock: Clock) -> None:
     """How the stores that expire keys themselves, by their own clock, keep them."""
     await store.create("runs/e", b"one", expiry=1)
@@ -350,14 +355,14 @@ async def test_fs_expires_keys_exactly_and_sweeps_them(tmp_path: Path) -> None:
     store = FsStore(tmp_path, clock=clock)
     await exact_expiry(store, clock)
     await store.create("runs/swept", b"x", expiry=2)
-    # § qf98sbvzj@rmhr2
+    # § qf98sbvzj@ywjrc
     file = version_file(tmp_path, "runs/swept", 0).read_bytes()
     at = T0 + 102 * DAY_MS
     assert file[:8] == at.to_bytes(8, "big"), "the expiry heads the version"
     assert file[24:] == b"x", "after the incarnation"
     assert header_of(version_file(tmp_path, "runs/kept", 1)) == 0, "no expiry"
-    clock.at = at
-    # § one qf98sbvzj.a@yd3ae
+    clock.at = max(at, past_links())
+    # § one qf98sbvzj.a@yac0x
     assert store.sweep() == 1, "a tombstone over the expired key"
     assert header_of(version_file(tmp_path, "runs/swept", 1)) == -1
     # The fake clock is past the real time of every link: what they superseded is old enough,
@@ -491,10 +496,10 @@ async def test_fs_refuses_an_etag_of_a_removed_incarnation(tmp_path: Path) -> No
     stale = await etag(store, "k")
     await store.delete("k")
     # The fake clock is past the real time of the tombstone's link: old enough to reclaim.
-    clock.at = T0 + 100 * DAY_MS
+    clock.at = past_links()
     store.sweep()
     assert not (tmp_path / "k").exists(), "the key's directory reclaimed"
-    # § j4b9rkhg8.d@kaszk
+    # § j4b9rkhg8.d@4m72w
     fresh = await store.create("k", b"new", expiry=None)
     assert isinstance(fresh, Created) and fresh.etag.endswith(".0"), "numbered from 0 again"
     assert fresh.etag != stale, "a new incarnation"
@@ -513,8 +518,8 @@ async def test_fs_reclaims_every_deleted_key_and_its_empty_parents(tmp_path: Pat
             await store.delete(key)
             await store.create("probe/deleted", b"", expiry=None)
             await store.delete("probe/deleted")
-    clock.at = T0 + 100 * DAY_MS
-    # § w8a4smsae@jvaat
+    clock.at = past_links()
+    # § w8a4smsae@hxdnv
     store.sweep()
     assert left(tmp_path) == [
         "runs",
@@ -524,10 +529,28 @@ async def test_fs_reclaims_every_deleted_key_and_its_empty_parents(tmp_path: Pat
     ], "nothing left of the deleted keys, nor of their parents"
 
 
+async def test_fs_a_sweep_leaves_room_for_the_first_link(tmp_path: Path) -> None:
+    store = FsStore(tmp_path, clock=Clock(past_links()))
+    await store.create("old/k", b"x", expiry=None)
+    await store.delete("old/k")
+    # Pause a writer between making the directories and linking its first version.
+    staging = tmp_path / ".tmp/writing"
+    staging.write_bytes(bytes(24))
+    key = tmp_path / "q/2/k"
+    key.mkdir(parents=True)
+    for _ in range(2):
+        store.sweep()
+        assert key.is_dir(), "the writer can still link"
+    assert not (tmp_path / "old").exists(), "an old tombstone still goes"
+    staging.unlink()
+    store.sweep()
+    assert left(tmp_path) == [], "abandoned directories are reclaimed"
+
+
 async def test_fs_a_sweep_racing_creates_loses_none(tmp_path: Path) -> None:
     # Every tombstone is old enough to reclaim at once, so sweeps remove directories while the
     # creates and deletes run.
-    store = FsStore(tmp_path, clock=Clock(T0 + 100 * DAY_MS))
+    store = FsStore(tmp_path, clock=Clock(past_links()))
     stop = threading.Event()
     sweeps = 0
 

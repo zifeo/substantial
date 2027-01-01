@@ -65,7 +65,7 @@ impl From<Failure> for layout::Failure {
     }
 }
 
-// § rabbgjpb2@59g7y
+// § rabbgjpb2@vpqwf
 /// The errors of I-20 the host raises so far, and the host's own failures around the core.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -121,6 +121,15 @@ pub enum Error {
     /// A name or id outside the naming rules (I-17), or an input that is not an object.
     #[error("invalid argument: {0}")]
     InvalidArgument(String),
+    /// The guarded revision has already changed.
+    #[error("expected entity revision {expected}, found {actual}")]
+    RevisionConflict { expected: u64, actual: u64 },
+    /// The entity is still readable but closed to new commands.
+    #[error("entity closed")]
+    EntityClosed,
+    /// The retry window of a dated ID has passed.
+    #[error("entity request expired")]
+    RequestExpired,
     /// No such chain: it never existed, or it ended and its retention passed.
     #[error("no chain {chain}")]
     RunNotFound { chain: String },
@@ -237,6 +246,12 @@ impl Error {
                 run: run.clone(),
                 status: *status,
             },
+            Error::RevisionConflict { expected, actual } => Error::RevisionConflict {
+                expected: *expected,
+                actual: *actual,
+            },
+            Error::EntityClosed => Error::EntityClosed,
+            Error::RequestExpired => Error::RequestExpired,
             Error::InvalidArgument(m) => Error::InvalidArgument(m.clone()),
             Error::RunNotFound { chain } => Error::RunNotFound {
                 chain: chain.clone(),

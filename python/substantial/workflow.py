@@ -8,7 +8,7 @@ import math
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any, Concatenate, Protocol, overload
+from typing import TYPE_CHECKING, Any, Concatenate, Protocol, TypedDict, Unpack, overload
 
 from substantial._proto import checked, dumps, run
 from substantial.cost import budget_proto
@@ -112,7 +112,9 @@ class Workflow[**P, R]:
         if budget is not None:
             budget_proto(budget)
         self.fn: Callable[..., Awaitable[R]] = fn
-        self.name: str = check_key("workflow name", fn.__name__ if name is None else name)
+        self.name: str = check_key(
+            "workflow name", getattr(fn, "__name__", None) if name is None else name
+        )
         self.version = version
         # The timeout of its steps without their own, over the worker's `step_timeout`.
         self.step_timeout = step_timeout
@@ -156,19 +158,22 @@ class _WorkflowDecorator(Protocol):
     ) -> Workflow[P, R]: ...
 
 
+class _WorkflowOptions(TypedDict, total=False):
+    name: str | None
+    version: int | None
+    step_timeout: timedelta | None
+    heartbeat_timeout: timedelta | None
+    retention: int | None
+    linger: timedelta | None
+    budget: Mapping[str, int] | None
+
+
 @overload
-def workflow[**P, R](fn: Callable[Concatenate[Context, P], Awaitable[R]], /) -> Workflow[P, R]: ...
+def workflow[**P, R](
+    fn: Callable[Concatenate[Context, P], Awaitable[R]], /, **options: Unpack[_WorkflowOptions]
+) -> Workflow[P, R]: ...
 @overload
-def workflow(
-    *,
-    name: str | None = None,
-    version: int | None = None,
-    step_timeout: timedelta | None = None,
-    heartbeat_timeout: timedelta | None = None,
-    retention: int | None = None,
-    linger: timedelta | None = None,
-    budget: Mapping[str, int] | None = None,
-) -> _WorkflowDecorator: ...
+def workflow(**options: Unpack[_WorkflowOptions]) -> _WorkflowDecorator: ...
 def workflow(
     fn: Callable[..., Awaitable[Any]] | None = None,
     /,
@@ -181,20 +186,22 @@ def workflow(
     linger: timedelta | None = None,
     budget: Mapping[str, int] | None = None,
 ) -> Workflow[..., Any] | _WorkflowDecorator:
-    """`@workflow` or `@workflow(name=, version=, step_timeout=, heartbeat_timeout=, retention=,
-    linger=, budget=)`."""
-    if fn is not None:
-        return Workflow(fn)
-    return lambda f: Workflow(
-        f,
-        name=name,
-        version=version,
-        step_timeout=step_timeout,
-        heartbeat_timeout=heartbeat_timeout,
-        retention=retention,
-        linger=linger,
-        budget=budget,
-    )
+    """`@workflow`, `@workflow(...)` or `workflow(fn, ...)`."""
+
+    # § cdcy5jsgf@ybr6k
+    def declare(f: Callable[..., Awaitable[Any]]) -> Workflow[..., Any]:
+        return Workflow(
+            f,
+            name=name,
+            version=version,
+            step_timeout=step_timeout,
+            heartbeat_timeout=heartbeat_timeout,
+            retention=retention,
+            linger=linger,
+            budget=budget,
+        )
+
+    return declare if fn is None else declare(fn)
 
 
 class Workflows:

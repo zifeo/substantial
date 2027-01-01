@@ -1,6 +1,7 @@
-//! Substantial, brokerless durable execution. Natively, the Rust host: it loads the core and
-//! drives it against a store. Built for wasm32, the API of a Wasm workflow, which a worker with the
-//! feature `wasm-runner` loads: the same macros and verbs, recorded by the worker that runs it.
+//! Embeddable durable orchestration for Rust.
+//!
+//! Native applications run workers and clients against a store. On wasm32, this crate
+//! exposes the workflow API for components loaded by a worker with the `wasm-runner` feature.
 //!
 //! Natively, threading: the core module is compiled once per process; each [`Worker`] instantiates it once,
 //! and its agent machine and the run machines of all its replays share that instance behind a
@@ -119,9 +120,10 @@ runner! {
 
 #[cfg(not(target_family = "wasm"))]
 pub use client::{
-    Apart, ApartEvent, Change, Changes, Create, Gap, Held, HistoryEvent, Imported, Message, Open,
-    ResultWait, RetryRun, Run, RunInfo, RunStatus, ScheduleRun, SendMessage, Settled, StartRun,
-    Substantial, Trial, WaitingOn, WorkerBuilder,
+    Apart, ApartEvent, Change, Changes, Create, Entity, EntityRef, EntitySnapshot, Gap, Held,
+    HistoryEvent, Imported, Lifetime, Message, Open, Projection, ResultWait, RetryRun, Run,
+    RunInfo, RunStatus, ScheduleRun, SendMessage, Settled, StartRun, Substantial, Trial, WaitingOn,
+    WorkerBuilder, entity, entity_request_id,
 };
 #[cfg(not(target_family = "wasm"))]
 pub use cost::{Amount, Prices};

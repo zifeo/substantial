@@ -8,7 +8,7 @@ repository.workspace = true
 readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
-description = "Brokerless durable execution: the Rust host of the Substantial core"
+description = "Embeddable durable orchestration for Rust. Run native workflows or sandbox Luau, JavaScript, Python, Rust, and WebAssembly components."
 # The cross-language test program, run by dev/cross/run.py, not shipped.
 exclude = ["examples/cross.rs"]
 
@@ -55,7 +55,7 @@ aws-credential-types = { version = "1.4", optional = true }
 aws-sdk-s3 = { version = "1.166", optional = true, default-features = false, features = ["default-https-client", "http-1x", "rt-tokio"] }
 base64 = { version = "0.23", optional = true }
 bytes = "1.11.1"
-chrono = { version = "0.4.34", default-features = false, features = ["std"] }
+chrono = { version = "0.4.38", default-features = false, features = ["std"] }
 chrono-tz = "0.10.4"
 cpu-time = { version = "1", optional = true }
 crc16 = { version = "0.4", optional = true }
@@ -91,6 +91,7 @@ wasmtime = { version = "52.0.1", default-features = false, features = ["cranelif
 http-body-util = "0.1.3"
 hyper = { version = "1.6.0", features = ["http1", "server"] }
 hyper-util = { version = "0.1.16", features = ["tokio"] }
+serde_json = { version = "1.0.105", features = ["raw_value"] }
 tempfile = "3"
 wat = "1.264"
 wit-component = "0.264"

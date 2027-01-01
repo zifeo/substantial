@@ -1,8 +1,10 @@
 // Undo, rollback and sagas (I-10), end to end.
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import { createOn } from "../src/client.ts";
 import {
   type Context,
+  Fail,
   type Failure,
   InvalidArgument,
   milliseconds,
@@ -16,6 +18,7 @@ import {
 } from "../src/mod.ts";
 import { sagaScope } from "../src/step.ts";
 import { eachAdapter, LONG, script } from "./helpers.ts";
+import { withEnv } from "./testing_helpers.ts";
 
 /** An inline step returning `name` whose undo logs the value it was given. */
 function undoable(c: Context, log: unknown[], name: string): Promise<string> {
@@ -48,6 +51,66 @@ eachAdapter("a rollback undoes every step most recent first", async (store) => {
   assert.deepEqual([error.type, error.message], ["RolledBack", "why"]);
   assert.deepEqual(log, [["c", 1, "x"], "a"]);
 });
+
+test("the result and arguments determine the undo's types, even if it ignores arguments", () => {
+  const short = step("short", (_id: string, _index: number) => "iso", {
+    decode: (value) => new Date(String(value)),
+    undo: (date, id) => id.toUpperCase() + date.toISOString(),
+  });
+  const typed: (id: string, index: number) => Promise<Date> = short;
+  assert.equal(typed.name, "short");
+  // @ts-expect-error An undo cannot change a string result into a Date.
+  step("declared", () => "iso", { undo: (date: Date) => date.getTime() });
+  // @ts-expect-error Without a decoder the caller sees the step's own result.
+  const wrong: () => Promise<Date> = step("plain", () => "iso");
+  assert.equal(wrong.name, "plain");
+  const inline = (c: Context) => {
+    // @ts-expect-error An inline undo also receives the string.
+    c.step("inline", () => "iso", { undo: (date: Date) => date.getTime() });
+    // @ts-expect-error The expected type cannot change the inline result either.
+    const value: Promise<Date> = c.step("plain", () => "iso");
+    return value;
+  };
+  void inline;
+});
+
+for (const saga of [true, false]) {
+  test(
+    `a ${saga ? "saga" : "rollback"} gives undos the decoded value, including after a replay`,
+    withEnv(async (env) => {
+      const log: string[] = [];
+      const iso = "2030-01-01T00:00:00.000Z";
+      const decode = (json: unknown) => new Date(String(json));
+      const reserve = step("reserve", (_id: string) => iso, {
+        decode: async (json) => decode(json),
+        undo: (at, id) => log.push(`${id} ${at.toISOString()}`),
+      });
+      const flow = workflow("book", async (c) => {
+        const book = async () => {
+          const first = await reserve("a");
+          await c.sleep(milliseconds(100));
+          const second = await c.step("more", () => iso, {
+            decode,
+            undo: (at) => log.push(`b ${at.toISOString()}`),
+          });
+          assert.equal(first.getTime(), second.getTime());
+          if (saga) throw new Fail("Unavailable", "no stock");
+          await c.rollback("no stock");
+        };
+        if (saga) await c.saga(book);
+        else await book();
+      });
+      await using _worker = env.worker([flow], { preset: "script" });
+      const run = await env.start(flow);
+      await env.advance(milliseconds(100));
+      await assert.rejects(
+        run.result(),
+        (e) => e instanceof RunFailed && e.error.type === (saga ? "Unavailable" : "RolledBack"),
+      );
+      assert.deepEqual(log, [`b ${iso}`, `a ${iso}`]);
+    }),
+  );
+}
 
 eachAdapter("a saga undoes its own steps then throws again", async (store) => {
   const log: unknown[] = [];

@@ -1,4 +1,4 @@
-"""Brokerless durable execution: the Python host of the Substantial core.
+"""Embeddable durable orchestration for Python with asyncio.
 
 Threading: everything runs on the caller's asyncio loop. Each worker instantiates the core once;
 its agent machine and the run machines of its replays share that instance, called synchronously
@@ -8,11 +8,22 @@ from the loop's thread. The code of each replay runs on a loop of its own that t
 
 from substantial import testing
 from substantial.child import Child
-from substantial.client import Message, Run, RunInfo, RunStatus, Substantial
+from substantial.client import Message, Projection, Run, RunInfo, RunStatus, Substantial
 from substantial.context import Context
 from substantial.copies import Changes, Gap, Held, HistoryEvent, Imported, Rewound, Settled
 from substantial.cost import Amount, Cost, Meters, Prices
 from substantial.durations import days, hours, minutes, seconds
+from substantial.entity import (
+    Entity,
+    EntityClosed,
+    EntityRef,
+    EntitySnapshot,
+    Lifetime,
+    RequestExpired,
+    RevisionConflict,
+    entity,
+    entity_request_id,
+)
 from substantial.errors import (
     Abandoned,
     Apart,
@@ -80,6 +91,10 @@ __all__ = [
     "Cost",
     "Credentials",
     "Cron",
+    "Entity",
+    "EntityClosed",
+    "EntityRef",
+    "EntitySnapshot",
     "Fail",
     "Failed",
     "Failure",
@@ -91,6 +106,7 @@ __all__ = [
     "Imported",
     "InvalidArgument",
     "LayoutError",
+    "Lifetime",
     "Message",
     "Meters",
     "NearLimit",
@@ -102,8 +118,11 @@ __all__ = [
     "Password",
     "Permanent",
     "Prices",
+    "Projection",
     "Replay",
+    "RequestExpired",
     "Retry",
+    "RevisionConflict",
     "Rewound",
     "RolledBack",
     "Run",
@@ -130,6 +149,8 @@ __all__ = [
     "Workflow",
     "charge",
     "days",
+    "entity",
+    "entity_request_id",
     "heartbeat",
     "hours",
     "minutes",

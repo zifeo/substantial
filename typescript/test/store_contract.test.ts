@@ -1,6 +1,6 @@
 // The store contract of I-26, run against every adapter of this host (see `helpers.ts`).
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -234,7 +234,7 @@ async function etag(store: Store, key: string): Promise<string> {
 }
 
 eachAdapter("compare-and-set", async (store) => {
-  // § kkad6aqxp@xq0gn
+  // § kkad6aqxp@bem0v
   await store.create("runs/c", bytes("one"), undefined);
   const first = await etag(store, "runs/c");
   // An ETag no store makes, which RustFS takes as well formed.
@@ -248,7 +248,7 @@ eachAdapter("compare-and-set", async (store) => {
   assert.deepEqual(await value(store, "runs/c"), bytes("two"));
   assert.equal(await store.cas("runs/c", bytes("three"), first, undefined), "mismatch");
   assert.deepEqual(await value(store, "runs/c"), bytes("two"));
-  // § one kkad6aqxp.a@8w0m2
+  // § one kkad6aqxp.a@frscx
   assert.equal(await store.cas("runs/none", bytes("x"), first, undefined), "mismatch");
   assert.equal(await value(store, "runs/none"), undefined);
 });
@@ -257,7 +257,7 @@ eachAdapter("compare-and-set after a delete", async (store) => {
   await store.create("runs/d", bytes("one"), undefined);
   const read = await etag(store, "runs/d");
   await store.delete("runs/d");
-  // § one kkad6aqxp.a@epym2
+  // § one kkad6aqxp.a@g5d1x
   assert.equal(await store.cas("runs/d", bytes("two"), read, undefined), "mismatch");
   assert.equal(await value(store, "runs/d"), undefined);
 });
@@ -317,7 +317,7 @@ eachAdapter("concurrent compare-and-sets of one key", async (store) => {
 });
 
 eachAdapter("expiries in range", async (store, adapter) => {
-  // § r4rsq6spn.c@7wz9n
+  // § r4rsq6spn.c@r64pp
   for (const days of [0, 36_501, 1.5]) {
     await assert.rejects(store.create("runs/x", bytes("x"), days), StoreFailure, `${days}`);
     await assert.rejects(store.checkExpiry([days]), ConfigError, `${days}`);
@@ -402,7 +402,7 @@ test("the file store keeps the value of the latest version alone", async () => {
         undefined,
       );
     }
-    // § j4b9rkhg8.e@b24zh
+    // § j4b9rkhg8.e@mmssb
     assert.deepEqual(file(0), header, "the header as it was written");
     const sizes = [0, 1, 2, 3, 4].map((n) => file(n).length);
     assert.deepEqual(sizes, [24, 24, 24, 24, 1024]);
@@ -548,6 +548,30 @@ test("the file store reclaims every deleted key and its empty parents", async ()
       "runs/a/start",
       "runs/a/start/.00000000000000000000",
     ]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("a file store sweep leaves room for the first link", async () => {
+  const dir = tempDir();
+  try {
+    const store = new FsStore(dir, STORE_RETRY, () => Date.now() + 100 * DAY_MS);
+    await store.create("old/k", bytes("x"), undefined);
+    await store.delete("old/k");
+    // Pause a writer between making the directories and linking its first version.
+    const staging = join(dir, ".tmp/writing");
+    writeFileSync(staging, new Uint8Array(24));
+    const key = join(dir, "q/2/k");
+    mkdirSync(key, { recursive: true });
+    for (let i = 0; i < 2; i++) {
+      await store.sweep();
+      assert.ok(existsSync(key), "the writer can still link");
+    }
+    assert.ok(!existsSync(join(dir, "old")), "an old tombstone still goes");
+    rmSync(staging);
+    await store.sweep();
+    assert.deepEqual(left(dir), [], "abandoned directories are reclaimed");
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -705,7 +729,7 @@ for (const variable of ["SUBSTANTIAL_S3_URL"]) {
       return TagSet.map((t) => `${t.Key}=${t.Value}`);
     };
     try {
-      // § c4fyc3wyk@sx4n7
+      // § c4fyc3wyk@11fxr
       await store.create("runs/t", bytes("one"), 1);
       assert.deepEqual(await tags("runs/t"), ["substantial-retention=1d"]);
       await store.cas("runs/t", bytes("two"), await etag(store, "runs/t"), 30);

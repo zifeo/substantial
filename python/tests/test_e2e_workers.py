@@ -19,10 +19,11 @@ FAST = {"claim_ttl": timedelta(milliseconds=200), "claim_skew": timedelta(0)}
 class Probe:
     """A step sleeping `ms(attempt)` that counts its attempts and the most in flight at once."""
 
-    def __init__(self, ms: Callable[[int], float]) -> None:
+    def __init__(self, ms: Callable[[int], float], most: int = 1) -> None:
         self.attempts = 0
         self.in_flight = 0
         self.most = 0
+        reached = asyncio.Event()
 
         @step(name="probe")
         async def probe() -> int:
@@ -30,8 +31,12 @@ class Probe:
             attempt = self.attempts
             self.in_flight += 1
             self.most = max(self.most, self.in_flight)
+            if self.most >= most:
+                reached.set()
             try:
                 await asyncio.sleep(ms(attempt) / 1000)
+                # The second store claim can take longer than the first step's sleep.
+                await reached.wait()
             finally:
                 self.in_flight -= 1
             return attempt
@@ -45,7 +50,7 @@ class Probe:
 
 async def test_concurrency_bounds_the_replays_at_once(adapter: str, store: Store) -> None:
     concurrency = 1 if adapter == "memory" else 2
-    probe = Probe(lambda _: 100)
+    probe = Probe(lambda _: 100, concurrency)
     sub = await Substantial._create(store)
     runs = [await sub.start(probe.workflow) for _ in range(4)]
     async with script(sub, [probe.workflow], concurrency=concurrency):

@@ -6,6 +6,7 @@
 //! JSON, written as such. A failure is its message on the standard error and the status 1. What is no
 //! text crosses as `{ "base64" }`, each way.
 
+mod fs;
 mod http;
 mod world;
 
@@ -25,6 +26,13 @@ use tokio::sync::oneshot::Sender;
 
 /// Folders of a script's files, where the embedder names one without its own.
 const HOME: &str = "/home/user";
+
+// Only these opt-in interpreter bridges receive the shell's working directory.
+const INTERPRETERS: [(&str, &str); 3] = [
+    ("python3", "guestbox.python3"),
+    ("js", "guestbox.js"),
+    ("luau", "guestbox.luau"),
+];
 
 #[derive(Deserialize)]
 struct Start {
@@ -178,7 +186,20 @@ impl Script {
             shell = shell.mount_text(path, text);
         }
         let http = http::Http::default();
+        // § one bxfh6cg5v@zqeg5
+        let mounted = given.functions.iter().any(|name| name == fs::MOUNT);
         for name in given.calls.iter().chain(&given.functions) {
+            // § bxfh6cg5v@ktd8v
+            if mounted && name == fs::MOUNT {
+                continue;
+            }
+            if let Some(&(command, _)) = INTERPRETERS.iter().find(|(_, key)| name == key)
+                && given.functions.contains(name)
+            {
+                shell = shell.host_call_builtin(command);
+                continue;
+            }
+            // § end
             shell = match name == http::CALL && given.calls.contains(name) {
                 // The embedder refuses what a script may not ask.
                 true => shell
@@ -188,6 +209,12 @@ impl Script {
             };
         }
         let mut shell = shell.build();
+        if mounted {
+            // § bxfh6cg5v@mzmyz
+            shell
+                .mount("/workspace", Arc::new(fs::Files))
+                .expect("a fresh mount");
+        }
         if given.calls.iter().any(|name| name == http::CALL) {
             let defined = std::pin::pin!(shell.exec(include_str!("curl.sh")))
                 .poll(&mut Context::from_waker(Waker::noop()));
@@ -253,7 +280,16 @@ impl Script {
                         call.command().to_owned(),
                         call.stdin().map(|stdin| http::crossing(stdin.as_bytes())),
                     );
-                    let args = json!([call.args(), stdin]);
+                    // § bxfh6cg5v@efepy
+                    let bridge = INTERPRETERS.iter().find(|(command, key)| {
+                        name == *command && self.functions.iter().any(|s| s == key)
+                    });
+                    let (name, args) = if let Some(&(_, key)) = bridge {
+                        (key.to_owned(), json!([call.args(), stdin, call.cwd()]))
+                    } else {
+                        (name, json!([call.args(), stdin]))
+                    };
+                    // § end
                     if self.functions.contains(&name) {
                         let answer =
                             world::function(&json!({ "name": name, "args": args }).to_string());

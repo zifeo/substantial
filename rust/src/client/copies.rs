@@ -11,6 +11,31 @@ use crate::proto::boundary::v1::{
 };
 use crate::workflow::AsWorkflow;
 
+/// One typed publication shared by a workflow and its readers.
+pub struct Projection<T>(String, std::marker::PhantomData<fn() -> T>);
+
+impl<T> Projection<T> {
+    pub fn new(key: &str) -> Result<Self> {
+        // § px8dv58y7.a@q74e6
+        check_key("published key", key)?;
+        Ok(Self(key.to_owned(), std::marker::PhantomData))
+    }
+
+    pub fn publish(&self, context: &crate::Context, value: &T) -> Result<()>
+    where
+        T: serde::Serialize,
+    {
+        context.publish(&self.0, value)
+    }
+
+    pub async fn read<O>(&self, run: &Run<O>) -> Result<Option<T>>
+    where
+        T: serde::de::DeserializeOwned,
+    {
+        run.read(&self.0).await
+    }
+}
+
 /// What a chain recorded since a cursor.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Changes {
@@ -123,6 +148,28 @@ fn not_at_rest(n: b::NotAtRest) -> Error {
 }
 
 impl<O> Run<O> {
+    /// Follow pages through retries and resets. Drop the stream to stop polling.
+    pub fn watch(
+        &self,
+        cursor: Option<&str>,
+        interval: std::time::Duration,
+    ) -> impl futures::Stream<Item = Result<Changes>> + '_ {
+        futures::stream::try_unfold(cursor.map(str::to_owned), move |mut cursor| async move {
+            // § cbry7zn19@phv8e
+            if crate::shared::call_millis(interval)? == 0 {
+                return Err(Error::InvalidArgument("invalid watch interval".into()));
+            }
+            loop {
+                let page = self.changes(cursor.as_deref()).await?;
+                cursor = Some(page.cursor.clone());
+                if !page.items.is_empty() || page.gap.is_some() {
+                    return Ok(Some((page, cursor)));
+                }
+                tokio::time::sleep(interval).await;
+            }
+        })
+    }
+
     /// The events the chain recorded since `cursor`, a `Changes::cursor` of an earlier call, or
     /// since its first run without one, through its compressions, retries and resets. One read,
     /// and one more for each run the chain left since. `InvalidArgument` for a cursor of another

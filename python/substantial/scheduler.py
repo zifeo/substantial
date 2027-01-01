@@ -210,6 +210,7 @@ class Shared:
     ) -> asyncio.Future:
         """Makes a call and returns the future of its value: at once, or by a later `resolve`.
         A pending wait is satisfied once `predicate` holds."""
+        # § wv67rmrjm@wyv8m
         called = self.call(call)
         which = called.WhichOneof("called")
         if spec is not None:
@@ -226,6 +227,7 @@ class Shared:
                 self.steps[called.pending] = pending
                 if spec.undo is not None:
                     self.undos[called.pending] = spec.undo
+        # § end wv67rmrjm
         fut = self.loop.create_future()
         if which == "pending":
             self.slots[called.pending] = (fut, decode)
@@ -349,6 +351,7 @@ class Shared:
 
 def _settle(fut: asyncio.Future, decode: Decode, value: layout.Value) -> None:
     try:
+        # § vjy5p3exq@h1pn6
         fut.set_result(decode(value))
     except Exception as e:
         fut.set_exception(e)

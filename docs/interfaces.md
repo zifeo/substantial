@@ -28,6 +28,8 @@ One API, three hosts. Examples are in Python first. Names are the same in every 
 - [I-29 Observing](#i-29-observing)
 - [I-30 Polling](#i-30-polling)
 - [I-31 Schedules](#i-31-schedules)
+- [I-32 Scripts](#i-32-scripts)
+- [I-33 Entities](#i-33-entities)
 - [I-22 For implementers](#i-22-for-implementers)
 - [Later](#later)
 
@@ -400,8 +402,8 @@ async def backup_v2(c: s.Context, source: str, target: str) -> dict: ...
 - A workflow or step name outside the rules of I-17 raises `InvalidArgument` where it is declared; in Rust `#[s::workflow]` and `#[s::step]` fail to compile, and `s::Workflow::new` and `s::Workflow::without_input` panic with the rule, as a name is a constant of the code.
 - A worker serves the workflows it is given; a workflow name belongs to one language. A worker given only versions of a name leaves the runs of that name without a version to other workers.
 - `sub.runs(w)` lists the live runs of a workflow, every version, each with its `version` (I-17): an old version has drained once none of them has it and no client starts it any more, and its code can go.
-- `@s.workflow` and `@s.step` take their options in parentheses, or stand bare.
-- **Patches.** A small change needs no version when the code asks which branch a run takes: `if c.patched("fix-1"): ...` (TypeScript `c.patched("fix-1")`, Rust `c.patched("fix-1")?`) is true when the run first reaches it live, and at every replay of a history that recorded it, and false at a replay of a history recorded before the change, so runs in flight keep their histories. The answer is recorded, the event `patched` of `history`; its id follows the rules of a step name, and any other raises `InvalidArgument`. Keep the old branch until every run that started before the change has ended.
+- `@s.workflow` and `@s.step` take their options in parentheses, or stand bare. In Python, `s.workflow(fn, version=1)` and `s.step(fn, undo=release)` apply the same options as the corresponding decorators.
+- **Patches.** A small change needs no version when the code asks which branch a run takes: `if c.patched("fix-1"): ...` (TypeScript `c.patched("fix-1")`, Rust `c.patched("fix-1")?`) is true when the run first reaches it live, and at every replay of a history that recorded it, and false at a replay of a history recorded before the change, so runs in flight keep their histories. The answer is recorded, the event `patched` of `history`; its id matches `[A-Za-z0-9._-]{1,128}` outside the `substantial.` prefix, and any other raises `InvalidArgument`. Keep the old branch until every run that started before the change has ended.
 - In Rust, `s::Workflow::new("name", |c: s::Context, input: I| async move { .. })`, `s::Workflow::without_input("name", |c: s::Context| async move { .. })`, `.with_version(n)` and `.with_step_timeout(d)` build a workflow from a closure, as `#[s::workflow]` does from a function.
 
 **Other languages.** Clients and children may be in any language, but every host starts a workflow from a declared one, never from a name alone. To start a workflow that a worker in another language serves, declare a stub: the same name, version and input, a body that never runs. Use it to start runs and children and for `sub.run`, and never give it to a worker, which would serve the name with the stub.
@@ -450,7 +452,7 @@ sizes = await asyncio.gather(*[c.step("size", os.path.getsize, f) for f in files
 | `timeout` | per attempt, enforced by the host; it wins over the workflow's and the worker's `step_timeout`, larger or smaller, so every attempt has one, 5 minutes unless set (I-18); a late attempt is interrupted (Abandoned attempts below) and fails with a retryable `StepTimeout` |
 | `heartbeat_timeout` | the longest an attempt may go without `s.heartbeat()`, counted from its start, then from each heartbeat; past it the attempt is interrupted as past its `timeout` and fails with a retryable `StepTimeout` whose message says no heartbeat came; the step's own, else its workflow's; none unless set; an undo has its step's; TypeScript `heartbeatTimeout`; a zero duration raises `InvalidArgument` |
 | `undo` | a function taking the step's value then its arguments, run by a rollback (Undo, rollback and sagas) |
-| `decode` | TypeScript only, as types are erased: a function of the JSON value giving the step's value. Rust decodes with serde into the step's type; Python gives the JSON value |
+| `decode` | TypeScript only. A pure function that maps the recorded JSON to the value the workflow and its undo receive. Validate external data in the step body before it returns. Rust decodes with serde into the step's type. Python gives the JSON value |
 
 - **Inline steps.** `c.step(name, fn, *args, retry=, timeout=, heartbeat_timeout=, undo=)` runs `fn(*args)` as the step `name`. Python binds the arguments given after the function at the call: in a comprehension or a loop, `c.step("ship", ship, order)` keeps each `order`, where `lambda: ship(order)` would read the last one once the step runs. TypeScript takes `c.step(name, fn, options)`, Rust `c.step(name, closure)` and its builder methods `.retry(..)`, `.timeout(..)`, `.heartbeat_timeout(..)` and `.undo(..)`. A Rust closure returns a fresh future for each attempt; an `async` block names its error type, as with `anyhow::Ok(x)`: `c.step("double", move || async move { anyhow::Ok(n * 2) })`.
 - **Identity.** A step is its name and its occurrence: the first call of `fetch` in a run is `("fetch", 0)`, the second `("fetch", 1)`. The occurrence is taken when the step is called; in Rust, whose futures are lazy, when the step future is first polled. Two step functions with the same name in different modules collide: give one a `name=`.
@@ -900,7 +902,7 @@ async for info in sub.runs(backup):             # the live runs of a workflow, e
     print(info.run, info.version, info.waiting_on, info.due_at)
 ```
 
-- **Names.** Run and message ids, workflow names and published keys go into store keys: they match `[a-z0-9._-]{1,100}`, `.` and `..` excepted, and names starting with `substantial.` are reserved. Step and message names match `[A-Za-z0-9._-]{1,128}`, and step names starting with `substantial.` are reserved too, refused where the step is declared (in Rust, as it compiles) or at its first call. Anything else raises `InvalidArgument`, whose message states the rule. Many external ids are case-sensitive, and lowercasing `evt_1AbC` would merge it with `evt_1abc`: hash an external id into a run or message id, as `f"evt-{hashlib.sha256(event_id.encode()).hexdigest()[:32]}"`.
+- **Names.** Run and message ids, workflow names and published keys go into store keys: they match `[a-z0-9._-]{1,100}`, `.` and `..` excepted, and names starting with `substantial.` are reserved. Step and message names match `[A-Za-z0-9._-]{1,128}`, with two additional reservations for steps. The `substantial.` prefix belongs to the core and the `.undo` suffix to compensations. A reserved step name is refused at declaration (in Rust, as it compiles) or at its first call. Anything else raises `InvalidArgument`, whose message states the rule. Many external ids are case-sensitive, and lowercasing `evt_1AbC` would merge it with `evt_1abc`: hash an external id into a run or message id, as `f"evt-{hashlib.sha256(event_id.encode()).hexdigest()[:32]}"`.
 - `start` without `id` gets a ULID from the host, in lowercase.
 - The host's ULIDs are monotonic in the process: one made in the same millisecond as the last, or earlier after the clock went back, is the last plus one. Each `send` and `cancel` draws one too, so a client's messages to a run are consumed in the order sent, ids given or not, except across a continue-as-new (I-9).
 - A start creates the chain's head, `runs/<id>`, by an exclusive create, then its due entry, so when it returns both exist in the store. With an `id` already started for the same workflow, version, input and budget, it returns that run while that run is kept, and creates its due entry again while no worker took the run, so it completes a start that stopped halfway; with other ones, or an id that names a later run of a chain or an archive, it raises `RunExists` (`id <id> is taken by another workflow, version or input`).
@@ -1399,8 +1401,7 @@ use substantial::luau::{Kit, Limits, StepOptions};
 
 let limits = Limits { memory: 16 << 20, code_time: s::seconds(1) };
 let kit = Kit::new(limits)
-    .step_with("sh", StepOptions { timeout: Some(s::minutes(10)), ..Default::default() }, sh)
-    .signature("sh", "(command: string) -> string");
+    .step_with("sh", StepOptions { timeout: Some(s::minutes(10)), ..Default::default() }, sh);
 let script = kit.script("review.luau", source)?;       // ConfigError, naming the line, for a script that cannot run
 let review = script.workflow("review").with_version(1);
 let worker = sub.worker((review.clone(), agent)).preset(s::Preset::Script).start()?;   // `agent`, the children it starts
@@ -1423,7 +1424,8 @@ end
 
 - `step(name, f)` adds the step `c:<name>(..)`, an async function of up to six JSON arguments, recorded; `step_with` sets its `retry`, `timeout` and `heartbeat_timeout`, and `undo(name, f)` how a saga or a rollback undoes it: `f` takes the step's value, then as many of its arguments as it wants. `function(name, f)` adds a global function, which runs again at every replay: it gives the same value for the same arguments and has no effect.
 - `module(name, source)` is what `require("<name>")` gives; a name may start with `@`.
-- `definitions()` gives the types of the verbs, the steps and the functions a script finds, as text; `signature(name, "(a: T) -> R")` and `types(text)` complete it for the embedder's own.
+- `definitions()` gives the types of the verbs, steps and functions as text. `step` and `step_with` infer signatures for scalar arguments and results, including `Option`. The runner checks arguments before calling the step and scalar results before recording success and on replay. [Model steps](model-steps.md) shows the supported types and the checks an application supplies.
+- `signature(name, "(a: T) -> R")` and `types(text)` describe custom types and plain functions, which otherwise use dynamic definitions. A Luau method needs a parameter list to add `self`. A named type can describe its result or an entire global function. `script`, `check_types` and `write_types` report `ConfigError` for a conflicting scalar declaration or a step signature the kit cannot split into parameters and a result. In the latter case `definitions()` shows `never` for the Luau method.
 - `write_types(folder)` writes them beside the scripts, where an editor reads them ([Types](#types)).
 - `check_types(name, source)`, with the feature `luau-types`, gives the mistakes in the types of a script and of the modules it imports, each with its `module`, `line`, `column` and `message`, and none for a script that is right. It runs nothing of the script, which may name no types: the function it writes and returns has those of a workflow, and what a module makes of that function, as in `return m.workflow(Input, function(c, input) .. end)`, is checked by the types of the module. Where those give `any`, the check says so as a mistake. It is a `ConfigError` for definitions that do not load, and for a check that passes the kit's bounds.
 - `script(name, source)` loads a script once. `script.workflow(name)` serves it, and `script.run(c, input)` runs it within a workflow of the embedder's own, which may find the source in its input: one workflow then serves every script.
@@ -1497,6 +1499,30 @@ In VS Code, `luau-lsp` takes the file by `"luau-lsp.types.definitionFiles": { "s
 For Python, the editor is one that checks with Pyright, as VS Code does. mypy does not read `__builtins__.pyi`.
 
 The decisions are in [the script notes](decisions/script-workflows.md), and those of Lua in [the Luau notes](decisions/luau-workflows.md).
+
+## I-33 Entities
+
+Bind a definition and business key with `sub.entity`. A command serializes its changes with other successful commands on the same key. A query reads one snapshot. All three native hosts share the [entity format and retry contract](entities.md). A workflow calls the entity in a step with a stable ID. Bounded lifetimes need a dated ID saved with the operation.
+
+### Following a workflow
+
+Use a projection to share the type of one published value. In TypeScript, declare `const progress = s.projection<number>("progress")`, call `progress.publish(c, 42)` in the workflow and `await progress.read(run)` in the client. Python uses `s.Projection[int]("progress")` with the same methods. Rust uses `s::Projection::<u32>::new("progress")?`, `progress.publish(&c, &42)?` and `progress.read(&run).await?`. The key and serialized value still cross the host boundary. Writers and readers must agree on the schema. Reading the last publication costs the same as `run.read`.
+
+`watch` yields nonempty pages from `changes` including gaps and rewinds. Save the cursor after processing each page. A chain can restart after its end, so stop the loop explicitly. Each poll costs one head read plus one per run traversed. An idle watcher at one second polls about 86,400 times a day. Polling is demand driven and stops when the consumer leaves.
+
+| Host | Start or resume | Stop an outstanding wait |
+| --- | --- | --- |
+| TypeScript | `run.watch(cursor, { interval: s.seconds(5), signal })` | Abort the signal. A pending read can finish first. |
+| Python | `run.watch(cursor, interval=timedelta(seconds=5))` | Cancel the consumer task. |
+| Rust | `Box::pin(run.watch(cursor, s::seconds(5)))` | Drop the stream. |
+
+TypeScript and Python poll once per second while idle unless given an interval. A page can contain many changes. A publication read after a page may already reflect a newer commit.
+
+### Limiting a wait
+
+Set the workflow's existing `retention` to the chosen number of days after completion. For a message loop, call `await s.Lifetime.standard.receive(c, "answer", deadline)` on each turn. Python accepts a UTC datetime, TypeScript a Date, and Rust uses `s::Lifetime::STANDARD.receive::<String>(&c, "answer", Some(deadline)).await`. The earlier of the idle timeout and the supplied deadline bounds the wait. Omit the deadline (Rust `None`) for idle alone. Derive a fixed deadline once from the workflow clock or pass it in the input, carrying it through continuations.
+
+Handle `WaitTimeout` to finish the workflow. The timer covers this receive only. Steps use their own timeouts. Changing a recorded wait requires the same versioning care as changing a sleep. Active workflows keep their state until they end.
 
 ## I-22 For implementers
 

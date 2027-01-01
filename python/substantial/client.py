@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import weakref
-from collections.abc import AsyncIterator, Coroutine, Generator, Iterable, Mapping
+from collections.abc import AsyncGenerator, Coroutine, Generator, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -14,6 +14,7 @@ from typing import Any, Self
 from substantial._proto import dumps, json_value, layout, plan, unicode
 from substantial.child import effective_budget, input_object
 from substantial.clock import REAL, Clock
+from substantial.context import Context
 from substantial.copies import (
     Changes,
     HistoryEvent,
@@ -25,6 +26,7 @@ from substantial.copies import (
 from substantial.core import Core
 from substantial.cost import Prices, budget_proto
 from substantial.durations import millis
+from substantial.entity import Entity, EntityRef, entity_request_id
 from substantial.errors import (
     ConfigError,
     Failure,
@@ -43,7 +45,7 @@ from substantial.errors import (
 )
 from substantial.names import check_key, check_sent_name, check_str
 from substantial.observe import Metering, Observe, ObserverRaised
-from substantial.plan import outcome_of, plan_steps, run_plan, ulid
+from substantial.plan import outcome_of, plan_steps, run_plan, ulid, unexpected
 from substantial.schedule import Cron, check_config, config, message_id
 from substantial.scheduler import decode_json
 from substantial.settings import Settings
@@ -61,6 +63,23 @@ _ENDS = {
     layout.STATUS_FAILED: "failed",
     layout.STATUS_CANCELLED: "cancelled",
 }
+
+
+@dataclass(frozen=True)
+class Projection[T]:
+    """One typed publication shared by a workflow and its readers."""
+
+    key: str
+
+    def __post_init__(self) -> None:
+        # § px8dv58y7.a@za488
+        check_key("published key", self.key)
+
+    def publish(self, context: Context, value: T) -> None:
+        context.publish(self.key, value)
+
+    async def read(self, run: Run[Any]) -> T | None:
+        return await run.read(self.key)
 
 
 class RunStatus(StrEnum):
@@ -153,6 +172,14 @@ class Substantial:
         # The same waits by the head they wait on, woken by the end a worker of this handle writes.
         self._ends = Waiters()
 
+    def entity_request_id(self) -> str:
+        """Create a retry ID using this client's clock, including in tests."""
+        return entity_request_id(self._clock, self._ulid)
+
+    def entity[S](self, definition: Entity[S], key: str) -> EntityRef[S]:
+        """Bind an entity to a business key in this namespace."""
+        return EntityRef(self._store, definition, key, self._clock, self._ulid)
+
     async def close(self) -> None:
         """Closes the store, its connections included."""
         if self._owned:
@@ -172,7 +199,7 @@ class Substantial:
         credentials: CredentialsArg = None,
         prices: Prices | None = None,
         observe: Observe | None = None,
-    ) -> Opening:
+    ) -> Opening[Substantial]:
         """Creates the namespace, or opens it if it exists. `await` it, or `async with` it to
         close it at the end. `prices` price the store's requests (I-27); `observe` is called with
         each store operation, step attempt, replay, scan, block, history limit warning and skewed
@@ -188,7 +215,7 @@ class Substantial:
         credentials: CredentialsArg = None,
         prices: Prices | None = None,
         observe: Observe | None = None,
-    ) -> Opening:
+    ) -> Opening[Substantial]:
         """Opens the namespace; one that does not exist is a `LayoutError`. `await` it, or
         `async with` it to close it at the end. `prices` and `observe` as for `create`."""
         metering = Metering(prices, observe)
@@ -290,7 +317,7 @@ class Substantial:
         if not isinstance(workflow, Workflow):
             # § bxb0ygj7m@va48c
             raise InvalidArgument(f"start takes a workflow, not {workflow!r}")
-        # § h8wg39cct.a@j5enx
+        # § h8wg39cct.a@bnfvr
         data_input = input_object(input)
         # § end h8wg39cct.a
         check_key("workflow name", workflow.name)
@@ -315,6 +342,8 @@ class Substantial:
             data.lease.CopyFrom(reserved[1])
         try:
             which, started = await self._plan(plan.PlanInput(start=data))
+            if not isinstance(started, plan.Started):
+                raise unexpected("start", which, started)
         except BaseException:
             if reserved is not None:
                 reserved[0]._unreserve(chain)
@@ -330,7 +359,7 @@ class Substantial:
         if case == "failed":
             raise StoreError(value.message)
         if case == "versioned":
-            # § sfzkmddwj@449ka
+            # § sfzkmddwj@j405v
             was = value.version if value.HasField("version") else None
             log.info(
                 "schedule %s runs version %s: it moves to version %s at its next boundary that "
@@ -352,7 +381,7 @@ class Substantial:
             raise ProtocolError(f"start of {chain} with a message answered no send")
         return handle
 
-    async def runs(self, workflow: Workflow[..., Any]) -> AsyncIterator[RunInfo]:
+    async def runs(self, workflow: Workflow[..., Any]) -> AsyncGenerator[RunInfo]:
         """The live runs of `workflow`, all its versions: pending, waiting on a timer or a retry
         backoff, overdue, or waiting on messages. Ended runs are not listed."""
         if not isinstance(workflow, Workflow):
@@ -406,7 +435,7 @@ class Substantial:
                     f"{applied}, not {wanted}"
                 )
         # § end ey8zhz0kq.b
-        # § ey8zhz0kq.a@2pb8m
+        # § ey8zhz0kq.a@s930w
         run = await self._start(workflow, None, id, None, None, upgrade=True)
         await run.send("schedule", wanted, id=message_id(wanted))
         # § end ey8zhz0kq.a
@@ -465,18 +494,18 @@ class Substantial:
             worker._wake_workflow(workflow)
 
 
-class Opening:
+class Opening[Client: Substantial]:
     """A `Substantial` being opened: `await` it, or `async with` it to close it at the end."""
 
-    _sub: Substantial
+    _sub: Client
 
-    def __init__(self, opened: Coroutine[Any, Any, Substantial]) -> None:
+    def __init__(self, opened: Coroutine[Any, Any, Client]) -> None:
         self._opened = opened
 
-    def __await__(self) -> Generator[Any, None, Substantial]:
+    def __await__(self) -> Generator[Any, None, Client]:
         return self._opened.__await__()
 
-    async def __aenter__(self) -> Substantial:
+    async def __aenter__(self) -> Client:
         self._sub = await self._opened
         return self._sub
 
@@ -524,6 +553,7 @@ def _start_message(message: Message, ord: str) -> plan.StartMessage:
     check_sent_name(message.name)
     if message.id is not None:
         check_key("message id", message.id)
+    # § h8wg39cct.a@ng1bq
     return plan.StartMessage(
         name=message.name,
         value=json_value(_encode(message.value, "the message")),
@@ -577,7 +607,7 @@ class Run[R]:
         if id is not None:
             check_key("message id", id)
         at = self._sub._clock.now()
-        # § wtwx1e769@mwskg
+        # § wtwx1e769@31vp1
         ord = self._sub._ulid(at.ms)
         data = plan.SendPlan(
             prefix="",
@@ -598,7 +628,7 @@ class Run[R]:
         check_key("run id", self.chain)
         check_str("a reason", reason)
         at = self._sub._clock.now()
-        # § wtwx1e769.c@1pzec
+        # § wtwx1e769.c@bcnvt
         ord = self._sub._ulid(at.ms)
         data = plan.CancelPlan(
             prefix="",
@@ -667,6 +697,21 @@ class Run[R]:
         if case == "failed":
             raise StoreError(value.message)
         return [history_event(e, _datetime) for e in value.events]
+
+    async def watch(
+        self, cursor: str | None = None, *, interval: timedelta = timedelta(seconds=1)
+    ) -> AsyncGenerator[Changes]:
+        """Follow change pages through retries and resets until the caller stops."""
+        # § cbry7zn19@xmp30
+        if not millis(interval):
+            raise InvalidArgument("invalid watch interval")
+        while True:
+            page = await self.changes(cursor)
+            cursor = page.cursor
+            if page.items or page.gap is not None:
+                yield page
+            else:
+                await asyncio.sleep(interval.total_seconds())
 
     async def changes(self, cursor: str | None = None) -> Changes:
         """The events the chain recorded since `cursor`, the `cursor` of an earlier call, or since
@@ -745,6 +790,7 @@ class Run[R]:
     async def read(self, key: str) -> Any:
         """The last value published under `key` by any run of the chain, or `None`."""
         check_key("run id", self.chain)
+        # § one px8dv58y7.a@45rnm
         check_key("published key", key)
         data = plan.ReadPlan(prefix="", chain=self.chain, key=key)
         case, value = outcome_of("read", *await self._sub._plan(plan.PlanInput(read=data)), "read")
@@ -907,7 +953,7 @@ class Run[R]:
         )
         if case == "not_ended":
             return False, value
-        # § hnjtggsx7.a@5gz68
+        # § hnjtggsx7.a@x47z3
         if case == "no_chain":
             raise self._not_found()
         if case == "failed":

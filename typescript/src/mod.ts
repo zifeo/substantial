@@ -1,5 +1,5 @@
 /**
- * Brokerless durable execution: the TypeScript host of the Substantial core.
+ * Embeddable durable orchestration for TypeScript on Node.js and Deno.
  *
  * The protocol runs in a core compiled to WebAssembly, loaded once per process; each worker and
  * client instantiates it. Workflow code runs on the caller's event loop, its calls answered by
@@ -49,6 +49,16 @@ export {
 } from "./cost.ts";
 export { Duration, days, hours, milliseconds, minutes, seconds } from "./durations.ts";
 export {
+  type Entity,
+  EntityClosed,
+  type EntityRef,
+  entity,
+  entityRequestId,
+  Lifetime,
+  RequestExpired,
+  RevisionConflict,
+} from "./entity.ts";
+export {
   Abandoned,
   type Apart,
   type ApartEvent,
@@ -96,6 +106,7 @@ export {
   StoreOp,
 } from "./observe.ts";
 export {
+  projection,
   type ResultOptions,
   type RetryOptions,
   Run,

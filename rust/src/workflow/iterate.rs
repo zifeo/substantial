@@ -50,6 +50,7 @@ impl Context {
 
     /// The state a loop starts from: `init`, or the one a previous run of the chain carried.
     pub(crate) fn iteration<S: Serialize + DeserializeOwned>(&self, init: S) -> Result<S> {
+        // § h8wg39cct.c@trfkf
         let initial = json(argument_json(&init, "the state of iterate")?)?;
         match self.shared.call(Call::Iterate(initial))? {
             // § one hy3f1z5jj@zt7m7

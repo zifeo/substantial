@@ -88,6 +88,77 @@ function field(
   return values;
 }
 
+// Intl can resolve either spelling of a link to the other, losing the input's case. Both
+// ends of every IANA link in chrono-tz 0.10.4 (2025b), for names Intl resolves differently.
+// From its tz directory: awk '$1 == "Link" { print $2; print $3 }' * | LC_ALL=C sort -u
+const LINKED_ZONES = new Set(
+  `
+Africa/Abidjan Africa/Accra Africa/Addis_Ababa Africa/Asmara Africa/Asmera Africa/Bamako
+Africa/Bangui Africa/Banjul Africa/Blantyre Africa/Brazzaville Africa/Bujumbura Africa/Cairo
+Africa/Conakry Africa/Dakar Africa/Dar_es_Salaam Africa/Djibouti Africa/Douala Africa/Freetown
+Africa/Gaborone Africa/Harare Africa/Johannesburg Africa/Kampala Africa/Kigali Africa/Kinshasa
+Africa/Lagos Africa/Libreville Africa/Lome Africa/Luanda Africa/Lubumbashi Africa/Lusaka
+Africa/Malabo Africa/Maputo Africa/Maseru Africa/Mbabane Africa/Mogadishu Africa/Nairobi
+Africa/Niamey Africa/Nouakchott Africa/Ouagadougou Africa/Porto-Novo Africa/Timbuktu
+Africa/Tripoli America/Adak America/Anchorage America/Anguilla America/Antigua
+America/Argentina/Buenos_Aires America/Argentina/Catamarca America/Argentina/ComodRivadavia
+America/Argentina/Cordoba America/Argentina/Jujuy America/Argentina/Mendoza America/Aruba
+America/Atikokan America/Atka America/Blanc-Sablon America/Buenos_Aires America/Catamarca
+America/Cayman America/Chicago America/Coral_Harbour America/Cordoba America/Creston
+America/Curacao America/Denver America/Detroit America/Dominica America/Edmonton
+America/Ensenada America/Fort_Wayne America/Godthab America/Grenada America/Guadeloupe
+America/Halifax America/Havana America/Indiana/Indianapolis America/Indiana/Knox
+America/Indianapolis America/Iqaluit America/Jamaica America/Jujuy America/Kentucky/Louisville
+America/Knox_IN America/Kralendijk America/Los_Angeles America/Louisville America/Lower_Princes
+America/Manaus America/Marigot America/Mazatlan America/Mendoza America/Mexico_City
+America/Montreal America/Montserrat America/Nassau America/New_York America/Nipigon
+America/Noronha America/Nuuk America/Panama America/Pangnirtung America/Phoenix
+America/Port_of_Spain America/Porto_Acre America/Puerto_Rico America/Rainy_River America/Regina
+America/Rio_Branco America/Rosario America/Santa_Isabel America/Santiago America/Sao_Paulo
+America/Shiprock America/St_Barthelemy America/St_Johns America/St_Kitts America/St_Lucia
+America/St_Thomas America/St_Vincent America/Thunder_Bay America/Tijuana America/Toronto
+America/Tortola America/Vancouver America/Virgin America/Whitehorse America/Winnipeg
+America/Yellowknife Antarctica/DumontDUrville Antarctica/McMurdo Antarctica/South_Pole
+Antarctica/Syowa Arctic/Longyearbyen Asia/Aden Asia/Ashgabat Asia/Ashkhabad Asia/Bahrain
+Asia/Bangkok Asia/Brunei Asia/Calcutta Asia/Choibalsan Asia/Chongqing Asia/Chungking Asia/Dacca
+Asia/Dhaka Asia/Dubai Asia/Harbin Asia/Ho_Chi_Minh Asia/Hong_Kong Asia/Istanbul Asia/Jerusalem
+Asia/Kashgar Asia/Kathmandu Asia/Katmandu Asia/Kolkata Asia/Kuala_Lumpur Asia/Kuching
+Asia/Kuwait Asia/Macao Asia/Macau Asia/Makassar Asia/Muscat Asia/Nicosia Asia/Phnom_Penh
+Asia/Qatar Asia/Rangoon Asia/Riyadh Asia/Saigon Asia/Seoul Asia/Shanghai Asia/Singapore
+Asia/Taipei Asia/Tehran Asia/Tel_Aviv Asia/Thimbu Asia/Thimphu Asia/Tokyo Asia/Ujung_Pandang
+Asia/Ulaanbaatar Asia/Ulan_Bator Asia/Urumqi Asia/Vientiane Asia/Yangon Atlantic/Faeroe
+Atlantic/Faroe Atlantic/Jan_Mayen Atlantic/Reykjavik Atlantic/St_Helena Australia/ACT
+Australia/Adelaide Australia/Brisbane Australia/Broken_Hill Australia/Canberra Australia/Currie
+Australia/Darwin Australia/Hobart Australia/LHI Australia/Lord_Howe Australia/Melbourne
+Australia/NSW Australia/North Australia/Perth Australia/Queensland Australia/South
+Australia/Sydney Australia/Tasmania Australia/Victoria Australia/West Australia/Yancowinna
+Brazil/Acre Brazil/DeNoronha Brazil/East Brazil/West CET CST6CDT Canada/Atlantic Canada/Central
+Canada/Eastern Canada/Mountain Canada/Newfoundland Canada/Pacific Canada/Saskatchewan
+Canada/Yukon Chile/Continental Chile/EasterIsland Cuba EET EST EST5EDT Egypt Eire Etc/GMT
+Etc/GMT+0 Etc/GMT-0 Etc/GMT0 Etc/Greenwich Etc/UCT Etc/UTC Etc/Universal Etc/Zulu
+Europe/Amsterdam Europe/Athens Europe/Belfast Europe/Belgrade Europe/Berlin Europe/Bratislava
+Europe/Brussels Europe/Busingen Europe/Chisinau Europe/Copenhagen Europe/Dublin Europe/Guernsey
+Europe/Helsinki Europe/Isle_of_Man Europe/Istanbul Europe/Jersey Europe/Kiev Europe/Kyiv
+Europe/Lisbon Europe/Ljubljana Europe/London Europe/Luxembourg Europe/Mariehamn Europe/Monaco
+Europe/Moscow Europe/Nicosia Europe/Oslo Europe/Paris Europe/Podgorica Europe/Prague Europe/Rome
+Europe/San_Marino Europe/Sarajevo Europe/Skopje Europe/Stockholm Europe/Tiraspol Europe/Uzhgorod
+Europe/Vaduz Europe/Vatican Europe/Warsaw Europe/Zagreb Europe/Zaporozhye Europe/Zurich GB
+GB-Eire GMT GMT+0 GMT-0 GMT0 Greenwich HST Hongkong Iceland Indian/Antananarivo Indian/Christmas
+Indian/Cocos Indian/Comoro Indian/Kerguelen Indian/Mahe Indian/Maldives Indian/Mayotte
+Indian/Reunion Iran Israel Jamaica Japan Kwajalein Libya MET MST MST7MDT Mexico/BajaNorte
+Mexico/BajaSur Mexico/General NZ NZ-CHAT Navajo PRC PST8PDT Pacific/Auckland Pacific/Chatham
+Pacific/Chuuk Pacific/Easter Pacific/Enderbury Pacific/Funafuti Pacific/Guadalcanal Pacific/Guam
+Pacific/Honolulu Pacific/Johnston Pacific/Kanton Pacific/Kwajalein Pacific/Majuro Pacific/Midway
+Pacific/Pago_Pago Pacific/Pohnpei Pacific/Ponape Pacific/Port_Moresby Pacific/Saipan
+Pacific/Samoa Pacific/Tarawa Pacific/Truk Pacific/Wake Pacific/Wallis Pacific/Yap Poland
+Portugal ROC ROK Singapore Turkey UCT US/Alaska US/Aleutian US/Arizona US/Central
+US/East-Indiana US/Eastern US/Hawaii US/Indiana-Starke US/Michigan US/Mountain US/Pacific
+US/Samoa UTC Universal W-SU WET Zulu
+`
+    .trim()
+    .split(/\s+/),
+);
+
 function zone(tz: string): Intl.DateTimeFormat {
   // Intl also takes offsets such as `+01:00`, which are not zones of the IANA database.
   if (!/^[+\-−]/.test(tz)) {
@@ -103,8 +174,8 @@ function zone(tz: string): Intl.DateTimeFormat {
         second: "numeric",
       });
       // Intl ignores case, where the database's names, as Python and Rust read them, do not.
-      const resolved = format.resolvedOptions().timeZone;
-      if (resolved === tz || resolved.toLowerCase() !== tz.toLowerCase()) return format;
+      // § one d08sxcdv8@he0jp
+      if (format.resolvedOptions().timeZone === tz || LINKED_ZONES.has(tz)) return format;
     } catch (e) {
       if (!(e instanceof RangeError)) throw e;
     }
@@ -271,7 +342,7 @@ export interface Plan {
 /** The fires due by `now` after `after`, at most the `backfill` most recent, those before them
  * skipped, and the next fire after `now`. */
 export function plan(expr: string, tz: string, after: string, now: string, backfill: number): Plan {
-  // § vnykycs34.d@3ds02
+  // § vnykycs34.d@5zdqa
   const c = compile(expr, tz);
   const end = parse(now);
   const due: number[] = [];
@@ -369,7 +440,7 @@ function published(st: State): Record<string, unknown> {
 const KEYS = ["backfill", "cron", "revision", "tz"];
 
 function received(value: unknown): [number, Cron | null, number] {
-  // § ey8zhz0kq.g@fpvx6
+  // § ey8zhz0kq.g@rr09v
   const keys =
     typeof value === "object" && value !== null && !Array.isArray(value)
       ? Object.keys(value).sort()
@@ -467,7 +538,7 @@ export async function* schedule(
       const now = (await c.now()).getTime();
       const args = [st.cron, st.tz, st.after, iso(now), st.backfill];
       const before = st.next;
-      // § vnykycs34.a@k1dd6
+      // § vnykycs34.a@wpvsf
       const fires = await callStep<Plan>(
         shared,
         NEXT,

@@ -1,6 +1,32 @@
 # Guestbox
 
-Runs a script that its program did not write, in JavaScript, Python, Luau or a shell, inside WebAssembly, within a memory, and a processor time for each turn. It is meant for an agent's tools, a rule a customer edits, a plugin, or a workflow kept as text. For code you believe hostile, run the program itself in a virtual machine or gVisor: see [Its limits](#its-limits).
+Run a script from a user, a project or an agent inside WebAssembly. Give it only the tools and files it needs. Each host can run all four prepared engines.
+
+| Host | Shell · Bashkit | JavaScript · QuickJS-NG | Python · CPython | Luau | Execution limits |
+| --- | :---: | :---: | :---: | :---: | --- |
+| [Rust](#the-languages) | ✓ | ✓ | ✓ | ✓ | Wasmtime, CPU per turn |
+| [Python](https://github.com/zifeo/substantial/blob/main/guestbox/python/README.md) | ✓ | ✓ | ✓ | ✓ | Same native host as Rust |
+| [TypeScript on Node](https://github.com/zifeo/substantial/blob/main/guestbox/typescript/README.md) | ✓ | ✓ | ✓ | ✓ | Supervised Worker, optional sampled CPU, deadline and abort |
+| [TypeScript in a browser](https://github.com/zifeo/substantial/blob/main/guestbox/typescript/README.md) | ✓ | ✓ | ✓ | ✓ | Web Worker, deadline and abort |
+
+Every host limits guest linear memory and text. TypeScript's synchronous `start` needs an external supervisor to interrupt a script. Use `runInWorker` for isolated jobs. [Guestbox FS](https://github.com/zifeo/substantial/blob/main/guestbox/fs/README.md) shares files across engines. The TypeScript and Python SDKs are local development packages. See [its limits](#its-limits).
+
+## What happens when the shell runs Python?
+
+The shell image contains Bashkit. The host can register `python3`, `js` and `luau` independently by supplying the matching engine and a working copy. If a command is missing, the shell returns exit status `127`. A script can also return that status explicitly. Check `command -v python3` or inspect the shell result's `status`, even when the turn ended with `Done`.
+
+```sh
+cd /workspace
+js -e 'fs("write", "value", "40")'
+luau -e 'print(tonumber(fs("read", "value")) + 2)' > answer
+python3 -c 'print(open("answer").read().strip())'
+```
+
+With the three commands registered this prints `42`. The shell passes arguments, stdin and its current directory to the host. The host runs a fresh guest, then returns its output and exit status to the shell. Only the working copy is shared. There is no automatic installation or search on the host's PATH.
+
+## A script in turns
+
+The Rust traits `Runtime` and `Session` expose the same turn protocol as `Guest` and `Running`. The built-in implementation is self-contained. An embedder can implement both traits in a separate crate and return `Err` from `start` if its backend cannot enforce a requested limit or capability. Each backend provides its own isolation and determinism guarantees.
 
 A script runs in turns. It computes until it has to wait for a call, such as `fetch`, and hands its calls to the program. The program answers one, and the script goes on. Between two turns nothing of it runs, so the program may keep it, drop it, or replay it later with the same answers.
 
@@ -26,6 +52,10 @@ let Some(End::Done(sizes)) = turn.end else { panic!("the script did not finish")
 
 `fetch` is a function of the program that gives a `Result<Value, Failure>`: the script itself reaches no network.
 
+## A shared working copy
+
+[Mount a tree](https://github.com/zifeo/substantial/blob/main/guestbox/fs/README.md) at `/workspace` and share edits between tools. Use the matching shell image from this tree. For a read-only review, expose a read-only view of the same revision.
+
 ## The languages
 
 Each is a feature, and brings its engine, a crate of its own:
@@ -45,7 +75,7 @@ cargo add serde_json
 
 `compile` adds the compiler that turns an engine into machine code. Leave it out of a program that loads engines [compiled before](#compiled-before).
 
-Guestbox and its engines have the version of Substantial. The [releases](https://github.com/zifeo/substantial/releases) also hold the engines as files, `guestbox-<engine>-<version>.wasm`, for a host in another language: [the contract](guests/README.md) says what they export and import.
+Guestbox and its engines have the version of Substantial. The [releases](https://github.com/zifeo/substantial/releases) also hold the engines as files, `guestbox-<engine>-<version>.wasm`, for a host in another language: [the contract](https://github.com/zifeo/substantial/blob/main/guestbox/guests/README.md) says what they export and import.
 
 ## What a script finds
 
@@ -144,7 +174,7 @@ Threads of the program run any number of scripts at once. A turn runs on the thr
 
 ## Its limits
 
-- **One process.** WebAssembly keeps a script in its own memory, and a flaw of the engine, wasmtime, would still reach the program. Code of real enemies runs in a program of its own, itself in a virtual machine or gVisor.
+- **Process isolation.** The engine runs in the host process. WebAssembly bounds guest memory. A vulnerability in the runtime could still affect the host. For untrusted workloads, isolate the worker at the operating system or virtual machine level.
 - **A prelude hides nothing.** A script can find the bare calls behind it, most easily in Python. The embedder refuses there what a script must not do.
 - **The bound on the time is a turn's.** An embedder that answers at once a thousand turns gives a script a thousand times that bound on its thread.
 - **A number crosses as JSON.** A whole number past 2^53 may lose its last digits, in Python too.
@@ -152,7 +182,7 @@ Threads of the program run any number of scripts at once. A turn runs on the thr
 
 ## Substantial
 
-[Substantial](../README.md) is the first embedder: its script runners are workflows with its verbs, history and replays. Its preludes, in [`rust/src/script/preludes`](../rust/src/script/preludes), give each language the verbs under the names of its host.
+[Substantial](https://github.com/zifeo/substantial/blob/main/README.md) is the first embedder: its script runners are workflows with its verbs, history and replays. Its preludes, in [`rust/src/script/preludes`](https://github.com/zifeo/substantial/tree/main/rust/src/script/preludes), give each language the verbs under the names of its host.
 
 ```python
 import asyncio
@@ -178,4 +208,4 @@ cargo run --release --features compile --example cost
 cargo run --release --features compile --example held
 ```
 
-The `LICENSES.md` of each engine, in [`engines`](engines), carries the notices of what it holds: another source, or another crate in the shell's lockfile, changes it. The laws are in [docs/decisions](docs/decisions/promises.md), and `AGENTS.md` says how to change them.
+The `LICENSES.md` of each engine, in [`engines`](https://github.com/zifeo/substantial/tree/main/guestbox/engines), carries the notices of what it holds: another source, or another crate in the shell's lockfile, changes it. The laws are in [docs/decisions](https://github.com/zifeo/substantial/blob/main/guestbox/docs/decisions/promises.md), and `AGENTS.md` says how to change them.

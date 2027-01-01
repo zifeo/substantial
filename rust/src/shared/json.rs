@@ -7,7 +7,12 @@ use serde::{Serialize, ser};
 
 /// Why JSON does not hold `value` as it is, if so; `canonical` for a value written as canonical JSON.
 pub(crate) fn check<T: ?Sized + Serialize>(value: &T, canonical: bool) -> Result<(), String> {
-    value.serialize(Check { canonical }).map_err(|e| e.0)
+    value
+        .serialize(Check {
+            canonical,
+            encoded: false,
+        })
+        .map_err(|e| e.0)
 }
 
 #[derive(Debug)]
@@ -58,11 +63,53 @@ fn float(value: f64, canonical: bool) -> Checked {
     Ok(())
 }
 
+/// Numbers in already encoded JSON. Parsing a whole fragment as a Value first would round
+/// integers beyond u64 to doubles, and lose earlier values of repeated keys.
+fn encoded_numbers(text: &str, canonical: bool) -> Checked {
+    let mut bytes = text.bytes().enumerate().peekable();
+    while let Some((start, byte)) = bytes.next() {
+        match byte {
+            b'"' => {
+                while let Some((_, byte)) = bytes.next() {
+                    match byte {
+                        b'"' => break,
+                        b'\\' => {
+                            bytes.next();
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            b'-' | b'0'..=b'9' => {
+                while bytes
+                    .next_if(|(_, b)| matches!(b, b'0'..=b'9' | b'.' | b'e' | b'E' | b'+' | b'-'))
+                    .is_some()
+                {}
+                let end = bytes.peek().map_or(text.len(), |&(i, _)| i);
+                let number = &text[start..end];
+                if number.contains(['.', 'e', 'E']) {
+                    let value = number
+                        .parse()
+                        .map_err(|_| Refused(format!("{number} is not a JSON number")))?;
+                    float(value, canonical)?;
+                } else {
+                    let digits = number.strip_prefix('-').unwrap_or(number);
+                    integer(digits.parse().unwrap_or(u128::MAX), number)?;
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 /// Visits every number of a value, writing nothing.
 #[derive(Clone, Copy)]
 struct Check {
     /// Whether the value is written as canonical JSON.
     canonical: bool,
+    /// A RawValue or an arbitrary-precision Number sends its JSON as a string field.
+    encoded: bool,
 }
 
 macro_rules! fine {
@@ -97,7 +144,6 @@ impl ser::Serializer for Check {
     fine!(
         serialize_bool(bool),
         serialize_char(char),
-        serialize_str(&str),
         serialize_bytes(&[u8])
     );
     signed!(
@@ -115,6 +161,13 @@ impl ser::Serializer for Check {
         serialize_u128(u128)
     );
 
+    fn serialize_str(self, v: &str) -> Checked {
+        // § one z6zyx22ss.e@rmv9e, z6zyx22ss.d@9jkez, aaev3rs1q.a@d70s1, aaev3rs1q.d@axgmp
+        if self.encoded {
+            encoded_numbers(v, self.canonical)?;
+        }
+        Ok(())
+    }
     fn serialize_f32(self, v: f32) -> Checked {
         float(f64::from(v), self.canonical)
     }
@@ -169,8 +222,17 @@ impl ser::Serializer for Check {
     fn serialize_map(self, _: Option<usize>) -> Result<Self, Refused> {
         Ok(self)
     }
-    fn serialize_struct(self, _: &'static str, _: usize) -> Result<Self, Refused> {
-        Ok(self)
+    fn serialize_struct(self, name: &'static str, _: usize) -> Result<Self, Refused> {
+        // serde_json recognizes these struct names, regardless of the field names of ordinary
+        // objects. The application's dependency graph can enable either feature.
+        // § one z6zyx22ss.e@faxrx, z6zyx22ss.d@2w0aj, aaev3rs1q.a@ngpff, aaev3rs1q.d@qs73f
+        Ok(Self {
+            encoded: matches!(
+                name,
+                "$serde_json::private::RawValue" | "$serde_json::private::Number"
+            ),
+            ..self
+        })
     }
     fn serialize_struct_variant(
         self,

@@ -347,7 +347,11 @@ export function typeName(e: unknown): string {
 }
 
 export function messageOf(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
+  try {
+    return String(e instanceof Error ? e.message : e);
+  } catch {
+    return "unprintable error";
+  }
 }
 
 /** The failure an error of the code ends its run with. */
@@ -356,7 +360,7 @@ export function failureOf(e: unknown): Failure {
     return e.failure;
   }
   if (e instanceof RolledBack) return { type: "RolledBack", message: e.reason, retryable: false };
-  // § one r3sd261h4.c@3v4wf
+  // § one r3sd261h4.c@cqskq
   return { type: typeName(e), message: messageOf(e), retryable: false };
 }
 

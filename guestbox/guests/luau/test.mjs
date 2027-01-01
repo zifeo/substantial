@@ -1,7 +1,8 @@
 // node --test guests/luau/test.mjs, with GUEST the path of the module, prepared or as the build gives it.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { instance, load, Trap } from "./drive.mjs";
+import { instance, Trap } from "../../typescript/src/runtime.mjs";
+import { load } from "./drive.mjs";
 
 const guest = load(process.env.GUEST);
 const main = (body) => `return function(host, input)\n${body}\nend`;
@@ -31,9 +32,9 @@ test("a call suspends the script, and its answer goes on", () => {
 test("values cross as the native runner has them", () => {
   const same = { a: 1, b: [1, null, 2.5], c: {}, d: [], e: "é\u0000\"\\\n😀", f: true, g: -7, h: 1e300, i: 0.1 };
   assert.deepEqual(done("return input", same), same);
-  // § one qtna1qrs3.b@s0zd6
+  // § one qtna1qrs3.b@7weey
   assert.equal(done("return input.missing == nil and input.x == nil and input.l[1] == null", { x: null, l: [null] }), true);
-  // § one qtna1qrs3.a@39xm1
+  // § one qtna1qrs3.a@hvn4f
   assert.deepEqual(done("return { object(), {}, { b = 1, a = 2 } }"), [{}, [], { a: 2, b: 1 }]);
   assert.equal(done("return 2^53 - 1"), 2 ** 53 - 1);
   assert.equal(done("return -0.0"), 0);
@@ -64,6 +65,17 @@ test("an error of the script has its message and its line", () => {
   assert.deepEqual(open().start("return function(\n)) end").end.Failed.error.line, 2);
   assert.equal(open().start("return function(\n)) end").end.Failed.error.kind, "SyntaxError");
   assert.match(open().start("return 1").end.Failed.error.message, /returns a number, not its entry/);
+});
+
+test("a check names the return that supplied no entry, or the end of the source", () => {
+  const check = (text) => open().start(text, null, { check: true }).end;
+  const number = "local function answer() return 1 end\nif answer() == 1 then\n  return answer()\nend\nreturn function() end";
+  assert.equal(check(number).Failed.error.line, 3);
+  assert.equal(check("local x = 1\nreturn\n-- no entry").Failed.error.line, 2);
+  assert.equal(check("local x = 1\n-- no entry").Failed.error.line, 2);
+  assert.equal(check("").Failed.error.line, 1);
+  assert.deepEqual(check("return function() end" + ", 1".repeat(253)), { Done: null });
+  assert.deepEqual(check("local function f() return function() error('called') end end\nreturn f()"), { Done: null });
 });
 
 test("the failure of a call is caught with its kind, or ends the script with its call", () => {
@@ -168,7 +180,7 @@ test("the time and the chance are the embedder's, or refused", () => {
   assert.equal(typeof done("math.randomseed(3) return math.random(1, 6)"), "number");
 });
 
-// § one p1qc187cw@p1zyp
+// § one p1qc187cw@df5kx
 test("a walk has the order of the keys, and refuses keys without one", () => {
   const walk = "local s = '' for k in %s do s ..= tostring(k) .. ' ' end return s";
   const table = "{ 5, 6, b = 1, a = 2, [true] = 3, [0.5] = 4 }";
@@ -179,9 +191,9 @@ test("a walk has the order of the keys, and refuses keys without one", () => {
   for (const values of ["{ [{}] = 1 }", "pairs({ [print] = 1 })"])
     assert.match(failed(walk.replace("%s", values)).error.message, /no order of their own/);
   assert.match(failed("return next({ [{}] = 1 })").error.message, /no order of their own/);
-  // § one c6z2qbtq0.a@srbvb
+  // § one c6z2qbtq0.a@5qakm
   assert.match(open().start(main("setmetatable({}, { __mode = 'k' })")).end.Failed.error.message, /weak references/);
-  // § one c6z2qbtq0@58fvb
+  // § one c6z2qbtq0@k64wn
   assert.equal(done("return `{ {} } {print} {null}` .. tostring({})"), "table function nulltable");
 });
 

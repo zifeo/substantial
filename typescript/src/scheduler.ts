@@ -101,6 +101,7 @@ function handled<T>(promise: Promise<T>): Promise<T> {
 }
 
 function settle(decode: Decode, value: layout.Value | undefined): Promise<unknown> {
+  // § vjy5p3exq@k102f
   try {
     return Promise.resolve(decode(value));
   } catch (e) {
@@ -281,7 +282,7 @@ export class Shared {
       }
       // Only a history limit passed live ends the run while its code still runs: the core
       // recorded the end, which the next `next` commits.
-      // § vkpvtd54g.a@fzxwd
+      // § vkpvtd54g.a@6q9ak
       if (e instanceof CoreError && e.kind === "ENDED") {
         this.tooLarge = true;
         this.abandoned = true;
@@ -377,7 +378,7 @@ export class Shared {
    * `counts`, they stay unread: a compression carries those no `receive` took. */
   bind(names: string[], handler: Handler, counts = false): void {
     const past = this.expect(makeCall({ case: "bind", value: { names, counts } }), "messages");
-    // § aeby9bgqd@1ya6p
+    // § aeby9bgqd@zss8t
     try {
       for (const m of past.messages) handler(m);
     } catch (e) {
@@ -407,7 +408,7 @@ export class Shared {
 
   /** Tells the run machine of every wait whose predicate now holds. */
   evaluateWaits(): void {
-    // § k3zma9hjs.a@r332z
+    // § k3zma9hjs.a@tw3y6
     if (this.abandoned) return;
     const pending: [bigint, Predicate][] = [];
     for (const [call, predicate] of this.waits) {
