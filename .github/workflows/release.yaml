@@ -29,21 +29,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      # The engines of the scripts, which the tests of `main` built and saved.
-      - uses: actions/cache/restore@v6
-        with:
-          fail-on-cache-miss: true
-          path: guestbox/engines/*/*.wasm
-          key: engines-${{ hashFiles('guestbox/guests/**', 'guestbox/prepare/**') }}
       - uses: jdx/mise-action@v5
         with:
           version: ${{ env.MISE_VERSION }}
-          install_args: rust
+          install_args: node rust uv
+      - uses: ./.github/actions/engines
       # Its own key: `rust` of test.yaml shares the job id the cache is keyed by.
       - uses: Swatinem/rust-cache@v2
         with:
           key: release
-      # Git does not hold every engine: the crates carry those of the cache.
+      # Git does not hold every engine: the crates carry them all.
       - run: cargo publish --workspace --locked --dry-run --allow-dirty
       # The engines for a host in another language, and what an editor reads as it writes a script.
       - name: Gather the engines with their notices, and the types of a script
@@ -61,8 +56,14 @@ jobs:
           cp wit/workflow.wit assets/
       - uses: actions/upload-artifact@v7
         with:
-          name: engines
+          name: assets
           path: assets/
+          if-no-files-found: error
+      # For the job `crates-io`, each in its folder.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: engines
+          path: guestbox/engines/*/*.wasm
           if-no-files-found: error
 
   python:
@@ -138,6 +139,7 @@ jobs:
             --notes-file release-notes.md --prerelease="$prerelease"
       - uses: actions/download-artifact@v8
         with:
+          pattern: "!engines"
           path: assets/
           merge-multiple: true
       - name: Attach every file, with their digests
@@ -167,12 +169,11 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@v7
-      # The engines of the scripts, which the tests of `main` built and saved.
-      - uses: actions/cache/restore@v6
+      # The engines that the job `rust` verified and the release holds.
+      - uses: actions/download-artifact@v8
         with:
-          fail-on-cache-miss: true
-          path: guestbox/engines/*/*.wasm
-          key: engines-${{ hashFiles('guestbox/guests/**', 'guestbox/prepare/**') }}
+          name: engines
+          path: guestbox/engines/
       - uses: jdx/mise-action@v5
         with:
           version: ${{ env.MISE_VERSION }}
@@ -191,7 +192,7 @@ jobs:
               echo "$crate $version is already on crates.io, skipping."
               continue
             fi
-            # Git does not hold every engine: the crates carry those of the cache.
+            # Git does not hold every engine: the crates carry them all.
             cargo publish --locked --allow-dirty -p "$crate"
           done
 

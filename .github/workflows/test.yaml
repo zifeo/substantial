@@ -26,8 +26,9 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           fail-on-cache-miss: true
-          path: &engines-path guestbox/engines/*/*.wasm
-          key: &engines-key engines-${{ hashFiles('guestbox/guests/**', 'guestbox/prepare/**') }}
+          path: guestbox/engines/*/*.wasm
+          # As `.github/actions/engines`, which the job `engines` saves them with.
+          key: engines-${{ hashFiles('guestbox/guests/**', 'guestbox/prepare/**', '.github/actions/engines/**') }}
       - uses: jdx/mise-action@v5
         with:
           version: ${{ env.MISE_VERSION }}
@@ -59,7 +60,7 @@ jobs:
       - run: cargo clippy -p substantial --target wasm32-unknown-unknown --lib --example bounds --example edges --example failures --example receive_with_timeout --example same_loop --example same_saga --example same_schedule --example same_source --example shared_verbs --example sleep_then_step --example verbs -- -D warnings
       # Beside the workspace: the tool that makes the engines of the scripts.
       - run: cargo clippy --manifest-path guestbox/prepare/Cargo.toml -- -D warnings
-      # Git does not hold every engine: the crates carry those of the cache.
+      # Git does not hold every engine: the crates carry them all.
       - run: cargo package --workspace --allow-dirty
       # Whatever the job's outcome: one cut at its limit would otherwise start from nothing each time.
       - &sccache-stats
@@ -82,8 +83,6 @@ jobs:
       RUSTC_WRAPPER: sccache
       SCCACHE_CACHE_SIZE: 1G
       CARGO_INCREMENTAL: 0
-      JOBS: 4
-      GUESTBOX_SOURCES: ${{ github.workspace }}/guestbox/guests/dist/sources
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
@@ -92,26 +91,8 @@ jobs:
           install_args: node rust uv aqua:mozilla/sccache
       - run: uvx ruff@0.17.6 check guestbox/guests/python
       - run: uvx ruff@0.17.6 format --check guestbox/guests/python
-      - uses: actions/cache@v6
-        id: engines
-        with:
-          path: *engines-path
-          key: *engines-key
       - *sccache-restore
-      - uses: actions/cache@v6
-        if: steps.engines.outputs.cache-hit != 'true'
-        with:
-          path: |
-            guestbox/guests/dist/sources/*.tar.gz
-            guestbox/guests/dist/sources/*.tgz
-            guestbox/guests/dist/sources/*.zip
-          key: guestbox-sources-${{ hashFiles('guestbox/guests/sources', 'guestbox/guests/*/sources') }}
-      - name: Build the engines
-        if: steps.engines.outputs.cache-hit != 'true'
-        run: |
-          rustup target add wasm32-unknown-unknown
-          guestbox/guests/build.sh
-          guestbox/guests/luau-types/native.sh "$GUESTBOX_SOURCES"
+      - uses: ./.github/actions/engines
       - name: Test the engines alone, on Node's WebAssembly
         run: |
           GUEST=guestbox/engines/luau/engine.wasm node --test guestbox/guests/luau/test.mjs
