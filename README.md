@@ -1277,7 +1277,15 @@ await sub.worker([checkout, verify], { preset: "service", concurrency: 32 }).ser
 
 </details>
 
-A preset, `script` or `service`, sets every setting. `concurrency`, `max_idle`, `shutdown_grace`, `claim_ttl`, `continue_as_new_after`, `step_timeout`, `retention`, `linger` and `lingering` can be overridden by name.
+Choose one of two presets and override individual settings as needed. `script` runs one replay at a time and checks for work at least once a second when idle. `service` allows 16 concurrent replays and can wait up to 30 seconds between idle checks on S3. The call you make (`serve`, `drain` or `settle`) determines when the worker returns.
+
+Both presets use the same defaults for these policies.
+
+- Set `retention` on a workflow to keep its finished runs for a specific number of days. The worker supplies a fallback of 30 days. A run waiting for a message stays active.
+- Set `timeout` on a step to bound each attempt. Otherwise the workflow's `step_timeout` applies, then the worker's default of five minutes.
+- The worker's `continue_as_new_after` controls when [loops](#loops-and-continue-as-new) compress history. The default is 1,000 segments or 8 MiB.
+
+Keep these defaults consistent across workers serving the same workflow. See [worker settings](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-18-workers) for all overrides.
 
 `serve()` stops on SIGTERM or Ctrl-C, letting steps in flight end. A worker logs a warning for each run that ends failed or cancelled. A worker that dies logs at once, fails the `result()` waits of its process and, once it has served, starts again under a new id. The runs of a worker that crashed are taken over by the others within 35 seconds. More in [workers](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-18-workers).
 
@@ -1769,7 +1777,7 @@ async with sub.worker([await_build, review_image], preset="service"):
 
 The handoff starts a fresh history and passes the input you supply. Unconsumed messages follow the chain. Pass any state you already took from messages explicitly. After a restart, `sub.run(await_build, "release-42")` still addresses that chain. Starting `review_image` with the same ID raises `RunExists`.
 
-The original code must still replay up to the handoff. Put it at a boundary the run has yet to cross. Inserting it before an already recorded step can itself cause `NonDeterminism`.
+The original code must still replay up to the handoff. Inserting it before an already recorded step can itself cause `NonDeterminism`. For a running loop, one safe place is a new command on its existing message channel. Deploy the branch on every worker serving the loop before sending that command. [This test](https://github.com/zifeo/substantial/blob/main/python/tests/test_replay_tester.py) starts with two completed iterations, then deploys the handoff and checks that neither build runs twice.
 
 **Before deploying**, replay the live runs of both names against the proposed code. The tester reads the store, runs workflow code in memory and executes no steps. This example uses an open client for the same local store as `url`.
 
@@ -1783,12 +1791,12 @@ if ids:
             raise RuntimeError(f"{report.run}: {report.error}")
 ```
 
-Use the current `info.run` for replay. The original chain ID remains the client address. A live listing can change during deployment. Keep representative histories in tests too.
+Use the current `info.run` for replay. The original chain ID remains the client address. Replay checks only the calls already recorded. Test the first message after the handoff too, since the successor may have no history yet.
 
 <details>
 <summary>Small edits and numbered versions</summary>
 
-For an extra call within an existing workflow, `c.patched` records the new path when first reached live. Older histories replay past the insertion on the old path. Keep the marker until every history needing that path has retired.
+For an extra call within an existing workflow, `c.patched` records the new path when first reached live. Older histories replay past the insertion on the old path. In a loop, the same patch ID can keep returning false on later messages in that run. Keep the old branch while older histories need it and keep the marker call while any history still contains it.
 
 ```python
 if c.patched("fraud-check"):
