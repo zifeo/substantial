@@ -118,3 +118,40 @@ async def test_a_replay_names_runs_its_workflows_serve() -> None:
         await replay(url(), [quick], runs=["c"])
     [replayed] = await replay(source, [quick], runs=["c"])
     assert replayed.outcome == "matched"
+
+
+async def test_a_handoff_keeps_the_client_and_replays_the_successor() -> None:
+    @s.workflow
+    async def review(c: Context, image: str) -> str:
+        note = await c.receive("note")
+        await c.receive("approved")
+        return f"{image} {note}"
+
+    @s.workflow
+    async def release(c: Context, repo: str) -> str:
+        digest = await c.receive("built")
+        await c.continue_as_new({"image": f"{repo}@{digest}"}, workflow=review)
+        raise AssertionError("a handoff does not return")
+
+    source = url()
+    async with Substantial.create(source) as sub:
+        run = await sub.start(release, {"repo": "api"}, id="release-42")
+        await run.send("note", "checked", id="note-1")
+        await run.send("built", "a42", id="build-1")
+        await sub.worker([release, review], preset="script").settle()
+        assert await run.status() == s.RunStatus.SUSPENDED
+
+    async with Substantial.create(source) as sub:
+        assert [i async for i in sub.runs(release)] == []
+        [live] = [i async for i in sub.runs(review)]
+        assert live.chain == run.chain and live.run != run.chain
+        assert await replay(source, [review], runs=[live.run]) == [
+            Replayed(live.run, "matched", None)
+        ]
+
+        with pytest.raises(s.RunExists):
+            await sub.start(review, {"image": "api@a42"}, id=run.chain)
+        again = await sub.start(release, {"repo": "api"}, id=run.chain)
+        await again.send("approved", True, id="approval-1")
+        await sub.worker([review], preset="script").settle()
+        assert await sub.run(release, run.chain).result(timeout=LONG) == "api@a42 checked"

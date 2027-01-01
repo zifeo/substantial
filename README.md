@@ -14,7 +14,92 @@ The run ID ties the build, approval and deployment together in one [history](#li
 
 ## Try a restart
 
-Use Python 3.12 or later and a local SQLite file. Run `pip install substantial` and save this as `release.py`. The two steps print what a build service and a deployment service would do.
+Try the same release in **Rust**, **Python**, **TypeScript** or **Luau**. Each example uses its own SQLite file. The two steps print what a build service and a deployment service would do.
+
+Here is the entire workflow in Luau. The Rust worker supplies `build` and `deploy`. With a native SDK, the steps and workflow live in the same program.
+
+```lua
+return function(c, input)
+  local image = c:build(input.commit)
+  while c:receive("approved") ~= image do end
+  c:deploy(image)
+end
+```
+
+Choose a language, follow its setup instructions and run the example four times from the same directory. Each invocation starts a new process.
+
+<details>
+<summary>Rust</summary>
+
+Use Rust 1.98 or later.
+
+```sh
+cargo new release-rust
+cd release-rust
+cargo add substantial --no-default-features --features sqlite
+cargo add tokio --features macros,rt-multi-thread
+cargo add anyhow
+cargo add serde --features derive
+```
+
+Replace `src/main.rs` with the following program.
+
+```rust
+use substantial as s;
+
+#[s::step]
+async fn build(commit: &str) -> anyhow::Result<String> {
+    println!("Building {commit}");
+    Ok(format!("image-{commit}"))
+}
+
+#[s::step]
+async fn deploy(image: &str) -> anyhow::Result<()> {
+    println!("Deploying {image}");
+    Ok(())
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Release { commit: String }
+
+#[s::workflow]
+async fn release(c: s::Context, input: Release) -> s::Result<()> {
+    let image = build(&input.commit).await?;
+    while c.receive::<String>("approved").await? != image {}
+    deploy(&image).await?;
+    Ok(())
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    let sub = s::Substantial::create("sqlite:release-rust.db").await?;
+    let input = Release { commit: "a42".into() };
+    let run = sub.start(release, input).id("release-a42").await?;
+    if let Some(image) = std::env::args().nth(1) {
+        match run.send("approved", &image).id(&format!("approval-{image}")).await {
+            Ok(()) | Err(s::Error::RunEnded { .. }) => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    sub.worker(release).preset(s::Preset::Script).settle().await?;
+    println!("{:?}", run.status().await?);
+    Ok(())
+}
+```
+
+```sh
+cargo run
+cargo run -- image-b17
+cargo run -- image-a42
+cargo run -- image-a42
+```
+
+</details>
+
+<details>
+<summary>Python</summary>
+
+Use Python 3.12 or later. Run `pip install substantial` and save this as `release.py`.
 
 ```python
 import asyncio
@@ -60,13 +145,135 @@ python release.py image-a42  # Deploying image-a42, then completed
 python release.py image-a42  # completed, even if the webhook is delivered twice
 ```
 
+</details>
+
+<details>
+<summary>TypeScript on Node.js</summary>
+
+Use Node.js 24 or later in an empty directory.
+
+```sh
+npm init -y
+npm pkg set type=module
+npm install substantial
+```
+
+Save this as `release.ts`.
+
+```ts
+import * as s from "substantial";
+
+const build = s.step("build", async (commit: string) => {
+  console.log("Building", commit);
+  return `image-${commit}`;
+});
+const deploy = s.step("deploy", async (image: string) => {
+  console.log("Deploying", image);
+});
+
+const release = s.workflow("release", async (c, { commit }: { commit: string }) => {
+  const image = await build(commit);
+  while ((await c.receive<string>("approved")) !== image) {}
+  await deploy(image);
+});
+
+await using sub = await s.Substantial.create("sqlite:release-ts.db");
+const run = await sub.start(release, { commit: "a42" }, { id: "release-a42" });
+const image = process.argv[2];
+if (image) {
+  try {
+    await run.send("approved", image, { id: `approval-${image}` });
+  } catch (error) {
+    if (!(error instanceof s.RunEnded)) throw error;
+  }
+}
+await sub.worker([release], { preset: "script" }).settle();
+console.log(await run.status());
+```
+
+```sh
+node release.ts
+node release.ts image-b17
+node release.ts image-a42
+node release.ts image-a42
+```
+
+</details>
+
+<details>
+<summary>Luau with a Rust worker</summary>
+
+Use Rust 1.98 or later.
+
+```sh
+cargo new release-luau
+cd release-luau
+cargo add substantial --no-default-features --features sqlite,luau-runner
+cargo add tokio --features macros,rt-multi-thread
+cargo add anyhow serde_json
+```
+
+Save the script above as `release.lua` next to `Cargo.toml`. Replace `src/main.rs` with the following program.
+
+```rust
+use substantial as s;
+use substantial::luau::{Kit, Limits};
+
+async fn build(commit: String) -> anyhow::Result<String> {
+    println!("Building {commit}");
+    Ok(format!("image-{commit}"))
+}
+
+async fn deploy(image: String) -> anyhow::Result<()> {
+    println!("Deploying {image}");
+    Ok(())
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    let limits = Limits { memory: 16 << 20, code_time: s::seconds(1) };
+    let release = Kit::new(limits)
+        .step("build", build)
+        .step("deploy", deploy)
+        .script("release.lua", &std::fs::read_to_string("release.lua")?)?
+        .workflow("release");
+    let sub = s::Substantial::create("sqlite:release-luau.db").await?;
+    let run = sub.start(&release, serde_json::json!({"commit": "a42"})).id("release-a42").await?;
+    if let Some(image) = std::env::args().nth(1) {
+        match run.send("approved", &image).id(&format!("approval-{image}")).await {
+            Ok(()) | Err(s::Error::RunEnded { .. }) => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    sub.worker(release).preset(s::Preset::Script).settle().await?;
+    println!("{:?}", run.status().await?);
+    Ok(())
+}
+```
+
+```sh
+cargo run
+cargo run -- image-b17
+cargo run -- image-a42
+cargo run -- image-a42
+```
+
+</details>
+
+| Invocation | What you see | Run status |
+| --- | --- | --- |
+| No argument | `Building a42` | Suspended |
+| `image-b17` | The approval is for a different image. | Suspended |
+| `image-a42` | `Deploying image-a42` | Completed |
+| `image-a42` again | The webhook arrives twice. Nothing deploys again. | Completed |
+
 `settle()` runs the work due now. The next process replays the function from the start. The recorded result of `build` supplies the image, so only the first command prints `Building`. In production, store the artifact in a registry, return its immutable digest and authenticate the webhook before sending approval.
 
-If a process dies **before** recording a step's result, that step can run again. Pass `s.step_key()` to external services that support idempotency keys.
+If a process dies **before** recording a step's result, that step can run again. Pass the [step’s idempotency key](#steps) to external services that support it.
 
 ## Where does my workflow run?
 
-The worker is the part of your application that executes workflow code. In the example above, Python runs both the client and the worker. You can do the same entirely in TypeScript or Rust. Each SDK can also start a run, send messages and read results for workflows served by another worker through a shared store.
+The worker is the part of your application that executes workflow code. The native examples use the same language for the client, worker and workflow. The Luau example runs the workflow inside a Rust worker. Each SDK can also start a run, send messages and read results for workflows served by another worker through a shared store.
 
 | What the worker executes locally | Rust worker | Python worker | TypeScript worker |
 | --- | :---: | :---: | :---: |
@@ -132,7 +339,7 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-Run `python checkout.py`. A full checkout prints these three lines.
+Run `python checkout.py`. To try a restart, press Ctrl+C a second after the charge appears on the **first run**, then run the command again. A full checkout prints these three lines.
 
 ```text
 charging 1999 for a-42
@@ -140,7 +347,7 @@ shipping a-42 to 1 rue du Lac, Lausanne
 {'payment': 'pay-a-42', 'tracking': 'track-a-42'}
 ```
 
-Press Ctrl+C a second after the charge appears and restart the program in the same directory. Once the five-second delay has elapsed, you should see the shipping step and the receipt.
+After a restart, the shipping step runs once the five-second delay has elapsed. If the order already finished, you see just the saved receipt.
 
 - `charge` makes up to five attempts with exponential backoff.
 - `run.send` can arrive before `c.receive`. The store keeps the message until the workflow takes it. The order and address IDs make a restart safe to repeat.
@@ -155,7 +362,7 @@ s.Substantial.create("postgres://localhost:5432/mydb/shop?tls=off&standby=none&c
 <details>
 <summary>The same in Rust</summary>
 
-Enable the `sqlite` feature with `cargo add substantial --features sqlite`. See [Install](#install) for the other dependencies.
+Run `cargo new shop`, then `cd shop`. Add the [Rust dependencies](#install), replace `src/main.rs` with this program and run `cargo run`.
 
 ```rust
 use serde::{Deserialize, Serialize};
@@ -222,6 +429,8 @@ Receipt { payment: "pay-a-42", tracking: "track-a-42" }
 <details>
 <summary>The same in TypeScript</summary>
 
+With Node.js 24 or later, run `npm init -y`, `npm pkg set type=module` and `npm install substantial` in an empty directory. Save this as `checkout.ts`.
+
 ```ts
 import * as s from "substantial";
 
@@ -264,7 +473,7 @@ shipping a-42 to 1 rue du Lac, Lausanne
 { payment: 'pay-a-42', tracking: 'track-a-42' }
 ```
 
-Run it with `node checkout.ts`, in a package whose `type` is `module` (`npm pkg set type=module`), or `deno run -A checkout.ts`. Steps and workflows take their name as the first argument, since bundlers rename functions. `await using` stops the worker, then closes the client, at the end of the module.
+Run `node checkout.ts` or `deno run -A checkout.ts`. Steps and workflows take their name as the first argument, since bundlers rename functions. `await using` stops the worker, then closes the client, at the end of the module.
 
 </details>
 
@@ -274,7 +483,7 @@ Run it with `node checkout.ts`, in a package whose `type` is `module` (`npm pkg 
 
 If the checkout arrives as a script at runtime, a Rust worker can load it into [Guestbox](https://github.com/zifeo/substantial/tree/main/guestbox#the-bounds). The script controls the order of steps and waits. The worker supplies `charge` and `ship` and sets memory and CPU limits. The example uses an in-memory store for a single run. Choose a [persistent store](#stores) to resume across restarts.
 
-Save the Lua version of the checkout as `checkout.lua`.
+Run `cargo new shop-luau`, then `cd shop-luau`. Add the [Luau runner dependencies](#install). Save this as `checkout.lua` next to `Cargo.toml`.
 
 ```lua
 return function(c, input)
@@ -324,7 +533,7 @@ async def main(c, input):
 <details>
 <summary>The Rust program that runs them</summary>
 
-A `Kit` holds what the scripts may call and their limits. For Lua, with the `luau-runner` feature:
+Replace `src/main.rs` with this program and run `cargo run`. A `Kit` holds the steps the script may call and its limits.
 
 ```rust
 use serde_json::json;
@@ -742,19 +951,21 @@ const cart = await sub.start(shopping, {}, { id: "cart-7", message: { name: "add
 
 ## Entities
 
-A workflow can finish while its repository lives on. An entity gives that repository a stable business key. Queries read committed state. A command records a state change and its reply together. Use a stable request ID to recover the reply after a timeout.
+A release **workflow** waits for a build and an approval, calls external services and eventually finishes. A repository **entity** can remember the approved commit across many releases. A query reads its committed state. A command changes that state and records its reply in the same write.
+
+Here a new repository receives its first push. The reviewer saw commit `abc123` at entity revision 1. Save that observation with the request ID so a retry repeats the same command, even if the first reply was lost.
 
 ```ts
 const repository = s.entity("repository", {
   lifetime: s.Lifetime.forever,
-  initial: () => ({ revision: "", approved: false }),
+  initial: () => ({ commit: "", approved: false }),
   commands: {
-    update(state, revision: string) {
-      state.revision = revision;
+    update(state, commit: string) {
+      state.commit = commit;
       state.approved = false;
     },
-    approve(state, revision: string) {
-      if (state.revision !== revision) return false;
+    approve(state, commit: string) {
+      if (state.commit !== commit) return false;
       state.approved = true;
       return true;
     },
@@ -763,10 +974,14 @@ const repository = s.entity("repository", {
 });
 const repo = sub.entity(repository, "project-42");
 await repo.withId("push-17").update("abc123");
-const seen = await repo.snapshot();
-const accepted = await repo.withId("review-91").ifRevision(seen.revision).approve("abc123");
+const seen = { id: "review-91", revision: 1, commit: "abc123" };
+const review = repo.withId(seen.id).ifRevision(seen.revision);
+const accepted = await review.approve(seen.commit);
+const retried = await review.approve(seen.commit); // the recorded reply, even at revision 2
 const status = await repo.status();
 ```
+
+In an application, read the commit and revision with `await repo.snapshot()` when displaying the review. If another push arrives before the first approval, `approve` raises `RevisionConflict`. A retry uses the saved observation.
 
 Choose a lifetime explicitly. `Lifetime.standard` closes the entity after 30 idle days and keeps it for another 30. Save a dated `sub.entityRequestId()` with the operation for bounded retries. The example uses `forever` for permanent deduplication with application IDs.
 
@@ -1292,11 +1507,20 @@ end
 
 </details>
 
+A restart can replay the whole current history, even for a loop that has been idle for months. `iterate` limits history size. A deployment alone does not end an iteration or discard earlier calls.
+
 Once the history passes a threshold, `iterate` continues the run as a new one carrying the loop's state, and only it, so a loop can run forever on a short history. `await c.continue_as_new(input)` does it by hand.
 
 A child started in one turn is awaited in a later one through its chain id, kept in the state: `c.child(state.job)` gives its handle back.
 
+For a change of workflow, see [the explicit handoff](#versions).
+
+<details>
+<summary>Opting into upgrades for numbered versions</summary>
+
 A loop keeps its version through its continuations. `c.iterate(Walk(), upgrade=True)` (TypeScript `{ upgrade: true }`, Rust `.upgrade()`) moves it at its next iteration to the highest version of its workflow the worker serves. `c.schedule(upgrade=True)` does the same for a schedule, which `sub.schedule` with the new version then moves instead of raising `RunExists`. More in [loops and compression](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-12-loops-and-compression) and [schedules](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-31-schedules).
+
+</details>
 
 <p align="right"><a href="#top">back to top ↑</a></p>
 
@@ -1516,18 +1740,69 @@ await laptop.import(text);
 
 ## Versions
 
-Keep the old workflow registered while its runs finish. Start new runs on the new version. For a small change within a version, use `c.patched` to preserve the path already taken by older histories. Check a saved history with the replay tester below before deploying.
+When a worker restarts, it runs your code against the calls already recorded. You can change how a step builds an image and keep its contract. Runs that already built one reuse their recorded result. Changing the order of workflow calls can break replay.
+
+**For a replacement**, give the new workflow a different name. Register both functions on a worker and start new work with the new function and a fresh ID. Leave the original in place until its runs finish. No version numbers are required.
+
+**For a long-lived run**, choose a point where the old workflow can hand over. Here the build service sends a digest. The review workflow takes responsibility for the approval. Both workflows return the same type to the client.
+
+```python
+@s.workflow
+async def review_image(c: s.Context, image: str) -> str:
+    while await c.receive("approved") != image:
+        pass
+    return image
+
+@s.workflow
+async def await_build(c: s.Context, repo: str) -> str:
+    digest = await c.receive("built")
+    await c.continue_as_new({"image": f"{repo}@{digest}"}, workflow=review_image)
+    raise AssertionError("a handoff does not return")
+
+# In your application, with an open client:
+async with sub.worker([await_build, review_image], preset="service"):
+    run = await sub.start(await_build, {"repo": "api"}, id="release-42")
+    await run.send("built", "a42", id="build-1")
+    await run.send("approved", "api@a42", id="approval-1")
+    print(await run.result())  # api@a42
+```
+
+The handoff starts a fresh history and passes the input you supply. Unconsumed messages follow the chain. Pass any state you already took from messages explicitly. After a restart, `sub.run(await_build, "release-42")` still addresses that chain. Starting `review_image` with the same ID raises `RunExists`.
+
+The original code must still replay up to the handoff. Put it at a boundary the run has yet to cross. Inserting it before an already recorded step can itself cause `NonDeterminism`.
+
+**Before deploying**, replay the live runs of both names against the proposed code. The tester reads the store, runs workflow code in memory and executes no steps. This example uses an open client for the same local store as `url`.
+
+```python
+workflows = [await_build, review_image]
+ids = {info.run for wf in workflows async for info in sub.runs(wf)}
+if ids:
+    reports = await s.testing.replay(url, workflows, runs=sorted(ids))
+    for report in reports:
+        if report.outcome == "diverged":
+            raise RuntimeError(f"{report.run}: {report.error}")
+```
+
+Use the current `info.run` for replay. The original chain ID remains the client address. A live listing can change during deployment. Keep representative histories in tests too.
+
+<details>
+<summary>Small edits and numbered versions</summary>
+
+For an extra call within an existing workflow, `c.patched` records the new path when first reached live. Older histories replay past the insertion on the old path. Keep the marker until every history needing that path has retired.
+
+```python
+if c.patched("fraud-check"):
+    await c.step("fraud", check_fraud, order)
+```
+
+If clients must keep one workflow name, register both numbered definitions on the same worker. Start new orders with `checkout_v2`. Keep each implementation compatible with the histories recorded under its own version. The live listing for one name includes all versions, so give the tester both implementations.
 
 ```python
 @s.workflow(name="checkout", version=2)
 async def checkout_v2(c: s.Context, order: str, amount: int) -> dict: ...
-
-if c.patched("fraud-check"):                 # true for runs that reach it with this code, false for older ones
-    await c.step("fraud", check_fraud, order)
 ```
 
-<details>
-<summary>In Rust, TypeScript and Lua</summary>
+In Rust, TypeScript and Luau
 
 ```rust
 #[s::workflow(name = "checkout", version = 2)]
@@ -1550,17 +1825,6 @@ if c:patched("fraud-check") then c:check_fraud(order) end
 ```
 
 </details>
-
-A run started with a version is replayed only by that version's code, so old and new code serve their runs side by side through a deploy.
-
-A smaller change needs no version: `c.patched(id)` records which branch a run takes, true when the run first reaches it with the new code, false when it replays a history recorded before, so runs in flight keep their histories.
-
-To know whether new code still matches the runs in flight, replay them in CI before the deploy. The replay tester copies them from the store and replays them against their histories, writing nothing to the store and running no step.
-
-```python
-replayed = await s.testing.replay(url, [checkout], runs=[info.run async for info in sub.runs(checkout)], credentials="env")   # none on a file: or a sqlite: url
-assert [r.run for r in replayed if r.outcome == "diverged"] == []          # else give the change a new version
-```
 
 More in [workflows](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-5-workflows) and [testing](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-19-testing).
 
