@@ -14,11 +14,13 @@ include = ["/src/**", "/examples/**", "/tests/**", "/README.md"]
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-async-trait = "0.1"
+async-trait = "0.1.89"
 base64 = "0.22"
 bashkit = { version = "=0.25.0", default-features = false }
-serde_json = "1"
-tokio = { version = "1", features = ["rt"] }
+# Bashkit 0.25 calls Weekday::days_since but declares chrono 0.4.
+chrono = { version = "0.4.38", default-features = false }
+serde_json = "1.0.105"
+tokio = { version = "1.51", features = ["rt"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 guestbox = { version = "0.8.2", path = ".." }
