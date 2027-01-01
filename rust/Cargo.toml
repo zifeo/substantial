@@ -8,7 +8,7 @@ repository.workspace = true
 readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
-description = "Embeddable durable orchestration for Rust. Run native workflows or sandbox Luau, JavaScript, Python and WebAssembly workflows."
+description = "Embeddable durable orchestration for Rust. Run native workflows or sandbox Luau, JavaScript, Python, Rust, and WebAssembly components."
 # The cross-language test program, run by dev/cross/run.py, not shipped.
 exclude = ["examples/cross.rs"]
 

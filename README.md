@@ -4,24 +4,68 @@
 
 **Embeddable durable orchestration for Rust, Python and TypeScript.**
 
-Write a workflow as an async function, or load it into a sandbox at runtime. Substantial runs inside your application and saves step results in your store. After a crash or deploy, a worker can resume the workflow without repeating recorded steps. There's no orchestration server or message broker to deploy.
+## Why
 
-| | Supported options |
-| --- | --- |
-| [Native SDKs](#with-an-sdk) | Rust, Python, TypeScript |
-| [Sandboxed workflows](#with-a-runner) | Luau (Lua), JavaScript, Python, Rust, and WebAssembly components |
-| [Storage](#support-by-language-and-store) | S3, Postgres, Redis, SQLite, local directory, memory for tests |
-| [Workers](#workers) | Embedded in one process, distributed across machines or started on demand |
+Your checkout takes a payment and waits for a shipping address. What happens if you deploy a new version while the customer is filling in the form?
 
-A Rust worker hosts the [sandboxed workflows](#runners). A Python client can start one and a TypeScript client can send it a message. Workers serving the same workflow version can take over for each other through a shared store.
+Substantial saves step results, messages and timers in your store. When your application starts again, it can use the recorded payment and pick up the order where it left off. You can inspect the [history](#live-runs-history-and-retry) without building a separate order state machine or running an orchestration server.
 
-[Why](#why) · [Install](#install) · [Run a workflow](#with-an-sdk) · [Run a script from Rust](#with-a-runner) · [Workflow rules](#rules-of-workflow-code) · [Choose a store](#support-by-language-and-store) · [Reference](#reference)
+## Try a restart
 
-## With an SDK
+Start with one Python process and a local SQLite file. With Python 3.12 or later, run `pip install substantial` and save this as `order.py`.
 
-Try a checkout that simulates a payment, waits for an address and ships five seconds later. Restart it during the delay and the recorded payment is reused. If a process dies **before** recording a step's result, that step can run again. Use an idempotency key for external effects.
+```python
+import asyncio
+import substantial as s
 
-With Python 3.12 or later, run `pip install substantial` and save this as `checkout.py`. The Rust and TypeScript versions follow below.
+@s.step
+async def charge(order: str) -> str:
+    print(f"Charging {order}")
+    return f"paid-{order}"
+
+@s.workflow
+async def checkout(c: s.Context, order: str) -> str:
+    receipt = await charge(order)
+    await c.sleep(s.seconds(5))
+    return receipt
+
+async def main():
+    async with s.Substantial.create("sqlite:orders.db") as sub, sub.worker([checkout], preset="script"):
+        run = await sub.start(checkout, {"order": "a-42"}, id="order-a-42")
+        print(await run.result())
+
+asyncio.run(main())
+```
+
+Run `python order.py`. A second after `Charging a-42` appears, press Ctrl+C. Run it again in the same directory. You should get `paid-a-42` without a second charge. Run it once more to read the saved result.
+
+The worker replays the function from the start. Each completed step returns its recorded result. If the process dies **before** saving the result, the step can run again. For real payments, pass `s.step_key()` to a provider that accepts idempotency keys.
+
+## Where does my workflow run?
+
+The worker is the part of your application that executes workflow code. The Python example above includes its own worker. You can do the same entirely in TypeScript or Rust. Each SDK can also start a run, send messages and read results for workflows served by another worker through a shared store.
+
+| What the worker executes locally | Rust worker | Python worker | TypeScript worker |
+| --- | :---: | :---: | :---: |
+| [Workflow in your application](#with-an-sdk) | Rust | Python | TypeScript |
+| [Sandboxed workflows](#with-a-runner) in Luau (Lua), JavaScript, Python, Rust, and WebAssembly components | Yes | No | No |
+| [Standalone Guestbox script](https://github.com/zifeo/substantial/tree/main/guestbox) inside a step (Shell, JavaScript, Python or Luau) | Yes | Yes¹ | Yes¹ |
+
+¹ The Python and TypeScript Guestbox bindings are development packages. A script inside a step returns one result to the workflow. To let the script itself wait for messages, sleep and resume from history, use a [workflow runner](#runners).
+
+All three SDKs use WebAssembly for Substantial's internal protocol. Only the Rust SDK currently loads a user-supplied workflow component. For example, a Python client can start a Rust workflow using a matching workflow declaration and read its result while a Rust worker executes it.
+
+**Storage** · [S3, Postgres, Redis, SQLite, a local directory or memory for tests](#support-by-language-and-store)
+
+**Deployment** · [One process, several machines or workers started on demand](#workers)
+
+[Checkout in three languages](#with-an-sdk) · [The same checkout in a sandbox](#with-a-runner) · [Install](#install) · [Workflow rules](#rules-of-workflow-code) · [Reference](#reference)
+
+<a name="with-an-sdk"></a>
+
+## Add a shipping address and retries
+
+Now let the checkout wait for an address, retry a failed payment and ship the order. Save this version as `checkout.py`. The Rust and TypeScript versions follow below.
 
 ```python
 import asyncio
@@ -73,10 +117,9 @@ shipping a-42 to 1 rue du Lac, Lausanne
 {'payment': 'pay-a-42', 'tracking': 'track-a-42'}
 ```
 
-**Try a restart.** In a fresh directory, run the example. Wait a second after `charging` appears, then press Ctrl+C during the five-second delay. Run it again in that directory. You should see `shipping` and the receipt. Run it once more and only the saved receipt appears.
+You can repeat the restart experiment during the five-second delay. Only the shipping step and the receipt should print on restart.
 
-- The worker replays the workflow from the beginning after each wakeup. Completed steps return their recorded values. Keep external calls in steps like `charge` and `ship`.
-- `charge` makes up to five attempts with exponential backoff. Pass `s.step_key()` to a payment provider that supports idempotency keys.
+- `charge` makes up to five attempts with exponential backoff.
 - `run.send` can arrive before `c.receive`. The store keeps the message until the workflow takes it. The order and address IDs make a restart safe to repeat.
 - Neither a message wait nor a timer needs a running process. When a worker next starts, it can process pending messages and due timers.
 
@@ -202,9 +245,11 @@ Run it with `node checkout.ts`, in a package whose `type` is `module` (`npm pkg 
 
 </details>
 
-## With a runner
+<a name="with-a-runner"></a>
 
-A Rust worker can load a new workflow without redeploying the application. It runs Luau (Lua), JavaScript and Python scripts in a [Guestbox sandbox](https://github.com/zifeo/substantial/tree/main/guestbox#the-bounds). The host supplies the steps a script can call and limits its memory and CPU time. Sandboxed Rust workflows run as [WebAssembly components](#wasm-workflows).
+## Run the same checkout in a sandbox
+
+If the checkout arrives as a script at runtime, a Rust worker can load it into [Guestbox](https://github.com/zifeo/substantial/tree/main/guestbox#the-bounds). The script controls the order of steps and waits. The worker supplies `charge` and `ship` and sets memory and CPU limits. The example uses an in-memory store for a single run. Choose a [persistent store](#stores) to resume across restarts.
 
 Save the Lua version of the checkout as `checkout.lua`.
 
@@ -296,11 +341,16 @@ For the others, only the kit and the file change: `substantial::javascript`, wit
 
 </details>
 
-Each prints the same lines from its steps as the SDKs, then the result as JSON, and any client may start these runs, message them and read their result. A script is corrected while its runs wait: restart the worker with the new text, and they go on, as long as it makes the calls they already recorded. A workflow in Rust can also be [compiled to WebAssembly](#wasm-workflows) and loaded the same way. More in [Runners](#runners).
+Each script prints the same two step messages as the native checkout, followed by the receipt as JSON. To change a script while a run waits, load the updated text and keep its calls compatible with the recorded history. You can also load [Rust workflows compiled to WebAssembly](#wasm-workflows).
 
-- [With an SDK](#with-an-sdk)
-- [With a runner](#with-a-runner)
+## Contents
+
 - [Why](#why)
+- [Try a restart](#try-a-restart)
+- [Where does my workflow run?](#where-does-my-workflow-run)
+- [Add a shipping address and retries](#with-an-sdk)
+- [Run the same checkout in a sandbox](#with-a-runner)
+- [Deployment options](#deployment-options)
 - [Install](#install)
 - [How to read the snippets](#how-to-read-the-snippets)
 - [Rules of workflow code](#rules-of-workflow-code)
@@ -326,9 +376,7 @@ Each prints the same lines from its steps as the SDKs, then the result as JSON, 
 - [Development](#development)
 - [License](#license)
 
-## Why
-
-The checkout has three things to remember after a restart. Did the payment succeed? Has the address arrived? Is it time to ship? Substantial keeps the step result, message and timer in the same store. You can inspect the [history](#live-runs-history-and-retry) without maintaining a separate order state machine.
+## Deployment options
 
 | What you need | Where it runs |
 | --- | --- |
@@ -802,7 +850,7 @@ Every language opens every store with the same guarantees, so workers and client
 
 ## Runners
 
-An SDK runs the workflows of your own code. A runner takes one that arrives later, as data: a file, a row, a text an agent just wrote. It runs in a sandbox, within the memory you set and the processor time you allow between two verbs that its run records, on the same history as any workflow, so clients, messages, children and stores do not see the difference. Each runner is a feature of the Rust crate, off by default, and a worker may serve all of them at once.
+Register a function directly when you ship the workflow with your application. Use a runner when you want to load a script or a WebAssembly component separately. Each runner is an optional feature of the Rust SDK. One Rust worker can serve several runners and native workflows together.
 
 | | [SDK](#with-an-sdk) | [Wasm runner](#wasm-workflows) | [Script runners](#scripts) |
 | --- | --- | --- | --- |
