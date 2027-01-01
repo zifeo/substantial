@@ -259,6 +259,8 @@ jobs:
           uv venv "$RUNNER_TEMP/wheel"
           uv pip install --python "$RUNNER_TEMP/wheel/bin/python" dist/*.whl
           "$RUNNER_TEMP/wheel/bin/python" -I python/examples/first_workflow.py "$RUNNER_TEMP/store"
+          # A minimal install must also resolve aliases without system zone files.
+          "$RUNNER_TEMP/wheel/bin/python" -I -c 'import zoneinfo; zoneinfo.reset_tzpath(()); import substantial as s; s.Cron("0 3 * * *", "US/Eastern")'
       - name: Show the logs of the stores
         if: failure()
         run: docker compose -f dev/compose.yaml logs --timestamps
@@ -277,7 +279,8 @@ jobs:
       - name: Run the tests at every floor
         run: |
           floor="$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["requires-python"].removeprefix(">="))')"
-          uv run --managed-python --python "$floor" --resolution lowest-direct pytest
+          # Exercise the packaged IANA database even on runners with the full system database.
+          PYTHONTZPATH="" uv run --managed-python --python "$floor" --resolution lowest-direct pytest
       - name: Show the logs of the stores
         if: failure()
         run: docker compose -f dev/compose.yaml logs --timestamps
