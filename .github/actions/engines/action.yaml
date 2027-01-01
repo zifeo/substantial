@@ -1,0 +1,31 @@
+name: Engines
+description: Puts the engines of the scripts in their crates, from the cache, or built from their sources where it has none
+
+# The caller installs node, rust and uv.
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v6
+      id: engines
+      with:
+        path: guestbox/engines/*/*.wasm
+        # As the key of the jobs of test.yaml that restore them.
+        key: engines-${{ hashFiles('guestbox/guests/**', 'guestbox/prepare/**', '.github/actions/engines/**') }}
+    - uses: actions/cache@v6
+      if: steps.engines.outputs.cache-hit != 'true'
+      with:
+        path: |
+          guestbox/guests/dist/sources/*.tar.gz
+          guestbox/guests/dist/sources/*.tgz
+          guestbox/guests/dist/sources/*.zip
+        key: guestbox-sources-${{ hashFiles('guestbox/guests/sources', 'guestbox/guests/*/sources') }}
+    - name: Build the engines and compare them with their recorded digests
+      if: steps.engines.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        JOBS: 4
+        GUESTBOX_SOURCES: ${{ github.workspace }}/guestbox/guests/dist/sources
+      run: |
+        rustup target add wasm32-unknown-unknown
+        guestbox/guests/build.sh
+        guestbox/guests/luau-types/native.sh "$GUESTBOX_SOURCES"
