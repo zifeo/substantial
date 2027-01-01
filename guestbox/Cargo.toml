@@ -31,7 +31,7 @@ guestbox-javascript = { version = "0.8.2", path = "engines/javascript", optional
 guestbox-luau = { version = "0.8.2", path = "engines/luau", optional = true }
 guestbox-python = { version = "0.8.2", path = "engines/python", optional = true }
 guestbox-shell = { version = "0.8.2", path = "engines/shell", optional = true }
-rand_chacha = { version = "0.9", default-features = false }
+rand_chacha = { version = "0.10", default-features = false }
 serde = { version = "1.0.229", features = ["derive"] }
 # Without `float_roundtrip`, a double may be read as its neighbor.
 serde_json = { version = "1.0.105", features = ["float_roundtrip"] }
