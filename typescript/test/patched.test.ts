@@ -45,6 +45,9 @@ test(
 );
 
 const misnamed = s.workflow("misnamed", async (c) => {
+  // § hbsrjm0w2.a@hgdp9
+  assert.ok(c.patched("charge.undo") && c.patched("schedule.next"));
+  assert.throws(() => c.patched("substantial.fix"), s.InvalidArgument);
   try {
     c.patched("Not a label");
   } catch (e) {
@@ -59,7 +62,7 @@ test(
   withEnv(async (env) => {
     await using _worker = env.worker([misnamed], script);
     const run = await env.start(misnamed);
-    // § hbsrjm0w2.a@jcct7
+    // § hbsrjm0w2.a@xm89a
     const refused = await run.result();
     assert.match(refused, /patch id "Not a label" is invalid/);
     // § end hbsrjm0w2.a

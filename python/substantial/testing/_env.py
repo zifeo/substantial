@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 import secrets
 import time
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncGenerator, Iterable
 from contextlib import aclosing
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -66,7 +66,7 @@ class _Client(Substantial):
         self._world.check_loop()
         return await super()._plan(data, read)
 
-    async def runs(self, workflow: Workflow[..., Any]) -> AsyncIterator[RunInfo]:
+    async def runs(self, workflow: Workflow[..., Any]) -> AsyncGenerator[RunInfo]:
         self._world.check_loop()
         async with aclosing(super().runs(workflow)) as infos:
             async for info in infos:
@@ -184,7 +184,7 @@ class Env(_Client):
         chaos: Chaos | None = None,
         prices: Prices | None = None,
         observe: Observe | None = None,
-    ) -> Opening:
+    ) -> Opening[Env]:
         """A fresh namespace in memory whose clock starts at `now`; `async with` it. `prices` and
         `observe` as for `Substantial.create`, for the environment, its clients and its
         workers."""
@@ -210,7 +210,7 @@ class Env(_Client):
         world.env = env
         return env
 
-    def client(self) -> Opening:
+    def client(self) -> Opening[_Client]:
         """Another `Substantial` on the same namespace and clock, as another pod or the
         application under test would hold; await it, or `async with` it."""
         return Opening(self._client())

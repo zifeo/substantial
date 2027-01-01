@@ -20,12 +20,15 @@ function fields(state: unknown): unknown {
 }
 
 function encodeState(state: unknown, error: (cause: string) => Error): Uint8Array {
+  // § hy3f1z5jj.c@arzcr
   let json: Uint8Array;
   try {
     json = encoder.encode(jsonText(fields(state)));
   } catch (e) {
     throw error(messageOf(e));
   }
+  // § end hy3f1z5jj.c
+  // § h8wg39cct.c@jmvrr
   return capped(json, "the state of iterate");
 }
 
@@ -84,9 +87,9 @@ export class Iteration<S extends object> implements AsyncIterableIterator<S> {
       replaceFields(this.#state, carried);
       return { value: this.#state, done: false };
     }
-    // § hy3f1z5jj@qbjz0
+    // § hy3f1z5jj@xvp6w
     if (shouldContinueAsNew(shared, this.#upgrade)) {
-      // § hy3f1z5jj.c@b56e6
+      // § hy3f1z5jj.c@mayw9
       const state = encodeState(
         this.#state,
         (cause) => new NotCompressible(`the state of iterate does not serialize to JSON: ${cause}`),

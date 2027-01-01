@@ -117,7 +117,10 @@ export class WorkerClock implements Clock, Owner {
     heartbeat?: Heartbeat,
   ): Promise<run.Outcome | "silent" | undefined> {
     const world = this.world;
+    // § aym52h8ch@01dyn
     const deadline = timeoutMs === undefined ? undefined : world.time.ms + timeoutMs;
+    // § end aym52h8ch
+    // § v4n6ja42e.a@aqntg
     const interrupt = new Interrupt(abandoned);
     // Abandoned, by a cancel, its timeout or its worker's crash or shutdown: interrupted, as in
     // production, and no longer waited for by `settle`. A body may crash its own worker before it
@@ -131,19 +134,20 @@ export class WorkerClock implements Clock, Owner {
     outcome = world.time.body(body(interrupt.signal), `step ${key}`);
     if (interrupt.signal.aborted) world.time.forget(outcome);
     const stopped = Future.of(interrupt.aborted);
+    // § end v4n6ja42e.a
+    // § one vvp37rp40@5ak8e, aym52h8ch@gfs2j, v4n6ja42e.a@948h2
+    const expired = (due: "timeout" | "silent" | undefined) => {
+      if (interrupt.signal.aborted) abort(interrupt.signal.reason);
+      else if (due === "silent") {
+        abort(pastHeartbeat(heartbeat?.timeoutMs ?? 0));
+        return "silent" as const;
+      } else abort(pastTimeout(timeoutMs ?? 0));
+      return undefined;
+    };
+    // § one vvp37rp40@anjqn, v4n6ja42e.a@6ensc, aym52h8ch@82z4a
     try {
-      let due: "timeout" | "silent" | undefined;
-      try {
-        due = await this.#until([outcome, stopped], deadline, heartbeat);
-      } finally {
-        this.#interrupts.delete(abort);
-      }
-      if (!outcome.done) {
-        if (stopped.done) abort(interrupt.signal.reason);
-        else if (due === "silent") abort(pastHeartbeat(heartbeat?.timeoutMs ?? 0));
-        else abort(pastTimeout(timeoutMs ?? 0));
-        return stopped.done || due !== "silent" ? undefined : "silent";
-      }
+      let due = await this.#until([outcome, stopped], deadline, heartbeat);
+      if (!outcome.done || interrupt.signal.aborted) return expired(due);
       if (world.draw("crash", key, this)) {
         world.counts.crashed += 1;
         this.pod.replace();
@@ -160,10 +164,11 @@ export class WorkerClock implements Clock, Owner {
           const i = hold.entries.indexOf(held);
           if (i >= 0) hold.entries.splice(i, 1);
         }
-        if (!held.released.done) return due === "silent" ? "silent" : undefined;
+        if (!held.released.done || interrupt.signal.aborted) return expired(due);
       }
       return outcome.result();
     } finally {
+      this.#interrupts.delete(abort);
       interrupt.close();
     }
   }
@@ -175,7 +180,7 @@ export class WorkerClock implements Clock, Owner {
     deadline: number | undefined,
     heartbeat: Heartbeat | undefined,
   ): Promise<"timeout" | "silent" | undefined> {
-    // § vvp37rp40@tqa56
+    // § one vvp37rp40@sw1nt, aym52h8ch@15m4b
     for (;;) {
       const at = [deadline, silentAt(heartbeat)].filter((t) => t !== undefined);
       await this.wait(futures, at.length === 0 ? undefined : Math.min(...at));
@@ -187,6 +192,7 @@ export class WorkerClock implements Clock, Owner {
 
   crash(): void {
     this.dead = true;
+    // § one v4n6ja42e.a@hk8ms
     for (const abort of this.#interrupts) abort(abandonedReplay());
     this.#interrupts.clear();
     for (const task of this.tasks) {

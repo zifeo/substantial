@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import secrets
 import signal
 from collections.abc import Callable
@@ -361,7 +362,7 @@ class Worker:
         of a crashed worker whose claim expires by then, then stops as `shutdown` does once
         nothing is due by then and nothing is in flight; raises the worker's error if it died.
         Starts the worker if it was not."""
-        # § cjtegwkna@p4tpf
+        # § cjtegwkna@teh5a
         if not isinstance(within, timedelta) or within < timedelta(0):
             raise InvalidArgument(f"within is a timedelta, not negative, not {within!r}")
         task = self._task if self._task is not None else self._start()
@@ -380,13 +381,13 @@ class Worker:
         """Drains what is due now, and says which of it another worker holds: once it returns,
         every other run it serves, those its own work started included, has ended, is blocked,
         or waits on a message or on a later time. The worker has stopped then, as after `drain`."""
-        # § z9vdfgcg9@x03m0
+        # § z9vdfgcg9@xn9td
         await self.drain(within=timedelta(0))
         return Settled(list(self._held.values()))
 
     async def serve(self) -> None:
         """Runs until a SIGTERM or a Ctrl-C (SIGINT), or until cancelled, then shuts down."""
-        # § dh7y75pvn.a@2ryhs
+        # § dh7y75pvn.a@ft2yk
         task = self._start()
         loop = asyncio.get_running_loop()
         # § one k6m3smdpk@gp4bt
@@ -431,7 +432,7 @@ class Worker:
         )
         ops: set[asyncio.Task] = set()
         grace = 0
-        grace_ends: int | None = None
+        grace_ends: float | None = None
 
         async def store_op(op_id: int, op: boundary.StoreOp) -> None:
             try:
@@ -447,7 +448,7 @@ class Worker:
             # A start reserves only while the loop runs: in a `testing.Env`, while it settles.
             self._machine = machine
             if first:
-                # § cfdckf61n.c@w6279
+                # § cfdckf61n.c@0cqp1
                 retentions = [r for r in self._workflows.retentions.values() if r is not None]
                 # Before it serves anything: a run written with a retention no rule expires
                 # would never be removed. A `create` or `open` a crash stops halfway leaves its
@@ -491,13 +492,13 @@ class Worker:
                     at = command.wait_until
                     past_grace = grace_ends is not None and bool(replays.running)
                     if past_grace:
-                        left = max(0, grace_ends - clock.elapsed())  # type: ignore[operator]
+                        left = math.ceil(max(0, grace_ends - clock.elapsed()))  # type: ignore[operator]
                         at = layout.Time(ms=min(at.ms, clock.now().ms + left))
                     if events.empty():
                         await clock.wait({events.signal()}, at)
                     if events.empty():
                         if past_grace and clock.elapsed() >= grace_ends:  # type: ignore[operator]
-                            # § dh7y75pvn.b@dxk7k
+                            # § dh7y75pvn.b@xvyb5
                             replays.stop_all()
                             grace_ends = clock.elapsed() + grace
                         continue
@@ -527,7 +528,7 @@ class Worker:
                     elif kind == "drain":
                         machine.drain(layout.Time(ms=event[1]))
                     elif kind == "shutdown" and grace_ends is None:
-                        # § dh7y75pvn@fwpzz
+                        # § dh7y75pvn@7z9at
                         grace = millis(self._settings.shutdown_grace)
                         grace_ends = clock.elapsed() + grace
                         machine.shutdown()

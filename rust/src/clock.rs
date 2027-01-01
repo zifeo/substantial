@@ -231,13 +231,18 @@ impl Clock {
 
     /// Monotonic milliseconds, for durations a step of the wall clock must not change.
     pub(crate) fn elapsed(&self) -> i64 {
+        self.tick().millis()
+    }
+
+    /// Compare instants before rounding: a short interval can straddle a millisecond.
+    pub(crate) fn tick(&self) -> Tick {
         match self {
             #[cfg(feature = "testing")]
-            Clock::Virtual(i) => i.now().ms,
+            Clock::Virtual(i) => Tick::from_millis(i.now().ms),
             _ => {
                 static START: OnceLock<tokio::time::Instant> = OnceLock::new();
                 let start = *START.get_or_init(tokio::time::Instant::now);
-                i64::try_from(start.elapsed().as_millis()).expect("ms fit in i64")
+                Tick(0).after(start.elapsed())
             }
         }
     }
@@ -352,35 +357,45 @@ impl Clock {
             return i.attempt(name, key, body, timeout, heartbeat).await;
         }
         let _ = (name, key);
+        // § one aym52h8ch@ewn18, v4n6ja42e.a@jhj96
         if let Some(heartbeat) = heartbeat {
             return self.watched(body, timeout, heartbeat).await;
         }
+        // § one aym52h8ch@waz6y, v4n6ja42e.a@jsrx8
         match timeout {
-            // § one aym52h8ch@cyfw4, v4n6ja42e.a@2rmvd
-            Some(t) => tokio::time::timeout(t, body)
-                .await
-                .map_err(|_| Late::Timeout),
+            Some(t) => {
+                let start = tokio::time::Instant::now();
+                let outcome = tokio::time::timeout(t, body)
+                    .await
+                    .map_err(|_| Late::Timeout)?;
+                // A single poll may run past the deadline without yielding to the timer.
+                if start.elapsed() >= t {
+                    return Err(Late::Timeout);
+                }
+                Ok(outcome)
+            }
             None => Ok(body.await),
         }
     }
 
     /// An attempt that also fails once its heartbeat timeout passed since its last heartbeat.
+    // § one vvp37rp40@k0mbr, v4n6ja42e.a@wqvy6, aym52h8ch@7x361
     async fn watched(
         &self,
         mut body: BoxFuture<'static, Outcome>,
         timeout: Option<Duration>,
         heartbeat: Heartbeat,
     ) -> Result<Outcome, Late> {
-        // § vvp37rp40@dwtaz
-        let deadline = timeout.map(|t| self.elapsed() + ms(t));
+        let deadline = timeout.map(|t| self.tick().after(t));
         loop {
-            let at = heartbeat.silent_at().min(deadline.unwrap_or(i64::MAX));
-            let left = Duration::from_millis(u64::try_from(at - self.elapsed()).unwrap_or(0));
-            if let Ok(outcome) = tokio::time::timeout(left, &mut body).await {
-                return Ok(outcome);
-            }
-            if let Some(late) = heartbeat.late(self.elapsed(), deadline) {
+            let silent = heartbeat.silent_at();
+            let left = self.tick().until(deadline.unwrap_or(silent).min(silent));
+            let result = tokio::time::timeout(left, &mut body).await;
+            if let Some(late) = heartbeat.late(self.tick(), deadline) {
                 return Err(late);
+            }
+            if let Ok(outcome) = result {
+                return Ok(outcome);
             }
         }
     }
@@ -395,27 +410,86 @@ pub(crate) enum Late {
     Silent,
 }
 
-/// An attempt's heartbeat timeout, and the clock's `elapsed` at its last heartbeat.
+/// Monotonic nanoseconds, also covering virtual times before the epoch and long timeouts.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Tick(i128);
+
+impl Tick {
+    #[cfg(feature = "testing")]
+    pub(crate) fn from_millis(ms: i64) -> Self {
+        Self(i128::from(ms) * 1_000_000)
+    }
+
+    pub(crate) fn millis(self) -> i64 {
+        i64::try_from(self.0 / 1_000_000).expect("ms fit in i64")
+    }
+
+    fn after(self, d: Duration) -> Self {
+        Self(self.0 + d.as_nanos() as i128)
+    }
+
+    fn until(self, at: Self) -> Duration {
+        // A deadline farther than one timer can cover will be checked again on wake.
+        Duration::from_nanos(u64::try_from((at.0 - self.0).max(0)).unwrap_or(u64::MAX))
+    }
+}
+
+/// An attempt's heartbeat timeout, and the clock's tick at its last heartbeat.
+#[derive(Clone)]
 pub(crate) struct Heartbeat {
-    pub(crate) timeout: Duration,
-    pub(crate) beat: Arc<AtomicI64>,
+    timeout: Duration,
+    beat: Arc<Mutex<Tick>>,
 }
 
 impl Heartbeat {
+    pub(crate) fn new(timeout: Duration, now: Tick) -> Self {
+        // § vvp37rp40@tx3mx
+        Self {
+            timeout,
+            beat: Arc::new(Mutex::new(now)),
+        }
+    }
+
+    /// Even if the timer has not run yet, a late heartbeat cannot restart it.
+    pub(crate) fn beat(&self, now: Tick) -> bool {
+        // § vvp37rp40.a@31tq1
+        let mut beat = lock(&self.beat);
+        if now >= beat.after(self.timeout) {
+            return false;
+        }
+        *beat = now.max(*beat);
+        true
+    }
+
     /// When the attempt is silent for too long, unless it beats again before.
-    pub(crate) fn silent_at(&self) -> i64 {
-        self.beat.load(Ordering::SeqCst) + ms(self.timeout)
+    pub(crate) fn silent_at(&self) -> Tick {
+        lock(&self.beat).after(self.timeout)
     }
 
     /// Whether an attempt of `deadline` is late at `now`, its timeout first.
-    pub(crate) fn late(&self, now: i64, deadline: Option<i64>) -> Option<Late> {
+    pub(crate) fn late(&self, now: Tick, deadline: Option<Tick>) -> Option<Late> {
+        // § one aym52h8ch@y4dh6
         if deadline.is_some_and(|d| now >= d) {
             return Some(Late::Timeout);
         }
+        // § vvp37rp40@28jk5
         (now >= self.silent_at()).then_some(Late::Silent)
     }
 }
 
-fn ms(d: Duration) -> i64 {
-    i64::try_from(d.as_millis()).unwrap_or(i64::MAX)
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_heartbeat_measures_the_interval_across_a_millisecond_boundary() {
+        let start = Tick(900_000);
+        let timeout = Duration::from_millis(1);
+        let heartbeat = Heartbeat::new(timeout, start);
+        assert!(heartbeat.beat(Tick(1_100_000)));
+        assert_eq!(heartbeat.late(Tick(1_900_000), None), None);
+        assert_eq!(heartbeat.late(Tick(2_100_000), None), Some(Late::Silent));
+        assert!(!heartbeat.beat(Tick(2_100_000)));
+        assert_eq!(start.until(start.after(timeout)), timeout);
+    }
 }

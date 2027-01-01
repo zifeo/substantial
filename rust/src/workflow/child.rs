@@ -82,6 +82,7 @@ impl Context {
             ctx: self.clone(),
             workflow,
             version,
+            // § one aaev3rs1q.b@7jkd2
             input: input_object(input),
             id: None,
             // § one evdz71nzb.b@hzx7d
@@ -221,6 +222,7 @@ impl<O: 'static> IntoFuture for StartChild<O> {
             let start = b::call::Start {
                 workflow: self.workflow,
                 version: self.version,
+                // § one h8wg39cct.c@5h7rz
                 input: Some(json(self.input?)?),
                 id: self.id,
                 budget: self.budget.as_ref().map(Budget::to_proto).transpose()?,
@@ -270,6 +272,7 @@ impl IntoFuture for SendFromWorkflow {
             let send = b::call::Send {
                 run: self.run,
                 name: self.name,
+                // § one h8wg39cct.c@xzx9p
                 value: Some(json(self.value?)?),
                 id: self.id,
             };

@@ -130,7 +130,7 @@ fn done(answer: impl Future<Output = Result<()>> + Send + 'static) -> Waits {
 }
 
 /// Makes the call `name` of a prelude.
-// § one xvqmavert@b1637
+// § one xvqmavert@mmwv8
 pub(super) fn call(
     script: &Loaded,
     shared: &Arc<Shared>,
@@ -314,13 +314,19 @@ fn step(script: &Loaded, ctx: &Context, name: &str, args: Vec<Value>) -> Result<
     let step = script.steps.get(name).cloned();
     let step = step.ok_or_else(|| invalid(format!("no step {name:?}")))?;
     let given = serde_json::to_vec(&args)?;
-    // § one xvqmavert.b@raqwb
+    // § one jykpjtmsh.a@6kc92
+    step.contract
+        .check_arguments(&args)
+        .map_err(|e| invalid(format!("{}: {e}", script.tongue.call(name))))?;
+    // § one xvqmavert.b@jxp0e
     let body = (step.body)(args.clone())
         .map_err(|e| invalid(format!("{}: {e}", script.tongue.call(name))))?;
-    let mut attempts = ctx.step_of::<Value>(name, given, body);
+    // § one jykpjtmsh.b@16sen
+    let mut attempts = ctx.step_of::<Value>(name, given, step.contract.checked(body));
+    // § xvqmavert.b@bk1pk
     if let Some((takes, undo)) = step.undo {
         attempts = attempts.undo_of(move |value| {
-            // § one a5c1mfs8d@94xwd
+            // § a5c1mfs8d@nqtnh
             let given = [value].into_iter().chain(args.iter().cloned());
             let body = undo(given.take(takes).collect());
             body.unwrap_or_else(|e| refusing(failure("Json", e, false)))
@@ -335,5 +341,11 @@ fn step(script: &Loaded, ctx: &Context, name: &str, args: Vec<Value>) -> Result<
     if let Some(timeout) = step.options.heartbeat_timeout {
         attempts = attempts.heartbeat_timeout(timeout);
     }
-    Ok(verb(attempts.into_future()))
+    let answer = attempts.into_future();
+    // § end xvqmavert.b
+    Ok(verb(async move {
+        // § jykpjtmsh.b@vcrt6
+        let value = answer.await?;
+        step.contract.recorded(value)
+    }))
 }

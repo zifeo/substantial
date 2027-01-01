@@ -1446,7 +1446,17 @@ fn what_cannot_run_is_refused_before_any_run() {
         (
             kit(),
             "return 1",
-            "flow.luau: the script returns a number, not its entry, a function(host, input)",
+            "flow.luau:1: the script returns a number, not its entry, a function(host, input)",
+        ),
+        (
+            kit(),
+            "local function f() return 42 end\nif f() > 0 then\n  return f()\nend\nreturn function() end",
+            "flow.luau:3: the script returns a number, not its entry, a function(host, input)",
+        ),
+        (
+            kit(),
+            "local x = 1\n-- no return",
+            "flow.luau:2: the script returns a nil, not its entry, a function(host, input)",
         ),
         (
             kit().step("sleep", nothing),
@@ -1531,6 +1541,55 @@ async fn a_step_of_the_kit_keeps_its_options() {
     env.advance(s::minutes(1)).await.unwrap();
     assert_eq!(run.result().await.unwrap(), json!("a None r/flaky/0"));
     assert_eq!(tries.load(Ordering::SeqCst), 3);
+}
+
+#[test]
+fn a_supplied_step_signature_never_silently_becomes_any() {
+    let folder = tempfile::tempdir().unwrap();
+    let source = "return function(c) return c:echo(1) end";
+    for signature in ["EchoFn", "not a signature", "", "(n: number) ->"] {
+        for kit in [
+            kit().signature("echo", signature),
+            Kit::new(LIMITS)
+                .signature("echo", signature)
+                .step("echo", |x: String| async move { Ok::<_, Error>(x) }),
+        ] {
+            let kit = kit.types("type EchoFn = (x: string) -> string");
+            let error = |e: Error| matches!(e, Error::ConfigError(m) if m.contains("echo") && m.contains("signature"));
+            assert!(
+                kit.script("flow.luau", source).is_err_and(error),
+                "{signature:?}"
+            );
+            assert!(kit.write_types(&folder).is_err_and(error));
+            assert!(
+                !kit.definitions()
+                    .contains("echo: (self: Context, ...any) -> any")
+            );
+            #[cfg(feature = "luau-types")]
+            assert!(kit.check_types("flow.luau", source).is_err_and(error));
+        }
+    }
+    assert!(folder.path().read_dir().unwrap().next().is_none());
+    let literal = kit().signature("echo", r#"(mark: "(" | ".") -> string"#);
+    assert!(literal.definitions().contains(r#"mark: "(" | ".""#));
+    literal.script("flow.luau", source).unwrap();
+    #[cfg(feature = "luau-types")]
+    assert!(
+        literal
+            .check_types("flow.luau", r#"return function(c) return c:echo("(") end"#)
+            .unwrap()
+            .is_empty()
+    );
+    let kit = kit()
+        .types("type EchoFn = (x: string) -> string")
+        .function("upper", |x: String| Ok::<_, Error>(x))
+        .signature("upper", "EchoFn");
+    let definitions = kit.definitions();
+    assert!(definitions.contains("declare upper: EchoFn"));
+    assert!(definitions.contains("echo: (self: Context, ...any) -> any"));
+    kit.script("flow.luau", source).unwrap();
+    #[cfg(feature = "luau-types")]
+    assert!(kit.check_types("flow.luau", source).unwrap().is_empty());
 }
 
 #[test]

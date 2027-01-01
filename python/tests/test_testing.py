@@ -6,10 +6,12 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
+from typing import assert_type
 
 import pytest
 
 import substantial as s
+from substantial.errors import ProtocolError
 from substantial.stores.memory import _NAMESPACES
 
 T0 = datetime(2030, 1, 7, 9, 0, tzinfo=UTC)
@@ -18,6 +20,7 @@ T0 = datetime(2030, 1, 7, 9, 0, tzinfo=UTC)
 @pytest.fixture
 async def env() -> AsyncIterator[s.testing.Env]:
     async with s.testing.Env.open(now=T0) as env:
+        assert_type(env, s.testing.Env)
         yield env
         await env.check()
 
@@ -98,6 +101,22 @@ async def test_an_environment_opens_at_now_and_drops_its_namespace_when_left() -
     assert ns not in _NAMESPACES
     with pytest.raises(s.InvalidArgument):
         s.testing.Env.open(now=datetime(2030, 1, 7))
+
+
+async def test_start_releases_its_slot_on_an_unexpected_reply(
+    env: s.testing.Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def malformed(_: object) -> tuple[str, object]:
+        return "started", object()
+
+    async with env.worker([seen], preset="service", concurrency=1):
+        with monkeypatch.context() as m:
+            m.setattr(env, "_plan", malformed)
+            with pytest.raises(ProtocolError, match="start plan answered"):
+                await env.start(seen, id="again")
+        run = await env.start(seen, id="again")
+        await env.settle()
+        assert await run.status() == "suspended"
 
 
 async def test_an_environments_clock_counts_whole_milliseconds() -> None:

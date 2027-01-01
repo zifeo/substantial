@@ -575,8 +575,8 @@ fn prune(root: &Path, dir: &Path) {
 /// The tombstone goes first: a create that read it links the version after it, which stays. A
 /// directory goes only by `rmdir`, which fails while it holds anything, so it never takes a
 /// version linked into it; a link that finds its directory gone makes it again.
-fn reclaim(root: &Path, dir: &Path, now: i64) -> Result<(), Fault> {
-    // § w8a4smsae@6ajk9
+fn reclaim(root: &Path, dir: &Path, now: i64, prune_empty: bool) -> Result<(), Fault> {
+    // § w8a4smsae@gm0rs
     let listed = versions(dir)?;
     if let [t] = listed[..] {
         let path = dir.join(version(t));
@@ -590,6 +590,8 @@ fn reclaim(root: &Path, dir: &Path, now: i64) -> Result<(), Fault> {
             return Ok(());
         }
         remove_version(&path)?;
+    } else if !listed.is_empty() || !prune_empty {
+        return Ok(());
     }
     prune(root, dir);
     Ok(())
@@ -599,9 +601,12 @@ fn reclaim(root: &Path, dir: &Path, now: i64) -> Result<(), Fault> {
 /// buried long enough with their empty parents; how many keys it buried. Every step is a link
 /// that may fail or a removal that may find nothing, so sweeps of several processes may overlap.
 fn sweep(root: &Path, now: i64) -> Result<usize, Fault> {
-    // § qf98sbvzj.a@84fqq
+    // § qf98sbvzj.a@dfk4a
     let mut dirs = Vec::new();
     key_dirs(root, true, &mut dirs)?;
+    // A writer stages its file before making its directories. Check after listing them:
+    // sweeping an empty directory on every pass could keep the first link from ever landing.
+    let prune_empty = fs::read_dir(root.join(TMP)).is_ok_and(|mut files| files.next().is_none());
     let mut buried = 0;
     // The deepest first, so a parent is tried once its children are gone.
     for dir in dirs.iter().rev() {
@@ -609,7 +614,7 @@ fn sweep(root: &Path, now: i64) -> Result<usize, Fault> {
             buried += 1;
         } else {
             clean(dir, now)?;
-            reclaim(root, dir, now)?;
+            reclaim(root, dir, now, prune_empty)?;
         }
     }
     Ok(buried)

@@ -8,6 +8,18 @@ A person writes the language they know, and an agent the ones it was trained on 
 
 - (a) A bug of a script keeps the class its language gives the error, and Luau, which has none, gives `LuauError`.
 
+## The type of a step
+
+Copying a type into three languages lets a script branch on a number where the worker gave it text. A run can outlive the worker that first answered it. The same check matters when the answer comes from history.
+
+**§ <a id="jykpjtmsh">jykpjtmsh</a> A kit derives a step's scalar signature from its Rust function and refuses a conflicting scalar declaration.**
+
+- (a) The runner checks scalar arguments before calling the step.
+
+- (b) The runner checks a scalar result in its JSON form before recording success and before giving a recorded value to a script.
+
+The `Contract` of a step covers strings, booleans, numbers, null and their optional forms. The application checks the meaning of a value, such as the range of a probability, and the shape of its own records.
+
 ## Where a script runs
 
 An engine of a language is a large program in C, and a flaw of one, reached by a script, would be a flaw of the worker. The first Luau runner was linked into the program, and needed a C++ compiler to build it. WebAssembly keeps an engine in a memory of its own.

@@ -323,17 +323,25 @@ impl Tongue {
     }
 
     /// The definition of a step, its signature read by [`Tongue::reads`].
-    fn step(self, name: &str, signature: &str) -> String {
+    fn step(self, name: &str, signature: Option<&str>) -> String {
         match self {
             #[cfg(feature = "javascript-runner")]
             Self::JavaScript => {
-                let (generic, given, value) = parts(signature).unwrap_or(ANY_OF_JAVASCRIPT);
+                let (generic, given, value) =
+                    signature.and_then(parts).unwrap_or(ANY_OF_JAVASCRIPT);
                 format!("  {name}{generic}({given}): Promise<{value}>;\n")
             }
             #[cfg(feature = "luau-runner")]
             Self::Luau => {
-                let of_any = parts(signature).unwrap_or(("", "...any", "any"));
-                let (generic, given, value) = of_any;
+                // The infallible definitions() must not advertise a callable method for a
+                // signature that script(), write_types() and check_types() refuse.
+                let (generic, given, value) = match signature {
+                    None => ("", "...any", "any"),
+                    Some(s) => match parts(s) {
+                        Some(parts) => parts,
+                        None => return format!("  {name}: never, -- invalid step signature\n"),
+                    },
+                };
                 format!(
                     "  {name}: {generic}({}) -> {value},\n",
                     after("self: Context", given)
@@ -341,7 +349,7 @@ impl Tongue {
             }
             #[cfg(feature = "python-runner")]
             Self::Python => {
-                let (_, given, value) = parts(signature).unwrap_or(ANY_OF_PYTHON);
+                let (_, given, value) = signature.and_then(parts).unwrap_or(ANY_OF_PYTHON);
                 format!(
                     "    def {name}({}) -> Future[{value}]: ...\n",
                     after("self", given)
@@ -375,12 +383,15 @@ impl Tongue {
     }
 
     /// Whether `signature` is that of a function: `(a: A) -> B`, or the same with `=>`.
-    pub(super) fn reads(self, signature: &str) -> bool {
-        // Luau has types of functions that this does not read, such as a name for one.
+    pub(super) fn reads(self, signature: &str, step: bool) -> bool {
+        // § d927pmp6q@3b5kj
+        // A global in Luau may name a function type. A method needs its parameters to add self.
         #[cfg(feature = "luau-runner")]
-        if self == Self::Luau {
+        if !step && self == Self::Luau {
             return true;
         }
+        #[cfg(not(feature = "luau-runner"))]
+        let _ = step;
         parts(signature).is_some()
     }
 
@@ -389,10 +400,10 @@ impl Tongue {
     pub(super) fn types<'a>(
         self,
         own: &str,
-        steps: impl Iterator<Item = (&'a str, &'a str)>,
+        steps: impl Iterator<Item = (&'a str, Option<&'a str>)>,
         functions: impl Iterator<Item = (&'a str, &'a str)>,
     ) -> String {
-        // § d927pmp6q@bpt0a
+        // § d927pmp6q@qg91w
         let steps: String = steps.map(|(name, s)| self.step(name, s)).collect();
         let functions: String = functions.map(|(name, s)| self.function(name, s)).collect();
         // The line that says so, in the comments of its language.
@@ -468,24 +479,40 @@ fn after(first: &str, rest: &str) -> String {
 }
 
 /// The types it is generic over, the parameters and the value of `<T>(a: A) -> B`.
-fn parts(signature: &str) -> Option<(&str, &str, &str)> {
+pub(super) fn parts(signature: &str) -> Option<(&str, &str, &str)> {
     let open = signature.find('(')?;
     let (generic, rest) = signature.split_at(open);
     if !generic.is_empty() && !(generic.starts_with('<') && generic.trim_end().ends_with('>')) {
         return None;
     }
-    let mut depth = 0;
+    let (mut depth, mut quote, mut escaped) = (0, None, false);
     let close = rest.find(|c| {
+        // A literal parameter type may itself contain parentheses.
+        if let Some(delimiter) = quote {
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == delimiter {
+                quote = None;
+            }
+            return false;
+        }
         depth += match c {
             '(' => 1,
             ')' => -1,
+            '"' | '\'' | '`' => {
+                quote = Some(c);
+                0
+            }
             _ => 0,
         };
         depth == 0
     })?;
     let value = rest[close + 1..].trim_start();
     let value = value.strip_prefix("->").or(value.strip_prefix("=>"))?;
-    Some((generic.trim_end(), rest[1..close].trim(), value.trim()))
+    let value = value.trim();
+    (!value.is_empty()).then(|| (generic.trim_end(), rest[1..close].trim(), value))
 }
 
 #[cfg(test)]

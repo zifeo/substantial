@@ -327,6 +327,12 @@ async fn a_patch_is_true_live_and_on_replay_and_false_in_an_older_history() {
 async fn a_patch_id_outside_the_rules_is_refused() {
     let env = Env::open(t0()).await.unwrap();
     let misnamed = Workflow::without_input("misnamed", |c| async move {
+        // § hbsrjm0w2.a@bwnrs
+        assert!(c.patched("charge.undo")? && c.patched("schedule.next")?);
+        assert!(matches!(
+            c.patched("substantial.fix"),
+            Err(Error::InvalidArgument(_))
+        ));
         Ok(match c.patched("Not a label") {
             Err(Error::InvalidArgument(m)) => m,
             other => format!("{other:?}"),
@@ -339,7 +345,7 @@ async fn a_patch_id_outside_the_rules_is_refused() {
         .unwrap();
     let run = env.start(&misnamed, ()).await.unwrap();
     let refused = run.result().await.unwrap();
-    // § hbsrjm0w2.a@kv3gq
+    // § hbsrjm0w2.a@rae1d
     assert!(
         refused.contains(r#"patch id "Not a label" is invalid"#),
         "{refused}"

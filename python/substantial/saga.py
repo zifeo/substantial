@@ -36,7 +36,7 @@ async def run_undos(shared: Shared, undos: run.Called.Undos) -> None:
 
 
 async def rollback(shared: Shared, reason: str) -> None:
-    # § zjw5cess8@dxzhe
+    # § zjw5cess8@m4m9s
     undos = shared.expect(run.Call(rollback=boundary.Empty()), "undos")
     await run_undos(shared, undos)
     # § one esrj9sk56.c@xmzv6
@@ -78,7 +78,7 @@ class Saga:
         if parent is not None:
             fields["parent"] = parent
         end = run.Call(saga_end=run.Call.SagaEnd(**fields))
-        # § ctp0q370t@pmy0r
+        # § ctp0q370t@r6vm2
         if failed:
             await run_undos(self._shared, self._shared.expect(end, "undos"))
         else:

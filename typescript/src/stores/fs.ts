@@ -501,8 +501,13 @@ async function prune(root: string, directory: string): Promise<void> {
  * The tombstone goes first: a create that read it links the version after it, which stays. A
  * directory goes only by `rmdir`, which fails while it holds anything, so it never takes a
  * version linked into it; a link that finds its directory gone makes it again. */
-async function reclaim(root: string, directory: string, now: number): Promise<void> {
-  // § w8a4smsae@tqvdn
+async function reclaim(
+  root: string,
+  directory: string,
+  now: number,
+  pruneEmpty: boolean,
+): Promise<void> {
+  // § w8a4smsae@5pz07
   const listed = await versions(directory);
   if (listed.length === 1) {
     const path = join(directory, version(listed[0] as number));
@@ -516,6 +521,8 @@ async function reclaim(root: string, directory: string, now: number): Promise<vo
     }
     if (!(buried && linked !== undefined && linked <= now - SUPERSEDED_KEPT_MS)) return;
     await removeVersion(path);
+  } else if (listed.length || !pruneEmpty) {
+    return;
   }
   await prune(root, directory);
 }
@@ -544,16 +551,22 @@ async function keyDirs(directory: string, top: boolean, out: string[]): Promise<
  * buried long enough with their empty parents; how many keys it buried. Every step is a link
  * that may fail or a removal that may find nothing, so sweeps of several processes may overlap. */
 async function sweep(root: string, now: number): Promise<number> {
-  // § qf98sbvzj.a@0nzvz
+  // § qf98sbvzj.a@9042k
   const directories: string[] = [];
   await keyDirs(root, true, directories);
+  // A writer stages its file before making its directories. Check after listing them:
+  // sweeping an empty directory on every pass could keep the first link from ever landing.
+  const pruneEmpty = await readdir(join(root, TMP)).then(
+    (files) => files.length === 0,
+    () => false,
+  );
   let buried = 0;
   // The deepest first, so a parent is tried once its children are gone.
   for (const directory of directories.reverse()) {
     if (await bury(root, directory, now, true)) buried += 1;
     else {
       await clean(directory, now);
-      await reclaim(root, directory, now);
+      await reclaim(root, directory, now, pruneEmpty);
     }
   }
   return buried;

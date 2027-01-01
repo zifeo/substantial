@@ -1,6 +1,6 @@
 [package]
 name = "guestbox"
-version = "0.8.1"
+version = "0.8.2"
 edition = "2024"
 rust-version = "1.98"
 license = "MPL-2.0"
@@ -8,7 +8,7 @@ repository = "https://github.com/zifeo/substantial"
 readme = "README.md"
 keywords = ["sandbox", "wasm", "javascript", "python", "lua"]
 categories = ["wasm", "virtualization"]
-exclude = ["guests/", "prepare/", "engines/"]
+include = ["/src/**", "/examples/**", "/tests/**", "/guests/luau-types/cases/**", "/README.md"]
 description = "Runs a script of an unknown author as a machine of turns, within bounds"
 
 [features]
@@ -27,10 +27,10 @@ cross = ["compile", "wasmtime/all-arch"]
 
 [dependencies]
 cpu-time = "1"
-guestbox-javascript = { version = "0.8.1", path = "engines/javascript", optional = true }
-guestbox-luau = { version = "0.8.1", path = "engines/luau", optional = true }
-guestbox-python = { version = "0.8.1", path = "engines/python", optional = true }
-guestbox-shell = { version = "0.8.1", path = "engines/shell", optional = true }
+guestbox-javascript = { version = "0.8.2", path = "engines/javascript", optional = true }
+guestbox-luau = { version = "0.8.2", path = "engines/luau", optional = true }
+guestbox-python = { version = "0.8.2", path = "engines/python", optional = true }
+guestbox-shell = { version = "0.8.2", path = "engines/shell", optional = true }
 rand_chacha = { version = "0.9", default-features = false }
 serde = { version = "1.0.229", features = ["derive"] }
 # Without `float_roundtrip`, a double may be read as its neighbor.

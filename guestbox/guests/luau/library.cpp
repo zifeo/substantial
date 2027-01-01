@@ -116,12 +116,12 @@ int failed(lua_State* L) {
     return 0;
 }
 
-/// `source(name, text)`: its function, or its error and the line of it.
+/// `source(name, text, check_entry?)`: its function, or its error and the line of it.
 int source(lua_State* L) {
     size_t n;
     const char* name = luaL_checkstring(L, 1);
     const char* text = luaL_checklstring(L, 2, &n);
-    return push_source(L, name, text, n);
+    return push_source(L, name, text, n, false, lua_toboolean(L, 3));
 }
 
 /// `line(thread, name)`: the innermost line of the source `name` where a thread is, or stopped. The one

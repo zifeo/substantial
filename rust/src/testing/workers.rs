@@ -14,7 +14,7 @@ use tokio::task::AbortHandle;
 use super::hold::{Held, Holding};
 use super::store::FaultStore;
 use super::world::World;
-use crate::clock::{Clock, Heartbeat, Late, Ready, Task};
+use crate::clock::{Clock, Heartbeat, Late, Ready, Task, Tick};
 use crate::error::{Error, Result};
 use crate::proto::boundary::v1::outcome::Outcome;
 use crate::proto::layout::v1::Time;
@@ -211,9 +211,9 @@ impl Incarnation {
         deadline: Option<i64>,
         heartbeat: Option<&Heartbeat>,
     ) -> Result<(), Late> {
-        // § vvp37rp40@fgpye
+        // § one vvp37rp40@5vgda, aym52h8ch@64g2y
         loop {
-            let silent = heartbeat.map(Heartbeat::silent_at);
+            let silent = heartbeat.map(|h| h.silent_at().millis());
             let at = [deadline, silent].into_iter().flatten().min();
             self.wait(std::slice::from_ref(&ready), at).await;
             if ready.ready() {
@@ -222,7 +222,9 @@ impl Incarnation {
             let now = self.world.time.now();
             match heartbeat {
                 Some(h) => {
-                    if let Some(late) = h.late(now, deadline) {
+                    if let Some(late) =
+                        h.late(Tick::from_millis(now), deadline.map(Tick::from_millis))
+                    {
                         return Err(late);
                     }
                 }

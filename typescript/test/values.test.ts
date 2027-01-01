@@ -1,6 +1,7 @@
 // The cap on a value's JSON (D1): refused before it reaches the core or the store.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { inputObject } from "../src/child.ts";
 import { createOn } from "../src/client.ts";
 import {
   type Context,
@@ -11,7 +12,7 @@ import {
   ValueTooLarge,
   workflow,
 } from "../src/mod.ts";
-import { MAX_VALUE } from "../src/proto.ts";
+import { encodeMessage, jsonText, MAX_VALUE } from "../src/proto.ts";
 import { MemoryStore } from "../src/stores/memory.ts";
 import { blockedBy, LONG, Recording, script, token } from "./helpers.ts";
 
@@ -96,10 +97,188 @@ const NOT_JSON = () => [
   new Array(2),
   { list: Object.assign([], { 1: "b" }) },
   { x: Number.NaN },
+  Object.defineProperty([0], "0", { value: Number.NaN, enumerable: false }),
+  Object.defineProperty({}, "toJSON", { value: () => ({ x: Number.NaN }) }),
+  Object.defineProperty([0], "0", {
+    get() {
+      throw Object.create(null);
+    },
+  }),
+  JSON.rawJSON("1e999"),
+  JSON.rawJSON('"\\ud800"'),
   { n: 2n ** 53n },
   "cut \ud83d",
   { "\ude00": 1 },
 ];
+
+test("raw JSON represents a primitive, subject to the same checks", () => {
+  const decoder = new TextDecoder();
+  for (const text of ["1", "false", "null", '"a"']) {
+    const x = JSON.rawJSON(text);
+    assert.equal(jsonText({ x }), `{"x":${text}}`);
+    assert.equal(decoder.decode(inputObject({ x })), `{"x":${text}}`);
+    assert.throws(() => inputObject(x), InvalidArgument);
+  }
+  assert.equal(decoder.decode(inputObject({ x: JSON.rawJSON("1.0") })), '{"x":1}');
+  for (const text of ["1e999", "9007199254740993", "1000000000000000000000", '"\\ud800"']) {
+    const x = JSON.rawJSON(text);
+    assert.throws(() => inputObject({ x }), InvalidArgument);
+    assert.throws(() => encodeMessage(x), InvalidArgument);
+  }
+});
+
+test("input validation never invokes a serialization hook, even in a diagnostic", () => {
+  const cyclic: unknown[] = [];
+  cyclic.push(cyclic);
+  let calls = 0;
+  const custom = Object.assign([], { toJSON: () => ++calls });
+  for (const bad of [1n, cyclic, custom]) assert.throws(() => inputObject(bad), InvalidArgument);
+  let text: string;
+  try {
+    Object.defineProperty(Object.prototype, "toJSON", { configurable: true, value: () => ++calls });
+    text = new TextDecoder().decode(inputObject(undefined));
+  } finally {
+    Reflect.deleteProperty(Object.prototype, "toJSON");
+  }
+  assert.equal(text, "{}");
+  assert.equal(calls, 0);
+});
+
+test("a raw string is well formed both as written and after parsing", () => {
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  for (const text of ['"\ud83d\\ude00"', '"\\ud83d\ude00"']) {
+    const x = JSON.rawJSON(text);
+    assert.throws(() => encodeMessage(x), InvalidArgument);
+    assert.throws(() => inputObject({ x }), InvalidArgument);
+  }
+  for (const text of ['"😀"', '"\\ud83d\\ude00"']) {
+    const x = JSON.rawJSON(text);
+    assert.equal(JSON.parse(decoder.decode(encodeMessage(x))), "😀");
+    assert.equal(decoder.decode(inputObject({ x })), '{"x":"😀"}');
+  }
+});
+
+test("hidden properties cannot bypass the checks on JSON values", () => {
+  for (const x of [
+    Object.defineProperty({}, "hidden", { value: undefined }),
+    Object.defineProperty([], "hidden", { value: Number.NaN }),
+    { [Symbol()]: undefined },
+  ]) {
+    assert.throws(() => inputObject({ x }), InvalidArgument);
+    assert.throws(() => encodeMessage(x), InvalidArgument);
+  }
+  const x = Object.defineProperty({ y: 2 }, "hidden", { value: 3 });
+  assert.equal(jsonText(x), '{"y":2}');
+  let calls = 0;
+  Object.defineProperty(x, "toJSON", {
+    get() {
+      calls++;
+      return () => ({});
+    },
+  });
+  assert.throws(() => encodeMessage(x), InvalidArgument);
+  assert.equal(calls, 0);
+});
+
+test("a hidden getter cannot rewrite an unchecked field or child", () => {
+  for (const encode of [inputObject, encodeMessage, jsonText]) {
+    const x = { list: new Array(1) };
+    Object.defineProperty(x, "hidden", {
+      get() {
+        x.list.length = 0;
+        return 0;
+      },
+    });
+    assert.throws(() => encode(x), /hole/);
+    assert.equal(x.list.length, 1);
+
+    const y: { n?: number } = {};
+    Object.defineProperty(y, "hidden", {
+      get() {
+        y.n = 7;
+        return 0;
+      },
+    });
+    y.n = Number.NaN;
+    assert.throws(() => encode(y), /NaN/);
+    assert.ok(Number.isNaN(y.n));
+    y.n = 2;
+    encode(y);
+    assert.equal(y.n, 2);
+  }
+});
+
+test("shrinking an array while reading it cannot hide a hole", () => {
+  for (const encode of [inputObject, encodeMessage, jsonText]) {
+    const list = new Array(1);
+    Object.defineProperty(list, "toJSON", {
+      get() {
+        list.length = 0;
+        return "text";
+      },
+    });
+    assert.throws(() => encode({ list }), /hole/);
+  }
+  const sparse: number[] = [];
+  Object.defineProperty(sparse, "1", {
+    configurable: true,
+    enumerable: true,
+    get() {
+      sparse.length = 0;
+      return 42;
+    },
+  });
+  assert.throws(() => inputObject({ sparse }), InvalidArgument);
+});
+
+test("a flat array below the cap is an input, a message and a step value", async () => {
+  const sub = await Substantial.create(`memory://wide-${token()}`);
+  const wide = workflow("wide", async (c: Context, input: { points: number[] }) => {
+    const points = await c.receive<number[]>("data");
+    return [input.points.length, points.length, (await c.step("copy", () => points)).length];
+  });
+  const count = 150_000;
+  const points = new Array<number>(count).fill(0);
+  const run = await sub.start(wide, { points });
+  await run.send("data", points);
+  await using _ = script(sub, [wide]);
+  assert.deepEqual(await run.result({ timeout: LONG }), [count, count, count]);
+});
+
+test("the encoder writes only the values it checked, without running toJSON", async () => {
+  const sub = await Substantial.create(`memory://strict-${token()}`);
+  const echo = workflow("echo", async (_c: Context, input: { x: unknown }) => input.x);
+  let calls = 0;
+  const custom = Object.defineProperty({}, "toJSON", {
+    value: () => {
+      calls++;
+      return null;
+    },
+  });
+  await assert.rejects(sub.start(echo, { x: [custom] }), InvalidArgument);
+  assert.equal(calls, 0);
+  const hidden = Object.defineProperty([0], "0", { value: 4, enumerable: false });
+  const once = {
+    get n() {
+      return calls++ === 0 ? 7 : Number.NaN;
+    },
+  };
+  await using _ = script(sub, [echo]);
+  const text = {
+    get toJSON() {
+      calls++;
+      return "text";
+    },
+  };
+  const run = await sub.start(echo, { x: [hidden, once, once, text] });
+  assert.deepEqual(await run.result({ timeout: LONG }), [
+    [4],
+    { n: 7 },
+    { n: 7 },
+    { toJSON: "text" },
+  ]);
+  assert.equal(calls, 2);
+});
 
 test("a value JSON cannot hold is refused, never written as another", async () => {
   const sub = await Substantial.create(`memory://values-${token()}`);

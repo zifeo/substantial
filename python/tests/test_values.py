@@ -277,6 +277,22 @@ async def test_a_double_comes_back_with_the_same_bits() -> None:
         _same(f"history's {event.kind}", given, event.data["value"])
 
 
+async def test_a_cycle_is_invalid_input_but_a_shared_value_is_valid() -> None:
+    @workflow
+    async def echo(c: Context, x: object) -> object:
+        return x
+
+    sub = await Substantial.create("memory://values-cycle")
+    cycle: dict[str, object] = {}
+    cycle["x"] = [cycle]
+    with pytest.raises(InvalidArgument, match="the input is not JSON"):
+        await sub.start(echo, cycle)
+    shared = {"value": 3}
+    async with script(sub, [echo]):
+        run = await sub.start(echo, {"x": [shared, shared]})
+        assert await run.result(timeout=LONG) == [shared, shared]
+
+
 async def test_an_input_whose_double_is_written_as_an_integer_past_2_53_is_refused() -> None:
     """The canonical JSON of 1e16 is an integer past 2^53 - 1, which no host writes again: the run
     that read it would block at its first call that carries it on."""

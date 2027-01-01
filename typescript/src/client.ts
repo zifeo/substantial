@@ -5,6 +5,7 @@ import { inputObject } from "./child.ts";
 import { type Imported, importedOf } from "./copies.ts";
 import { type Core, CoreModule } from "./core.ts";
 import { type Budget, effectiveBudget, type Prices } from "./cost.ts";
+import { bindEntity, type Entity, type EntityRef, type Methods } from "./entity.ts";
 import {
   ConfigError,
   type Failure,
@@ -236,6 +237,14 @@ export class Substantial {
     this.#metering = metering;
   }
 
+  /** Bind a business key. No storage request until the first operation. */
+  entity<S, C extends Methods<S>, Q extends Methods<Readonly<S>>>(
+    definition: Entity<S, C, Q>,
+    key: string,
+  ): EntityRef<C, Q> {
+    return bindEntity(this.#store, definition, key);
+  }
+
   /** Creates the namespace the store URL names, or opens it if it exists. */
   static async create(url: string, options: OpenOptions = {}): Promise<Substantial> {
     onlyOptions(options, ["credentials", "prices", "observe"], "create", ConfigError);
@@ -336,11 +345,11 @@ export class Substantial {
     options: StartOptions,
     upgrade: boolean,
   ): Promise<{ run: Run<O>; versioned?: plan.Started_Versioned }> {
-    // § bxb0ygj7m@jn158
+    // § bxb0ygj7m@3nrkg
     if (!(workflow instanceof Workflow)) {
       throw new InvalidArgument(`start takes a workflow, not ${workflow}`);
     }
-    // § one h8wg39cct.a@2dn2r
+    // § one h8wg39cct.a@g2273
     const json = inputObject(input);
     onlyOptions(options, ["id", "budget", "message"], "start");
     checkKey("workflow name", workflow.name);
@@ -397,6 +406,7 @@ export class Substantial {
     onlyOptions(message, ["name", "value", "id"], "message");
     const id = message.id === undefined ? undefined : checkKey("message id", message.id);
     const ord = this.#host.ulid(Number(at.ms));
+    // § h8wg39cct.a@bksrf
     return create(plan.StartMessageSchema, {
       name: checkSentName(message.name),
       value: jsonValue(encodeMessage(message.value)),
@@ -463,7 +473,7 @@ export class Substantial {
       }
     }
     // § end ey8zhz0kq.b
-    // § ey8zhz0kq.a@nw34p
+    // § ey8zhz0kq.a@nmd94
     const { run, versioned } = await this.#start(workflow, undefined, { id }, true);
     // § sfzkmddwj@2f5km
     if (versioned !== undefined) {

@@ -26,16 +26,18 @@ class Heartbeat:
     heartbeat, or at its start."""
 
     timeout_ms: int | None
-    beat: int
+    beat: float
 
-    def silent_at(self) -> int | None:
+    def silent_at(self) -> float | None:
         """When the attempt is silent for too long, unless it beats again before."""
         return None if self.timeout_ms is None else self.beat + self.timeout_ms
 
-    def late(self, now: int, deadline: int | None) -> Late | None:
+    def late(self, now: float, deadline: float | None) -> Late | None:
         """Whether an attempt of `deadline` is late at `now`, its timeout first."""
+        # § one aym52h8ch@1cfjx
         if deadline is not None and now >= deadline:
             return "timeout"
+        # § vvp37rp40@zf011
         silent = self.silent_at()
         return "silent" if silent is not None and now >= silent else None
 
@@ -46,9 +48,10 @@ class Clock:
     def now(self) -> layout.Time:
         return now()
 
-    def elapsed(self) -> int:
+    def elapsed(self) -> float:
         """Monotonic milliseconds, for durations a step of the wall clock must not change."""
-        return time.monotonic_ns() // 1_000_000
+        # Rounding the two instants separately could expire a 1 ms timeout almost at once.
+        return time.monotonic_ns() / 1_000_000
 
     def seconds(self) -> float:
         """Monotonic seconds, for the durations an observer is told."""
@@ -79,27 +82,21 @@ class Clock:
     ) -> run.Outcome | Late:
         """Runs one attempt of the step `name`; `Late` when its timeout or its heartbeat timeout
         passed first."""
-        if heartbeat.timeout_ms is not None:
-            return await self._watched(body, timeout_ms, heartbeat)
-        # § aym52h8ch@x5b2w
-        timeout = asyncio.timeout(None if timeout_ms is None else timeout_ms / 1000)
-        try:
-            # § one v4n6ja42e.a@hnt16
-            async with timeout:
-                return await body()
-        except TimeoutError:
-            if timeout.expired():
-                return "timeout"
-            raise
-
-    async def _watched(
-        self, body: Attempt, timeout_ms: int | None, heartbeat: Heartbeat
-    ) -> run.Outcome | Late:
-        """An attempt that also ends once its heartbeat timeout passed since its last heartbeat."""
-        # § vvp37rp40@r0f20
+        # § aym52h8ch@dwqwn
+        if timeout_ms is None and heartbeat.timeout_ms is None:
+            return await body()
+        # A body may catch cancellation. Decide the outcome before interrupting it.
         deadline = None if timeout_ms is None else self.elapsed() + timeout_ms
-        task = asyncio.ensure_future(body())
+
+        # § one vvp37rp40@45sqv
+        async def timed() -> run.Outcome | Late:
+            # Record when the body finishes, even if the loop cannot run its timer on time.
+            outcome = await body()
+            return heartbeat.late(self.elapsed(), deadline) or outcome
+
+        task = asyncio.create_task(timed())
         try:
+            # § vvp37rp40@c3vhg
             while True:
                 at = min(t for t in (deadline, heartbeat.silent_at()) if t is not None)
                 left = max(at - self.elapsed(), 0) / 1000
@@ -111,6 +108,7 @@ class Clock:
                     return late
         finally:
             # Abandoned, late or cancelled: interrupted at its `await`, as past a timeout.
+            # § one v4n6ja42e.a@1erhf
             if not task.done():
                 task.cancel()
 

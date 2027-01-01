@@ -128,7 +128,75 @@ static PyObject *print(PyObject *self, PyObject *text) {
     Py_RETURN_NONE;
 }
 
-static PyMethodDef methods[] = {{"function", function, METH_O, NULL}, {"print", print, METH_O, NULL}, {0}};
+// A value such as None carries no source location. Only during a check, remember which
+// assignment actually ran, including a replacement or deletion of an earlier main.
+// § cyfygr4fc@5ymrr
+static int entry_line;
+static PyObject *entry_file;
+
+static bool is_main(PyObject *key) {
+    return key && PyUnicode_Check(key) && PyUnicode_CompareWithASCIIString(key, "main") == 0;
+}
+
+// A watcher runs before the change. Inspect only existing keys, without calling Python.
+static bool has_main(PyObject *dict) {
+    Py_ssize_t pos = 0;
+    PyObject *key;
+    while (PyDict_Next(dict, &pos, &key, NULL))
+        if (is_main(key)) return true;
+    return false;
+}
+
+static int binding(PyDict_WatchEvent event, PyObject *dict, PyObject *key, PyObject *value) {
+    if (PyErr_Occurred()) return 0;
+    if (event == PyDict_EVENT_CLEARED) {
+        if (!has_main(dict)) return 0;
+    } else if (event == PyDict_EVENT_CLONED) {
+        if (!has_main(key)) return 0;
+    } else if (!is_main(key)) return 0;
+
+    // An import or exec can set main. Its own line is not a line of the script.
+    PyFrameObject *frame = PyThreadState_GetFrame(PyThreadState_Get());
+    while (frame) {
+        PyCodeObject *code = PyFrame_GetCode(frame);
+        PyObject *globals = PyFrame_GetGlobals(frame);
+        bool own = globals == dict && PyUnicode_Equal(code->co_filename, entry_file);
+        Py_DECREF(globals);
+        Py_DECREF(code);
+        if (own) entry_line = PyFrame_GetLineNumber(frame);
+        PyFrameObject *back = own ? NULL : PyFrame_GetBack(frame);
+        Py_DECREF(frame);
+        frame = back;
+    }
+    return PyErr_Occurred() ? -1 : 0;
+}
+
+static PyObject *check_entry(PyObject *self, PyObject *args) {
+    PyObject *dict, *file, *load;
+    if (!PyArg_ParseTuple(args, "O!UO", &PyDict_Type, &dict, &file, &load)) return NULL;
+    int id = PyDict_AddWatcher(binding);
+    if (id < 0) return NULL;
+    if (PyDict_Watch(id, dict) < 0) {
+        PyDict_ClearWatcher(id);
+        return NULL;
+    }
+    entry_line = 0;
+    entry_file = file;
+    PyObject *result = PyObject_CallNoArgs(load);
+    PyDict_Unwatch(id, dict);
+    PyDict_ClearWatcher(id);
+    entry_file = NULL;
+    if (!result) return NULL;
+    Py_DECREF(result);
+    return PyLong_FromLong(entry_line);
+}
+// § end cyfygr4fc
+
+static PyMethodDef methods[] = {
+    {"function", function, METH_O, NULL},
+    {"print", print, METH_O, NULL},
+    {"check_entry", check_entry, METH_VARARGS, NULL},
+    {0}};
 static PyModuleDef definition = {PyModuleDef_HEAD_INIT, "_guestbox", NULL, -1, methods};
 static PyMODINIT_FUNC guestbox_module(void) { return PyModule_Create(&definition); }
 

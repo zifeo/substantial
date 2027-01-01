@@ -7,6 +7,32 @@ import { instance, load, Trap } from "../luau/drive.mjs";
 const guest = load(process.env.GUEST);
 const calls = ["double", "slow", "fails", "sleep"];
 const named = { name: "flow.py", calls };
+
+test("the check names the last binding of main, or the end if it never existed", () => {
+  for (const [source, line] of [
+    ["main = 1\n# main = 2\n", 1],
+    ["async def main(host, input): pass\nmain = 1\nif False:\n    main = 2", 2],
+    ["if True:\n    globals()['main'] = None\nx = 1", 2],
+    ["main = 1\ndel main\nx = 1", 2],
+    ["async def main(host, input): pass\nglobals().clear()\n# end", 2],
+    ["main = 1\nglobals().clear()\nglobals().update({'main': 2})\n# end", 3],
+    ["main = 1\nglobals().clear()\nglobals().update({'other': 2})\n# end", 2],
+    ["exec('\\n\\nmain = 1')\n# end", 1],
+    ["def change():\n    global main\n    main = 1\nchange()", 3],
+    ["# main = 1\r\nx = 1\r", 3],
+  ]) {
+    const turn = instance(guest).start(source, null, { ...named, check: true });
+    assert.equal(turn.end.Failed.error.line, line, source);
+  }
+});
+
+test("a module changing main is reported at the import in the script", () => {
+  const source = "\nimport own\n# end";
+  const check = (own) => instance(guest).start(source, null, { ...named, modules: { own }, check: true }).end;
+  assert.equal(check("import script\n\n\nscript.main = 1").Failed.error.line, 2);
+  assert.deepEqual(check("import script\nasync def main(host, input): pass\nscript.main = main"), { Done: null });
+});
+
 const main = (body, top = "") => `import asyncio\n${top}\nasync def main(host, input):\n${body.replace(/^/gm, "    ")}`;
 
 /** Runs a script to its end, its calls answered in turn. */

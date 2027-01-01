@@ -48,7 +48,15 @@ A small change, a fix in one branch, does not need a version when the code can t
 
 **§ <a id="hbsrjm0w2">hbsrjm0w2</a> `c.patched(id)` is true when the run first reaches it live and at every replay of a history that recorded it, and false at a replay of a history recorded before the code asked.**
 
-- (a) An `id` outside the rules of a step name, or reserved, raises `InvalidArgument`.
+A patch identifies a branch of the history. It never identifies a step or an undo, so a name those take, such as `schedule.next` or `charge.undo`, can still mark a branch (I-5).
+
+- (a) A patch `id` outside `[A-Za-z0-9._-]{1,128}` or starting with `substantial.` raises `InvalidArgument`.
+
+## Declaring a workflow or a step
+
+In Python, applying a decorator by hand must keep the safeguards of the decorated function, including its budget or its undo (I-5, I-6).
+
+**§ <a id="cdcy5jsgf">cdcy5jsgf</a> Python applies the same options to a workflow or step declared by passing the function directly as to one declared with a decorator.**
 
 ## One core, three languages
 

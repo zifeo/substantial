@@ -51,6 +51,20 @@ fn each_script_starts_from_what_the_prelude_left() {
 }
 
 #[test]
+fn the_line_of_a_failure_is_kept_when_fail_is_a_callback() {
+    let prelude = "export default (host, {fail}) => fail";
+    let guest = guest("javascript").with_prelude(prelude).unwrap();
+    let source = "export default fail => {\n  [new TypeError('bad')].forEach(fail);\n}";
+    let ran = run_in(
+        &guest,
+        &script("flow.js", source, &Value::Null),
+        LIMITS,
+        World::default(),
+    );
+    assert_eq!(ran.error().line, Some(2));
+}
+
+#[test]
 fn another_prelude_takes_the_place_of_the_first() {
     let (language, first, ..) = LANGUAGES[0];
     let guest = guest(language).with_prelude(first).unwrap();

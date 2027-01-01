@@ -146,14 +146,17 @@
     const line = from < 0 ? NaN : parseInt(stack.slice(from + file.length + 1), 10);
     return Number.isNaN(line) ? null : line;
   };
-  // § one vzwgkqdvr@qfy3d
-  const fail = (e) => {
+  // § one vzwgkqdvr@13e21
+  const failAt = (e, line) => {
     if (end !== null) return;
     const isError = e instanceof Error;
     const kind = isError ? String(e.name) : "Error", message = isError ? String(e.message) : shown(e);
     const id = isError ? callOf(e) : null;
-    end = `{"Failed":{"call":${id},"error":${write({ kind, message, line: lineOf(e) })}}}`;
+    end = `{"Failed":{"call":${id},"error":${write({ kind, message, line: line ?? lineOf(e) })}}}`;
   };
+  // A callback may be passed extra arguments unrelated to the error.
+  // § one vzwgkqdvr@akfmw
+  const fail = (e) => failAt(e);
   const enter = async (ready) => {
     try {
       await ready?.();
@@ -188,14 +191,19 @@
       }
       return { name: file, source: start.source, modules: start.modules ?? {}, check: checks };
     },
-    run(evaluated, module) {
+    run(evaluated, module, entryLine) {
       enter(async () => {
         await evaluated;
         main = module.default;
-        if (typeof main !== "function") throw new TypeError("the script exports no default function");
+        // § one cyfygr4fc@pk6pe, vzwgkqdvr@pt2wy
+        if (typeof main !== "function") {
+          const missing = new TypeError("the script exports no default function");
+          if (!checks) throw missing;
+          failAt(missing, entryLine);
+        }
       });
     },
-    // § one aqwp37e26@ta6tf
+    // § one aqwp37e26@4qv00
     again(text) {
       for (const id in waiting) delete waiting[id];
       end = null;
@@ -216,7 +224,7 @@
       if (!waits) return;
       delete waiting[id];
       if ("Ok" in result) return waits.resolve(result.Ok);
-      // § one vzwgkqdvr.b@ccewm
+      // § one vzwgkqdvr.b@j00tr
       waits.reject(new Failure(result.Err, id));
     },
     // Whether something an embedder's prelude does as the script rests lets it go on.

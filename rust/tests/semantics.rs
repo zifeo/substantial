@@ -174,10 +174,15 @@ async fn handle_all_sees_past_messages_in_arrival_order() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn reserved_names_are_refused_to_a_client_send_and_a_step() {
     let stepper = Workflow::without_input("stepper", |c| async move {
-        let refused = c
-            .step("substantial.charge", || async { Ok::<_, Error>(()) })
-            .await;
-        Ok(matches!(refused, Err(Error::InvalidArgument(e)) if e.contains("reserved")))
+        for name in ["substantial.charge", "charge.undo"] {
+            let refused = c.step(name, || async { Ok::<_, Error>(()) }).await;
+            if !matches!(refused, Err(Error::InvalidArgument(e)) if e.contains("reserved")) {
+                return Ok(false);
+            }
+        }
+        c.step("charge.undone", || async { Ok::<_, Error>(()) })
+            .await?;
+        c.receive::<bool>("charge.undo").await
     });
     for ns in namespaces() {
         let sub = internal::create(ns.store).await.unwrap();
@@ -186,6 +191,7 @@ async fn reserved_names_are_refused_to_a_client_send_and_a_step() {
             Err(Error::InvalidArgument(e)) => assert!(e.contains("reserved"), "{}: {e}", ns.name),
             other => panic!("{}: {other:?}", ns.name),
         }
+        run.send("charge.undo", true).await.unwrap();
         let worker = script(&sub, &stepper).start().unwrap();
         let refused: bool = run.result().timeout(LONG).await.unwrap();
         assert!(refused, "{}", ns.name);

@@ -61,5 +61,11 @@ export function checkStepName(value: unknown): string {
     );
   }
   // § end px8dv58y7.c
+  // § one px8dv58y7.d@vymgf
+  if (name.endsWith(".undo")) {
+    throw new InvalidArgument(
+      `step name ${JSON.stringify(name)} ends with .undo, which is reserved`,
+    );
+  }
   return name;
 }

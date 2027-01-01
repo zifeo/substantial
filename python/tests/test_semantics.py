@@ -227,23 +227,22 @@ async def test_reserved_and_invalid_names_are_refused_in_a_workflow(store: Store
 
 
 async def test_reserved_names_are_refused_to_a_client_send_and_a_step(store: Store) -> None:
-    with pytest.raises(InvalidArgument, match="reserved"):
-
-        @step(name="substantial.charge")
-        async def reserved() -> None: ...
+    for name in ("substantial.charge", "charge.undo"):
+        with pytest.raises(InvalidArgument, match="reserved"):
+            step(name=name)(lambda: None)
 
     @workflow
     async def stepper(c: Context) -> bool:
-        try:
-            c.step("substantial.charge", lambda: None)
-        except InvalidArgument:
-            return True
-        return False
+        for name in ("substantial.charge", "charge.undo"):
+            with pytest.raises(InvalidArgument, match="reserved"):
+                c.step(name, lambda: None)
+        return await c.step("charge.undone", lambda: True) and await c.receive("charge.undo")
 
     sub = await Substantial._create(store)
     run = await sub.start(stepper)
     with pytest.raises(InvalidArgument, match="reserved"):
         await run.send("substantial.cancel", "forged")
+    await run.send("charge.undo", True)
     async with script(sub, [stepper]):
         assert await run.result(timeout=LONG) is True
 

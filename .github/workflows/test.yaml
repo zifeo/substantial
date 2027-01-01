@@ -121,6 +121,35 @@ jobs:
         run: git diff --exit-code guestbox
       - *sccache-save
 
+  guestbox-sdks:
+    needs: engines
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+      - uses: actions/checkout@v7
+      - *engines-restore
+      - uses: jdx/mise-action@v5
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: rust node python uv
+      - run: python dev/set-version.py --check "$(node -p 'require("./package.json").version')"
+      - run: cargo test --locked --manifest-path guestbox/fs/Cargo.toml
+      - name: Test the Python extension
+        run: |
+          uv venv
+          source .venv/bin/activate
+          uv pip install maturin==1.17.1
+          maturin develop --locked --manifest-path guestbox/python/Cargo.toml
+          python guestbox/python/test_guestbox.py
+      - name: Test the WebAssembly host on Node
+        run: |
+          cargo install --locked wasm-bindgen-cli --version 0.2.131
+          npm ci
+          npm --prefix guestbox/typescript run build
+          npm --prefix guestbox/typescript test
+
   # The gate of the laws: pre-commit runs Silcrow's commit hook, but not its pre-push one, which
   # reads the refs git writes on stdin. Compares against the target, whose history it reads.
   silcrow:
@@ -142,7 +171,7 @@ jobs:
           jq -r '.findings[].text' "$RUNNER_TEMP/silcrow.json"
           jq -r '.counts | "\(.errors) error(s), \(.warnings) warning(s), \(.drafts) draft(s)"' "$RUNNER_TEMP/silcrow.json"
           [ "$status" -eq 0 ]
-          jq -e '.counts | .warnings == 0 and .drafts == 0' "$RUNNER_TEMP/silcrow.json" > /dev/null
+          jq -e -f dev/silcrow-gate.jq "$RUNNER_TEMP/silcrow.json" > /dev/null
 
   rust:
     needs: engines
@@ -331,10 +360,12 @@ jobs:
       - run: docker compose -f dev/compose.yaml up -d --wait
       - run: npm ci
       - name: Install every dependency at its floor
-        run: >-
-          npm install --no-save $(node -p "const p = require('./package.json');
+        run: |
+          floors="$(node -p "const p = require('./package.json');
           Object.entries({ ...p.dependencies, ...p.peerDependencies })
-          .map(([name, range]) => name + '@' + range.match(/[0-9]+[.][0-9]+[.][0-9]+/)[0]).join(' ')")
+          .map(([name, range]) => name + '@' + range.match(/[0-9]+[.][0-9]+[.][0-9]+/)[0]).join(' ')")"
+          read -ra packages <<< "$floors"
+          npm install --no-save "${packages[@]}"
       - name: Show the versions installed
         run: >-
           node -p "['@aws-sdk/client-s3', '@redis/client', 'pg', '@bufbuild/protobuf', 'canonicalize']

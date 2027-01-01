@@ -30,7 +30,7 @@ pub(crate) fn input_object(input: impl Serialize) -> Result<Vec<u8>> {
         |e: &dyn fmt::Display| Error::InvalidArgument(format!("the input is not JSON: {e}"));
     // § aaev3rs1q@py4hq
     check(&input, true).map_err(|e| not_json(&e))?;
-    // Strict: with `serde_json/arbitrary_precision`, `check` sees an integer as a string.
+    // Keep strict encoding as a second check at the point canonical numbers are written.
     let bytes = serde_jcs::strict::to_vec(&input).map_err(|e| not_json(&e))?;
     // § end aaev3rs1q
     match bytes.as_slice() {

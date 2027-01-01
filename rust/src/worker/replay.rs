@@ -252,7 +252,7 @@ async fn drive(
     let told: Arc<dyn Ready> = inbox.clone();
     let mut arrived = Arrived::default();
     loop {
-        // § k3zma9hjs@xsjwg
+        // § k3zma9hjs@n9kmc
         // The error of the code that is no end, once it met one.
         let mut bug = code_failure(&shared, &mut code);
         if let Some(future) = code.as_mut()
@@ -275,7 +275,7 @@ async fn drive(
             // commits the end it made itself. Dropping the future and the attempts in flight
             // stops the code where it is.
             code = None;
-            // § v4n6ja42e.a@9jmsz
+            // § v4n6ja42e.a@gzshb
             attempts = Tasks::default();
             while attempted.pop().is_some() {}
             // § end v4n6ja42e.a
@@ -285,7 +285,7 @@ async fn drive(
             if host.clock.checks_only() {
                 return Ok(Some(block(host, events, workflow, &shared, error).await));
             }
-            // § one esrj9sk56.f@a9sje
+            // § esrj9sk56.f@rgjn5
             // What the steps did is recorded before the core blocks the run, which `next` tells.
             while let Some(done) = attempted.pop() {
                 let (call, attempt, outcome, charges) =
@@ -315,7 +315,7 @@ async fn drive(
             Some(other) => return Err(Error::Protocol(format!("{other:?} without a commit"))),
         }
         let next = shared.next();
-        // § awhhtbr5n.b@qxx5t
+        // § awhhtbr5n.b@6pe2k
         if host.clock.checks_only() {
             let diverged = shared.divergence().or_else(|| match &next {
                 Err(Error::NonDeterminism(m)) => Some(m.clone()),
@@ -336,7 +336,7 @@ async fn drive(
         // § end awhhtbr5n.b
         match next? {
             Next::Resolve(r) => {
-                // § v4n6ja42e.d@pc8sy
+                // § v4n6ja42e.d@svyvk
                 if let Some(attempt) = flying.remove(&r.call) {
                     attempt.abort();
                 }
@@ -350,7 +350,7 @@ async fn drive(
                 })?;
                 let timeout = e.timeout_ms.map(Duration::from_millis);
                 let (clock, done) = (host.clock.clone(), attempted.clone());
-                // § yp7fv5sa7.a@9pftz
+                // § yp7fv5sa7.a@vbgxg
                 let observed = Attempted {
                     host: host.clone(),
                     events: events.clone(),
@@ -362,16 +362,18 @@ async fn drive(
                 };
                 // § end yp7fv5sa7.a
                 let label = step.key.clone();
-                let task = host
-                    .clock
-                    .spawn(format_args!("attempt of {label}"), async move {
-                        let running = LiveAttempt::new(step.key.clone(), clock.clone());
+                let task = host.clock.spawn(
+                    format_args!("attempt of {label}"),
+                    // § one cvnf47vy8@r0yhb, vvp37rp40@1ay6s, yp7fv5sa7.a@db7ez
+                    async move {
+                        let heartbeat = step.heartbeat.map(|t| Heartbeat::new(t, clock.tick()));
+                        let running =
+                            LiveAttempt::new(step.key.clone(), clock.clone(), heartbeat.clone());
                         let abandon = running.abandon_on_drop();
-                        let heartbeat = step.heartbeat.map(|timeout| Heartbeat {
-                            timeout,
-                            beat: running.beats(),
-                        });
-                        let body = with_attempt(running.clone(), (step.body)()).map(outcome);
+                        // The factory itself can charge, heartbeat or read the attempt key.
+                        let body =
+                            with_attempt(running.clone(), async move { (step.body)().await })
+                                .map(outcome);
                         let body = Box::pin(body);
                         let attempt =
                             clock.attempt(&step.name, &step.key, body, timeout, heartbeat);
@@ -380,15 +382,15 @@ async fn drive(
                                 abandon.ended();
                                 outcome
                             }
-                            // § one v4n6ja42e@kgmb1
+                            // § one v4n6ja42e@zykp6, aym52h8ch@q5bs5
                             Ok(Err(Late::Timeout)) => timed_out(timeout),
                             Ok(Err(Late::Silent)) => silent(step.heartbeat),
                             Err(panic) => return done.push(Err(panicked(&*panic))),
                         };
                         observed.end(attempt_outcome(&ended, e.attempt, step.max_attempts));
-                        // § cvnf47vy8@v4jfd
                         done.push(Ok((e.call, e.attempt, ended, running.charges())));
-                    });
+                    },
+                );
                 flying.insert(e.call, task.aborter());
                 attempts.push(task);
             }
@@ -466,10 +468,10 @@ async fn drive(
                 let signals = [attempted.clone() as Arc<dyn Ready>, told.clone()];
                 host.clock.wait(&signals, wait.until).await;
             }
-            // § one qj5m7n52w@p952m
+            // § one qj5m7n52w@cbfvg
             Next::Idle(idle) if !lingers => return Ok(Some(replay_end::End::Idle(idle))),
             Next::Idle(idle) => {
-                // § nq3jsk76s@dtbra
+                // § nq3jsk76s@x3t8n
                 report.ended(workflow, replay_end::End::Idle(idle), true);
                 // Kept while paused, the messages of a cancel go to the run machine once it
                 // resumed, with those of the suspension's commit: a resume may not carry them,

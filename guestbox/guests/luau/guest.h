@@ -33,8 +33,9 @@ void add_text(std::string& out, const char* at, size_t n);
 // source.cpp
 
 /// Pushes the function of a source, or the text and the line of its error: 1 or 2 values. One of
-/// `ours` walks tables as Luau does, and the errors it raises name no line of it.
-int push_source(lua_State* L, const char* name, const char* at, size_t n, bool ours = false);
+/// `ours` walks tables as Luau does, and the errors it raises name no line of it. A check of the
+/// entry tells the prelude which return supplied it.
+int push_source(lua_State* L, const char* name, const char* at, size_t n, bool ours = false, bool check_entry = false);
 
 // library.cpp
 

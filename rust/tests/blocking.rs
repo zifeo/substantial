@@ -78,9 +78,10 @@ async fn an_error_of_the_code_blocks_the_run_until_a_fix() {
     assert_eq!(info.due_at, Some(env.now() + seconds(1)));
     // § end hzew2nw4v
     let history = run.history().await.unwrap();
-    // § one esrj9sk56.f@0x6mg
+    // § esrj9sk56.f@095v0
     let kinds: Vec<_> = history.iter().map(|e| e.kind.as_str()).collect();
     assert_eq!(kinds, ["step"], "recorded before the block");
+    // § end esrj9sk56.f
     let blocked = told.lock().unwrap().clone();
     assert_eq!(
         blocked,
@@ -90,7 +91,7 @@ async fn an_error_of_the_code_blocks_the_run_until_a_fix() {
             error,
         }]
     );
-    // § yp7fv5sa7@ex7ks
+    // § yp7fv5sa7@y0fpj
     assert_eq!(*ends.lock().unwrap(), ["blocked"]);
     env.advance(seconds(1)).await.unwrap();
     let [info] = <[RunInfo; 1]>::try_from(listed(&env, &broken).await).unwrap();

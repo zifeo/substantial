@@ -119,9 +119,9 @@ runner! {
 
 #[cfg(not(target_family = "wasm"))]
 pub use client::{
-    Apart, ApartEvent, Change, Changes, Create, Gap, Held, HistoryEvent, Imported, Message, Open,
-    ResultWait, RetryRun, Run, RunInfo, RunStatus, ScheduleRun, SendMessage, Settled, StartRun,
-    Substantial, Trial, WaitingOn, WorkerBuilder,
+    Apart, ApartEvent, Change, Changes, Create, Entity, EntityRef, Gap, Held, HistoryEvent,
+    Imported, Message, Open, ResultWait, RetryRun, Run, RunInfo, RunStatus, ScheduleRun,
+    SendMessage, Settled, StartRun, Substantial, Trial, WaitingOn, WorkerBuilder, entity,
 };
 #[cfg(not(target_family = "wasm"))]
 pub use cost::{Amount, Prices};

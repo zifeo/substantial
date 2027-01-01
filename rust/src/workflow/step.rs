@@ -2,7 +2,7 @@
 
 use std::future::{Future, IntoFuture};
 use std::marker::PhantomData;
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -14,7 +14,7 @@ use super::context::{Context, value};
 use super::schedule::RESERVED_STEP;
 use super::scheduler::{CallFuture, StepBody, StepSpec, Undo};
 use super::{Retry, decode};
-use crate::clock::Clock;
+use crate::clock::{Clock, Heartbeat};
 use crate::error::{Error, Failure, Result};
 use crate::names::check_step_name;
 use crate::proto::boundary::v1::{self as b, call::Call};
@@ -28,19 +28,17 @@ pub(crate) struct LiveAttempt {
     key: String,
     charges: Arc<Mutex<Vec<Amount>>>,
     clock: Clock,
-    /// The clock's `elapsed` at the last heartbeat, or at the attempt's start.
-    beat: Arc<AtomicI64>,
+    heartbeat: Option<Heartbeat>,
     abandoned: Arc<AtomicBool>,
 }
 
 impl LiveAttempt {
-    pub(crate) fn new(key: String, clock: Clock) -> Self {
-        let beat = Arc::new(AtomicI64::new(clock.elapsed()));
+    pub(crate) fn new(key: String, clock: Clock, heartbeat: Option<Heartbeat>) -> Self {
         Self {
             key,
             charges: Arc::default(),
             clock,
-            beat,
+            heartbeat,
             abandoned: Arc::default(),
         }
     }
@@ -50,11 +48,6 @@ impl LiveAttempt {
     /// of `step_blocking` holds the attempt still, and reads the mark at its next heartbeat.
     pub(crate) fn abandon_on_drop(&self) -> Abandon {
         Abandon(Some(self.abandoned.clone()))
-    }
-
-    /// The clock's `elapsed` at the attempt's last heartbeat, or at its start.
-    pub(crate) fn beats(&self) -> Arc<AtomicI64> {
-        self.beat.clone()
     }
 
     /// What the attempt charged, in call order.
@@ -107,16 +100,21 @@ pub fn step_key() -> String {
 ///
 /// Outside a step attempt, as `step_key`.
 pub fn heartbeat() -> Result<()> {
-    // § vvp37rp40.a@wd7sb
-    let beat = |a: &LiveAttempt| a.beat.store(a.clock.elapsed(), Ordering::SeqCst);
+    // § vvp37rp40.a@jz5q6
+    let beat = |a: &LiveAttempt| {
+        if a.abandoned.load(Ordering::SeqCst)
+            || a.heartbeat
+                .as_ref()
+                .is_some_and(|h| !h.beat(a.clock.tick()))
+        {
+            // § vvp37rp40.c@nzweb
+            return Err(Error::Abandoned);
+        }
+        Ok(())
+    };
     ATTEMPT
         .try_with(beat)
-        .expect("heartbeat is called inside a step");
-    if ATTEMPT.with(|a| a.abandoned.load(Ordering::SeqCst)) {
-        // § vvp37rp40.c@gw2hv
-        return Err(Error::Abandoned);
-    }
-    Ok(())
+        .expect("heartbeat is called inside a step")
 }
 
 /// Adds `nano` nano-units of `currency` to the charges of the step attempt running, recorded with
@@ -127,6 +125,7 @@ pub fn heartbeat() -> Result<()> {
 ///
 /// Outside a step attempt, as `step_key`.
 pub fn charge(currency: &str, nano: u64) -> Result<()> {
+    // § cvnf47vy8@m0bcx
     let charges = ATTEMPT
         .try_with(|a| a.charges.clone())
         .expect("charge is called inside a step");
@@ -138,7 +137,6 @@ pub fn charge(currency: &str, nano: u64) -> Result<()> {
         )));
     }
     // § end cvnf47vy8.a
-    // § cvnf47vy8@m0bcx
     charges.lock().expect("never poisoned").push(Amount {
         currency: currency.to_owned(),
         nano,
@@ -233,7 +231,7 @@ impl Context {
         self.step(name, move || {
             let f = f.clone();
             async move {
-                // § v4n6ja42e.b@hkdme
+                // § v4n6ja42e.b@ty1k9
                 #[cfg(feature = "testing")]
                 crate::testing::threaded();
                 // The thread runs outside the attempt's task: it takes the attempt along, for
@@ -380,17 +378,19 @@ impl<T> Step<T> {
         // § aym52h8ch@9h1dt
         let timeout = call_millis(self.timeout.unwrap_or(self.ctx.shared.step_timeout()))?;
         // § end aym52h8ch
-        // § vvp37rp40@2s43s
+        // § vvp37rp40@ec55t
         let heartbeat = self
             .heartbeat_timeout
-            .or(self.ctx.shared.heartbeat_timeout());
-        // § end vvp37rp40
-        heartbeat.map(call_millis).transpose()?;
+            .or(self.ctx.shared.heartbeat_timeout())
+            .map(call_millis)
+            .transpose()?
+            .map(Duration::from_millis);
         if heartbeat.is_some_and(|h| h.is_zero()) {
             return Err(Error::InvalidArgument(
                 "a step's heartbeat_timeout must be positive".into(),
             ));
         }
+        // § end vvp37rp40
         let args = self.args.take().map(super::json).transpose()?;
         Ok((args, retry, timeout, heartbeat))
     }

@@ -1,0 +1,13 @@
+[build-system]
+requires = ["maturin>=1.11,<2"]
+build-backend = "maturin"
+
+[project]
+name = "guestbox"
+version = "0.1.0"
+requires-python = ">=3.12"
+description = "Run Guestbox engines with the native Rust host and a shared working copy"
+
+[tool.maturin]
+module-name = "guestbox._native"
+python-source = "src"

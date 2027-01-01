@@ -12,23 +12,25 @@ pub fn of(function: &Ident) -> LitStr {
 /// starting with `substantial.`.
 pub fn key(lit: &LitStr) -> syn::Result<()> {
     let name = lit.value();
+    let invalid = || {
+        syn::Error::new(
+            lit.span(),
+            format!(
+                "workflow name {name:?} must match [a-z0-9._-]{{1,100}}, . and .. excepted, and not \
+                 start with substantial."
+            ),
+        )
+    };
+    // § one px8dv58y7.b@9rcnj
+    if name.starts_with("substantial.") {
+        return Err(invalid());
+    }
+    // § px8dv58y7@ywas9
     let allowed = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b);
-    // § one px8dv58y7.b@1qezc
-    if (1..=100).contains(&name.len())
-        && name.bytes().all(allowed)
-        && name != "."
-        && name != ".."
-        && !name.starts_with("substantial.")
-    {
+    if (1..=100).contains(&name.len()) && name.bytes().all(allowed) && name != "." && name != ".." {
         return Ok(());
     }
-    Err(syn::Error::new(
-        lit.span(),
-        format!(
-            "workflow name {name:?} must match [a-z0-9._-]{{1,100}}, . and .. excepted, and not \
-             start with substantial."
-        ),
-    ))
+    Err(invalid())
 }
 
 /// Step and message names: `[A-Za-z0-9._-]{1,128}`, `substantial.` being reserved.
@@ -42,6 +44,7 @@ pub fn call(lit: &LitStr, what: &str) -> syn::Result<()> {
         ));
     }
     // § end px8dv58y7.c
+    // § px8dv58y7@vfyjz
     let allowed = |b: u8| b.is_ascii_alphanumeric() || b"._-".contains(&b);
     if (1..=128).contains(&name.len()) && name.bytes().all(allowed) {
         return Ok(());
@@ -52,11 +55,19 @@ pub fn call(lit: &LitStr, what: &str) -> syn::Result<()> {
     ))
 }
 
-/// `schedule.next` is the step `c.schedule()` records its fires in.
+/// Names the scheduler and the steps' undos take.
 pub fn not_reserved(lit: &LitStr) -> syn::Result<()> {
     const RESERVED: &str = "schedule.next";
-    // § vnykycs34.b@75r1y
-    if lit.value() != RESERVED {
+    let name = lit.value();
+    // § one px8dv58y7.d@gegy6
+    if name.ends_with(".undo") {
+        return Err(syn::Error::new(
+            lit.span(),
+            format!("step name {name:?} ends with .undo, which is reserved"),
+        ));
+    }
+    // § vnykycs34.b@w69r3
+    if name != RESERVED {
         return Ok(());
     }
     Err(syn::Error::new(

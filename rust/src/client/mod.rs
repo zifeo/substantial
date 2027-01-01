@@ -1,6 +1,8 @@
 //! Creating and opening a namespace (I-16), starting runs (I-17), and the workers serving it.
 
 mod copies;
+mod entity;
+pub use entity::{Entity, EntityRef, entity};
 mod open;
 mod run;
 mod runs;
@@ -301,6 +303,7 @@ impl<O: 'static> IntoFuture for StartRun<O> {
                     let ord = self.sub.ulid(now.ms);
                     Some(b::StartMessage {
                         name: m.name,
+                        // § one h8wg39cct.a@6qada
                         value: Some(json(m.value?)?),
                         id: m.id.unwrap_or_else(|| ord.clone()),
                         ord,
@@ -309,10 +312,10 @@ impl<O: 'static> IntoFuture for StartRun<O> {
                 None => None,
             };
             // Encoded before the reservation: an input it refuses takes no room under `concurrency`.
+            // § h8wg39cct.a@1e0xn
             let input = json(input)?;
             let (name, version) = (self.workflow.name(), self.workflow.version());
             let reserved = self.sub.reserve(&id, name, version, now)?;
-            // § h8wg39cct.a@wxcv5
             let start = b::StartPlan {
                 prefix: String::new(),
                 workflow: self.workflow.name().to_owned(),

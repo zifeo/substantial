@@ -160,21 +160,26 @@ impl<O> Workflow<O> {
         self
     }
 
+    fn timeout(&self, setting: &str, timeout: Duration) -> Duration {
+        // § b60bm4szk.a@vpt6j
+        let ms = crate::shared::call_millis(timeout)
+            .unwrap_or_else(|e| panic!("workflow {:?}: {setting}: {e}", self.name));
+        assert!(
+            ms > 0,
+            "workflow {:?}: {setting} must be positive",
+            self.name
+        );
+        Duration::from_millis(ms)
+    }
+
     /// The timeout of every attempt of its steps and undos that set none, instead of the
     /// worker's `step_timeout`.
     /// # Panics
     ///
     /// If `timeout` is zero or not a whole number of milliseconds, as a declaration error.
     pub fn with_step_timeout(mut self, timeout: Duration) -> Self {
-        assert!(
-            !timeout.is_zero(),
-            "workflow {:?}: step_timeout must be positive",
-            self.name
-        );
-        if let Err(e) = crate::shared::call_millis(timeout) {
-            panic!("workflow {:?}: step_timeout: {e}", self.name);
-        }
-        self.step_timeout = Some(timeout);
+        // § aym52h8ch@yns0f
+        self.step_timeout = Some(self.timeout("step_timeout", timeout));
         self
     }
 
@@ -184,15 +189,8 @@ impl<O> Workflow<O> {
     ///
     /// If `timeout` is zero or not a whole number of milliseconds, as a declaration error.
     pub fn with_heartbeat_timeout(mut self, timeout: Duration) -> Self {
-        assert!(
-            !timeout.is_zero(),
-            "workflow {:?}: heartbeat_timeout must be positive",
-            self.name
-        );
-        if let Err(e) = crate::shared::call_millis(timeout) {
-            panic!("workflow {:?}: heartbeat_timeout: {e}", self.name);
-        }
-        self.heartbeat_timeout = Some(timeout);
+        // § vvp37rp40@4412j
+        self.heartbeat_timeout = Some(self.timeout("heartbeat_timeout", timeout));
         self
     }
 

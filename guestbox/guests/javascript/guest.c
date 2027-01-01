@@ -121,16 +121,34 @@ static void run_jobs(void) {
     }
 }
 
-// Compiles and starts the module `name`: its promise and its exports into `out`, or false with the error raised.
-static int start_module(const char *name, const char *text, size_t len, JSValue out[2]) {
+// QuickJS skips some line separators inside comments. Count to the export's byte
+// offset from the parser, or to the end if the script has no default export.
+// § cyfygr4fc@cs788
+static JSValue entry_line(JSModuleDef *def, const char *text, uint32_t end) {
+    JSValue offset = JS_GetModulePrivateValue(cx, def);
+    if (!JS_IsUndefined(offset)) JS_ToUint32(cx, &end, offset);
+    JS_FreeValue(cx, offset);
+    const uint8_t *s = (const uint8_t *)text;
+    uint32_t line = 1;
+    for (size_t i = 0; i < end; i++) {
+        if (s[i] == '\n' || (s[i] == '\r' && (i + 1 == end || s[i + 1] != '\n')) ||
+            (s[i] == 0xe2 && i + 2 < end && s[i + 1] == 0x80 && (s[i + 2] == 0xa8 || s[i + 2] == 0xa9))) line++;
+    }
+    return JS_NewUint32(cx, line);
+}
+
+// Its promise and exports, and during a check the line of its entry, or false with the error raised.
+static int start_module(const char *name, const char *text, size_t len, JSValue out[2], JSValue *line) {
     JSValue m = JS_Eval(cx, text, len, name, JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
     if (JS_IsException(m)) return 0;
     JSModuleDef *def = JS_VALUE_GET_PTR(m);
     out[0] = JS_EvalFunction(cx, m);
     if (JS_IsException(out[0])) return 0;
     out[1] = JS_GetModuleNamespace(cx, def);
+    if (line) *line = entry_line(def, text, len);
     return 1;
 }
+// § end cyfygr4fc
 
 EXPORT("guest_prelude") void guest_prelude(const char *at, size_t len) {
     // QuickJS reads the zero past the end of its text.
@@ -138,7 +156,7 @@ EXPORT("guest_prelude") void guest_prelude(const char *at, size_t len) {
     memcpy(text, at, len);
     text[len] = 0;
     JSValue module[2];
-    if (!start_module("prelude", text, len, module)) die("the embedder's prelude");
+    if (!start_module("prelude", text, len, module, NULL)) die("the embedder's prelude");
     run_jobs();
     if (JS_PromiseState(cx, module[0]) != JS_PROMISE_FULFILLED) {
         JS_Throw(cx, JS_PromiseResult(cx, module[0]));
@@ -237,15 +255,19 @@ EXPORT("guest_start") uint64_t guest_start(const char *at, size_t len) {
     JSValue name = JS_GetPropertyStr(cx, start, "name"), source = JS_GetPropertyStr(cx, start, "source");
     size_t n;
     const char *file = JS_ToCString(cx, name), *text = JS_ToCStringLen(cx, &n, source);
-    JSValue module[2], check = JS_GetPropertyStr(cx, start, "check");
-    if (JS_ToBool(cx, check) && !check_modules()) {
+    // § cyfygr4fc@1gn3v
+    JSValue module[3], check = JS_GetPropertyStr(cx, start, "check");
+    int checking = JS_ToBool(cx, check);
+    JS_FreeValue(cx, check);
+    if (checking && !check_modules()) {
         // It said what is wrong.
-    } else if (start_module(file, text, n, module)) {
-        JS_FreeValue(cx, ask("run", 2, module));
+    } else if (start_module(file, text, n, module, checking ? &module[2] : NULL)) {
+        JS_FreeValue(cx, ask("run", checking ? 3 : 2, module));
     } else {
         JSValue e = JS_GetException(cx);
         JS_FreeValue(cx, ask("fail", 1, &e));
     }
+    // § end cyfygr4fc
     JS_FreeCString(cx, file);
     JS_FreeCString(cx, text);
     JS_FreeValue(cx, name);

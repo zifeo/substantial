@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+import pytest
+
 import substantial as s
 
 T0 = datetime(2030, 1, 7, 9, 0, tzinfo=UTC)
@@ -50,6 +52,10 @@ async def test_a_patch_is_true_live_and_on_replay_and_false_in_an_older_history(
 
 @s.workflow
 async def misnamed(c: s.Context) -> str:
+    # § hbsrjm0w2.a@het13
+    assert c.patched("charge.undo") and c.patched("schedule.next")
+    with pytest.raises(s.InvalidArgument):
+        c.patched("substantial.fix")
     try:
         c.patched("Not a label")
     except s.InvalidArgument as e:
@@ -63,6 +69,6 @@ async def test_a_patch_id_outside_the_rules_is_refused() -> None:
         env.worker([misnamed], preset="script"),
     ):
         run = await env.start(misnamed)
-        # § hbsrjm0w2.a@wtj0n
+        # § hbsrjm0w2.a@qkxxz
         assert 'patch id "Not a label" is invalid' in await run.result()
         # § end hbsrjm0w2.a

@@ -48,6 +48,7 @@ export {
   Prices,
 } from "./cost.ts";
 export { Duration, days, hours, milliseconds, minutes, seconds } from "./durations.ts";
+export { type Entity, type EntityRef, entity } from "./entity.ts";
 export {
   Abandoned,
   type Apart,

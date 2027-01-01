@@ -32,7 +32,7 @@ function handler<T>(fn: (value: T) => unknown, decode?: (value: unknown) => T): 
   }
   return (m) => {
     let returned: unknown;
-    // § aeby9bgqd.d@bjth6
+    // § aeby9bgqd.d@7tnfq
     try {
       const json = decodeValue(m.value);
       returned = fn(decode === undefined ? (json as T) : decode(json));

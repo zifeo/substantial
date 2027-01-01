@@ -7,6 +7,7 @@
 //! `substantial::javascript`, `substantial::python`.
 
 mod call;
+mod contract;
 mod drive;
 mod failures;
 mod language;
@@ -68,6 +69,7 @@ pub struct StepOptions {
 
 #[derive(Clone)]
 struct KitStep {
+    contract: Arc<contract::Contract>,
     body: Body,
     /// Its undo, and how many arguments it takes.
     undo: Option<(usize, Body)>,
@@ -127,7 +129,7 @@ impl<L: Language> Kit<L> {
 
     /// Adds the step `name`, which a script calls as a method of its context: `f` runs once, its
     /// value recorded, so it may have any effect. Its arguments are JSON, a missing one read as
-    /// `null`.
+    /// `null`. Scalar arguments and results give the step its type in the editor.
     pub fn step<M, F: StepFunction<M>>(self, name: &str, f: F) -> Self {
         self.step_with(name, StepOptions::default(), f)
     }
@@ -145,6 +147,8 @@ impl<L: Language> Kit<L> {
             format!("a script cannot call a step as {call}()")
         });
         let step = KitStep {
+            // § one jykpjtmsh@scq9v
+            contract: Arc::new(F::contract()),
             body: f.body(),
             undo: None,
             options,
@@ -193,10 +197,13 @@ impl<L: Language> Kit<L> {
     /// The type of a step or a function in `definitions`, in the language of the scripts:
     /// `(command: string) -> string` in Luau, `(command: string) => string` in TypeScript,
     /// `(command: str) -> str` in Python. A step's is that of its value, which `definitions` makes a
-    /// promise or a future where the language has them.
+    /// promise or a future where the language has them. Give a step's parameters explicitly so
+    /// its method can take the context. A global Luau function may also name a function type.
+    /// The kit checks simple scalar declarations against the step and its JSON values. The
+    /// embedder checks custom types and business constraints before returning from the step.
     pub fn signature(mut self, name: &str, signature: &str) -> Self {
         let signature = signature.trim();
-        self.check(L::TONGUE.reads(signature), || {
+        self.check(L::TONGUE.reads(signature, false), || {
             format!("the signature of {name:?} is no function's: {signature:?}")
         });
         self.signatures
@@ -216,11 +223,28 @@ impl<L: Language> Kit<L> {
     /// Substantial's verbs and functions, and this kit's. They are a `.d.luau`, a `.d.ts` or a
     /// `__builtins__.pyi`: `write_types` puts them where an editor reads them.
     pub fn definitions(&self) -> String {
-        let signature = |name: &'_ String| self.signatures.get(name).map_or("", String::as_str);
+        // § d927pmp6q@kpqg0
+        let signature = |name: &'_ String| self.signatures.get(name).map(String::as_str);
+        // § jykpjtmsh@83qxv
+        let steps: Vec<_> = self
+            .steps
+            .iter()
+            .map(|(name, step)| {
+                // Even the infallible preview must not advertise a conflicting declaration.
+                let explicit = signature(name)
+                    .filter(|s| (*step.contract).clone().declare(L::TONGUE, name, s).is_ok());
+                let ty = explicit
+                    .map(str::to_owned)
+                    .or_else(|| step.contract.signature(L::TONGUE));
+                (name.as_str(), ty)
+            })
+            .collect();
+        // § end jykpjtmsh
         L::TONGUE.types(
             &self.types,
-            (self.steps.keys()).map(|name| (name.as_str(), signature(name))),
-            (self.functions.keys()).map(|name| (name.as_str(), signature(name))),
+            steps.iter().map(|(name, s)| (*name, s.as_deref())),
+            (self.functions.keys())
+                .map(|name| (name.as_str(), signature(name).unwrap_or_default())),
         )
     }
 
@@ -230,6 +254,8 @@ impl<L: Language> Kit<L> {
     /// where the folder has none. Gives the file of the definitions. `ConfigError` where that file is
     /// there and another wrote it.
     pub fn write_types(&self, folder: impl AsRef<Path>) -> Result<PathBuf> {
+        // § d927pmp6q@zfa83
+        self.check_signatures()?;
         L::TONGUE.write(folder.as_ref(), &self.definitions())
     }
 
@@ -237,12 +263,12 @@ impl<L: Language> Kit<L> {
     /// `name` is what its errors call it, such as `flow.luau`. `ConfigError`, naming the line,
     /// for a source that does not compile, fails as it loads or gives no function.
     pub fn script(&self, name: &str, source: &str) -> Result<Script<L>> {
-        // § cx659q59m@85cdq
-        self.takes(name)?;
+        // § cx659q59m@rdazg
+        let steps = self.takes(name)?;
         let loaded = Loaded {
             tongue: L::TONGUE,
             limits: self.limits,
-            steps: self.steps.clone(),
+            steps,
             functions: self.functions.clone(),
             modules: self.modules.clone(),
             name: name.to_owned(),
@@ -254,7 +280,7 @@ impl<L: Language> Kit<L> {
     }
 
     /// Refuses a kit that something is wrong with, and a script it cannot call `name`.
-    fn takes(&self, name: &str) -> Result<()> {
+    fn takes(&self, name: &str) -> Result<BTreeMap<String, KitStep>> {
         let mut kit = self.clone();
         let positive = self.limits.memory > 0 && !self.limits.code_time.is_zero();
         kit.check(positive, || {
@@ -264,14 +290,35 @@ impl<L: Language> Kit<L> {
         kit.check(!self.modules.contains_key(name), || {
             format!("the script {name:?} has the name of a module")
         });
-        for name in self.signatures.keys() {
-            let known = self.steps.contains_key(name) || self.functions.contains_key(name);
-            kit.check(known, || {
-                format!("a signature for {name:?}, which is no step or function")
-            });
+        if let Some(wrong) = kit.wrong {
+            return Err(Error::ConfigError(wrong));
         }
-        kit.wrong
-            .map_or(Ok(()), |wrong| Err(Error::ConfigError(wrong)))
+        // § one d927pmp6q@f75gr
+        self.check_signatures()
+    }
+
+    // A signature may be given before its step or function.
+    fn check_signatures(&self) -> Result<BTreeMap<String, KitStep>> {
+        // § d927pmp6q@ttzkp
+        let mut steps = self.steps.clone();
+        for (name, signature) in &self.signatures {
+            let step = self.steps.contains_key(name);
+            if !step && !self.functions.contains_key(name) {
+                return Err(Error::ConfigError(format!(
+                    "a signature for {name:?}, which is no step or function"
+                )));
+            }
+            if !L::TONGUE.reads(signature, step) {
+                return Err(Error::ConfigError(format!(
+                    "the signature of {name:?} needs parameters and a return type: {signature:?}"
+                )));
+            }
+            // § jykpjtmsh@5pn9z
+            if let Some(step) = steps.get_mut(name) {
+                Arc::make_mut(&mut step.contract).declare(L::TONGUE, name, signature)?;
+            }
+        }
+        Ok(steps)
     }
 }
 
@@ -282,7 +329,7 @@ impl Kit<Luau> {
     /// mistakes call it, such as `flow.luau`. Nothing of the script runs. `ConfigError` for definitions
     /// that do not load, and for a check that passes the bounds of the kit.
     pub fn check_types(&self, name: &str, source: &str) -> Result<Vec<Mistake>> {
-        // § d927pmp6q@wjcqs
+        // § d927pmp6q@ynxnj
         self.takes(name)?;
         let definitions = self.definitions();
         let script = guestbox::Typed {
@@ -367,6 +414,7 @@ impl Loaded {
 
     /// Loads the script once, so that one that cannot is refused before a run starts.
     fn check(&self) -> Result<()> {
+        // § cx659q59m@j2c2t
         let world = verbs::functions::without_a_run(self);
         let end = self.with(&Value::Null, |guest, script| {
             guest.check(script, limits(self.limits), world)

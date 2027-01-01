@@ -78,7 +78,38 @@ struct Walks : AstVisitor {
     }
 };
 
-std::string compiled(const char* at, size_t n, bool ours) {
+// Once the script returns, no frame knows which return supplied the entry. At check time only,
+// tell the prelude just before that return. Even a return using all 254 slots keeps its values.
+// § cyfygr4fc@xr5qs
+struct Returns : AstVisitor {
+    Allocator& allocator;
+    AstName returned;
+    Returns(Allocator& allocator, AstName returned) : allocator(allocator), returned(returned) {}
+
+    bool visit(AstExprFunction*) override {
+        return false;
+    }
+    bool visit(AstStatBlock* block) override {
+        const size_t n = block->body.size;
+        if (!n || !block->body.data[n - 1]->is<AstStatReturn>())
+            return true;
+        AstStat* last = block->body.data[n - 1];
+        const Location& at = last->location;
+        AstExpr** line = static_cast<AstExpr**>(allocator.allocate(sizeof(AstExpr*)));
+        *line = allocator.alloc<AstExprConstantNumber>(at, double(at.begin.line + 1));
+        auto call = allocator.alloc<AstExprCall>(
+            at, allocator.alloc<AstExprGlobal>(at, returned), AstArray<AstExpr*>{line, 1}, false, false, AstArray<AstTypeOrPack>{}, at);
+        AstStat** body = static_cast<AstStat**>(allocator.allocate((n + 1) * sizeof(AstStat*)));
+        for (size_t i = 0; i + 1 < n; ++i)
+            body[i] = block->body.data[i];
+        body[n - 1] = allocator.alloc<AstStatExpr>(at, call);
+        body[n] = last;
+        block->body = {body, n + 1};
+        return true;
+    }
+};
+
+std::string compiled(const char* at, size_t n, bool ours, bool check_entry) {
     Allocator allocator;
     AstNameTable names(allocator);
     ParseResult parsed = Parser::parse(at, n, names, allocator);
@@ -89,6 +120,10 @@ std::string compiled(const char* at, size_t n, bool ours) {
         parsed.root->visit(&writes);
         Walks walks(allocator, names.getOrAdd(WALK));
         parsed.root->visit(&walks);
+        if (check_entry) {
+            Returns returns(allocator, names.getOrAdd("(returned)"));
+            parsed.root->visit(&returns);
+        }
     }
     CompileOptions options;
     options.debugLevel = ours ? 0 : 1;
@@ -97,14 +132,15 @@ std::string compiled(const char* at, size_t n, bool ours) {
     compileOrThrow(bytecode, parsed, names, options);
     return bytecode.getBytecode();
 }
+// § end cyfygr4fc
 
 } // namespace
 
-int push_source(lua_State* L, const char* name, const char* at, size_t n, bool ours) {
+int push_source(lua_State* L, const char* name, const char* at, size_t n, bool ours, bool check_entry) {
     std::string code, why;
     int line = 0;
     try {
-        code = compiled(at, n, ours);
+        code = compiled(at, n, ours, check_entry);
     } catch (const Refused& e) {
         why = e.why;
         line = int(e.at.begin.line) + 1;

@@ -288,6 +288,7 @@ Each prints the same lines from its steps as the SDKs, then the result as JSON, 
 - [Messages](#messages)
 - [Children](#children)
 - [Clients](#clients)
+- [Entities](#entities)
 - [Stores](#stores)
 - [Support by language and store](#support-by-language-and-store)
 - [Runners](#runners): [Wasm workflows](#wasm-workflows), [Scripts](#scripts)
@@ -308,11 +309,11 @@ Each prints the same lines from its steps as the SDKs, then the result as JSON, 
 
 A process that charges a card, waits two days for a reply and then ships has to survive everything that happens in two days: a deploy, a crash, a node that goes away. Hand-written, that becomes a state table in a database, a queue, a timer service and the code that reconciles them, none of it visible in the function you meant to write.
 
-Substantial keeps the function and moves the state out of it. Each step's result is recorded in a store, and a wakeup replays the function from its first line: recorded steps return their values at once, and execution goes on at the first step that has not run. A sleep or a wait for a message ends the wakeup and frees the process, so a run that waits for a month costs nothing while it waits.
+Substantial records each step's result in a store. On wakeup, a worker replays the function from its first line. Recorded steps return their values immediately. Execution continues at the first unfinished step. A sleep or a wait for a message releases the worker. The store keeps the history until another worker resumes the run.
 
-Workers and clients coordinate through the store alone: the Postgres or Redis you already run, an S3 bucket, a SQLite file, a directory or memory. There is no broker and no server to run.
+Workers and clients coordinate through the store. Choose Postgres, Redis, S3, SQLite, a directory or an in-memory store for tests. If all workers stop, arrange for one to start again to process messages and due timers.
 
-Temporal, Restate and Inngest route every run through a server you operate or rent. DBOS needs none and keeps its state in Postgres or SQLite. Substantial works the same way on those two, and on S3, Redis or a directory too. It is a library in three languages that share one core, so a workflow in one language can start a workflow of another and one namespace can be shared by all three.
+The Rust, Python and TypeScript libraries share one protocol core. Workers can share a namespace, and a workflow in one language can start a child workflow in another.
 
 <p align="right"><a href="#top">back to top ↑</a></p>
 
@@ -643,6 +644,36 @@ const cart = await sub.start(shopping, {}, { id: "cart-7", message: { name: "add
 
 <p align="right"><a href="#top">back to top ↑</a></p>
 
+## Entities
+
+A workflow can finish while its repository lives on. An entity gives that repository a stable business key. Queries read committed state. A command records a state change and its reply together. Use a stable request ID to recover the reply after a timeout.
+
+```ts
+const repository = s.entity("repository", {
+  initial: () => ({ revision: "", approved: false }),
+  commands: {
+    update(state, revision: string) {
+      state.revision = revision;
+      state.approved = false;
+    },
+    approve(state, revision: string) {
+      if (state.revision !== revision) return false;
+      state.approved = true;
+      return true;
+    },
+  },
+  queries: { status: state => state },
+});
+const repo = sub.entity(repository, "project-42");
+await repo.withId("push-17").update("abc123");
+const accepted = await repo.withId("review-91").approve("abc123");
+const status = await repo.status();
+```
+
+Methods run synchronously on the calling client. A conflicting command may compute again. Keep external effects in workflow steps. See [entities in all three hosts](https://github.com/zifeo/substantial/blob/main/docs/entities.md) for the retry contract, storage lifetime and request costs.
+
+<p align="right"><a href="#top">back to top ↑</a></p>
+
 ## Stores
 
 | URL | Store |
@@ -896,9 +927,10 @@ async def main(c, input):
 
 The kit is the same, from `substantial::javascript` with the `javascript-runner` feature, or from `substantial::python` with `python-runner`. JavaScript runs on QuickJS-NG and Python on CPython with its standard library, the parts that need a file, a thread or a network left out. A script of TypeScript is compiled to JavaScript before the program gives it to the kit.
 
-Every script runs inside WebAssembly, in a sandbox that is a crate of its own, [Guestbox](https://github.com/zifeo/substantial/tree/main/guestbox): a flaw of a language's engine stays in the memory of the script. A flaw of wasmtime, which runs the sandbox, would still reach the program: run the worker of hostile scripts in a virtual machine or gVisor.
+Every script runs inside WebAssembly through [Guestbox](https://github.com/zifeo/substantial/tree/main/guestbox). The runtime shares the worker's process. For untrusted workloads, isolate the worker and restrict the files and operations exposed to the script.
 
 A script in Lua runs on [Luau](https://luau.org), the Lua that Roblox built to run the code of strangers. The syntax of Lua 5.1 is all a script needs, as in the examples here. What Luau adds is there for who wants it: `+=`, `continue`, text with values inside, and types that an editor checks, in a file named `.luau`.
+For a step from `String` to `f64`, the kit infers the signature in all three languages and checks the JSON result before recording success and on replay. See [calling a model from a step](https://github.com/zifeo/substantial/blob/main/docs/model-steps.md) for examples with a worker's own Rust, TypeScript and Python clients.
 
 A script reaches the verbs, what the program gives it, and the part of its language that a replay repeats: no clock, no chance, no file, no network. A loop is written as one and compresses itself. A bug names the script's line and blocks the run, which goes on once the script is corrected. `run.try_with(script.workflow("review"))` says beforehand whether a run accepts the correction, without running anything.
 

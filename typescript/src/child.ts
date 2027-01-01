@@ -1,9 +1,16 @@
 // Children (I-11) and messages sent from a workflow (I-9).
 import { type Budget, effectiveBudget } from "./cost.ts";
 import { Duration } from "./durations.ts";
-import { InvalidArgument, onlyOptions, RunFailed } from "./errors.ts";
+import { InvalidArgument, messageOf, onlyOptions, RunFailed } from "./errors.ts";
 import { checkKey, checkSentName } from "./names.ts";
-import { decodeValue, encodeCanonical, encodeMessage, jsonValue, type layout } from "./proto.ts";
+import {
+  decodeValue,
+  encodeCanonical,
+  encodeMessage,
+  jsonText,
+  jsonValue,
+  type layout,
+} from "./proto.ts";
 import { makeCall, type Shared } from "./scheduler.ts";
 import { type AnyWorkflow, Workflow } from "./workflow.ts";
 
@@ -24,13 +31,24 @@ export interface ChildOptions {
 
 /** The canonical JSON bytes (RFC 8785) of an input, as the core compares a start's input byte
  * for byte: an object, `{}` when none is given. */
+// § one z6zyx22ss.b@t45sd, z6zyx22ss.c@dx247, aaev3rs1q.a@tj0bw, e1dc4dar4.a@qd9br
 export function inputObject(input: unknown): Uint8Array {
-  // § e1dc4dar4.a@ckxbz
   const object = input === undefined ? {} : input;
-  if (typeof object !== "object" || object === null || Array.isArray(object)) {
-    throw new InvalidArgument(`an input is a JSON object, not ${JSON.stringify(object)}`);
+  if (
+    typeof object !== "object" ||
+    object === null ||
+    Array.isArray(object) ||
+    JSON.isRawJSON(object)
+  ) {
+    let shown: string;
+    try {
+      shown = jsonText(object, true);
+    } catch (e) {
+      throw new InvalidArgument(`the input is not JSON: ${messageOf(e)}`);
+    }
+    throw new InvalidArgument(`an input is a JSON object, not ${shown}`);
   }
-  // § one aaev3rs1q@ckwc8
+  // § one aaev3rs1q@nq37g
   return encodeCanonical(object, "the input");
 }
 
@@ -165,7 +183,7 @@ export function start<I, O>(
     value: {
       workflow: w.name,
       ...(w.version === undefined ? {} : { version: w.version }),
-      // § one aaev3rs1q.b@emgn6
+      // § one aaev3rs1q.b@04by9
       input: jsonValue(inputObject(input)),
       ...(options.id === undefined ? {} : { id: checkKey("run id", options.id) }),
       ...(budget === undefined ? {} : { budget }),

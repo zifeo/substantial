@@ -647,6 +647,15 @@ fn clock(at: i64) -> (Clock, Arc<std::sync::atomic::AtomicI64>) {
 
 const T0: i64 = 1_795_000_000_000;
 
+/// Link times come from the file system, even when the store uses a test clock.
+fn past_links() -> i64 {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    now.max(T0) + 100 * DAY_MS as i64
+}
+
 /// How the stores that expire keys themselves, by their own clock, keep them.
 async fn exact_expiry(s: Arc<dyn Store>, now: Arc<std::sync::atomic::AtomicI64>) {
     let day = DAY_MS as i64;
@@ -743,7 +752,7 @@ async fn fs_expires_keys_exactly_and_sweeps_them() {
     let store = FsStore::with_clock(dir.path(), retry(), clock).unwrap();
     exact_expiry(Arc::new(store.clone()), now.clone()).await;
     store.create("runs/swept", b("x"), Some(2)).await.unwrap();
-    // § qf98sbvzj@km8be
+    // § qf98sbvzj@z81qv
     let file = std::fs::read(version_file(dir.path(), "runs/swept", 0)).unwrap();
     let at = T0 + 100 * DAY_MS as i64 + 2 * DAY_MS as i64;
     assert_eq!(file[..8], at.to_be_bytes(), "the expiry heads the version");
@@ -753,8 +762,8 @@ async fn fs_expires_keys_exactly_and_sweeps_them() {
         0,
         "no expiry"
     );
-    now.store(at, Ordering::SeqCst);
-    // § one qf98sbvzj.a@dd3cf
+    now.store(at.max(past_links()), Ordering::SeqCst);
+    // § one qf98sbvzj.a@5rshy
     assert_eq!(
         store.sweep().unwrap(),
         1,
@@ -977,13 +986,13 @@ async fn fs_refuses_an_etag_of_a_removed_incarnation() {
     let stale = etag(&store, "k").await;
     store.delete("k").await.unwrap();
     // The fake clock is past the real time of the tombstone's link: old enough to reclaim.
-    now.store(T0 + 100 * DAY_MS as i64, Ordering::SeqCst);
+    now.store(past_links(), Ordering::SeqCst);
     fs.sweep().unwrap();
     assert!(
         !dir.path().join("k").exists(),
         "the key's directory reclaimed"
     );
-    // § j4b9rkhg8.d@5k4xb
+    // § j4b9rkhg8.d@42rzn
     let Ok(Create::Created { etag: fresh }) = store.create("k", b("new"), None).await else {
         panic!("a removed key is created again")
     };
@@ -1015,8 +1024,8 @@ async fn fs_reclaims_every_deleted_key_and_its_empty_parents() {
             store.delete("probe/deleted").await.unwrap();
         }
     }
-    now.store(T0 + 100 * DAY_MS as i64, Ordering::SeqCst);
-    // § w8a4smsae@q59z9
+    now.store(past_links(), Ordering::SeqCst);
+    // § w8a4smsae@9aatr
     fs.sweep().unwrap();
     assert_eq!(
         left(dir.path()),
@@ -1030,12 +1039,35 @@ async fn fs_reclaims_every_deleted_key_and_its_empty_parents() {
     );
 }
 
+#[tokio::test]
+async fn fs_a_sweep_leaves_room_for_the_first_link() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (clock, _) = clock(past_links());
+    let fs = FsStore::with_clock(root, retry(), clock).unwrap();
+    fs.create("old/k", b("x"), None).await.unwrap();
+    fs.delete("old/k").await.unwrap();
+    // Pause a writer between making the directories and linking its first version.
+    let staging = root.join(".tmp/writing");
+    std::fs::write(&staging, [0; 24]).unwrap();
+    let key = root.join("q/2/k");
+    std::fs::create_dir_all(&key).unwrap();
+    for _ in 0..2 {
+        fs.sweep().unwrap();
+        assert!(key.is_dir(), "the writer can still link");
+    }
+    assert!(!root.join("old").exists(), "an old tombstone still goes");
+    std::fs::remove_file(staging).unwrap();
+    fs.sweep().unwrap();
+    assert!(left(root).is_empty(), "abandoned directories are reclaimed");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn fs_a_sweep_racing_creates_loses_none() {
     let dir = tempfile::tempdir().unwrap();
     // Every tombstone is old enough to reclaim at once, so sweeps remove directories while the
     // creates and deletes run.
-    let (clock, _) = clock(T0 + 100 * DAY_MS as i64);
+    let (clock, _) = clock(past_links());
     let fs = FsStore::with_clock(dir.path(), retry(), clock).unwrap();
     let store: Arc<dyn Store> = Arc::new(fs.clone());
     let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));

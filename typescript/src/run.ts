@@ -237,6 +237,7 @@ export class Run<O = unknown> {
   }
 
   #notFound(): RunNotFound {
+    // § one hnjtggsx7.a@w6mcx
     return new RunNotFound(this.chain);
   }
 
@@ -546,7 +547,7 @@ export class Run<O = unknown> {
           deadline === undefined ? Number.POSITIVE_INFINITY : deadline - performance.now();
         if (left <= 0) throw timedOut();
         const { store } = this.#ns;
-        // § y025f8qen.h@1e4t8
+        // § y025f8qen.h@srq3n
         const pause = delay(store.capabilities.wait ? left : Math.min(wait, left));
         // Ends the waiting listings once the race is settled, as Python cancels them.
         const settled = new AbortController();
@@ -558,7 +559,6 @@ export class Run<O = unknown> {
         if (store.capabilities.wait) {
           // The first listing waits for nothing: it takes the etag the next one waits on, and the
           // read after it sees any commit that landed before it.
-          // § one hnjtggsx7.a@qwb91
           const over = AbortSignal.any([settled.signal, signal]);
           const listed = changed(store, resultKey, etag, !raises, over);
           ends.push(

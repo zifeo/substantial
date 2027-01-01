@@ -13,6 +13,7 @@ from substantial.context import Context
 from substantial.copies import Changes, Gap, Held, HistoryEvent, Imported, Rewound, Settled
 from substantial.cost import Amount, Cost, Meters, Prices
 from substantial.durations import days, hours, minutes, seconds
+from substantial.entity import Entity, EntityRef, entity
 from substantial.errors import (
     Abandoned,
     Apart,
@@ -80,6 +81,8 @@ __all__ = [
     "Cost",
     "Credentials",
     "Cron",
+    "Entity",
+    "EntityRef",
     "Fail",
     "Failed",
     "Failure",
@@ -130,6 +133,7 @@ __all__ = [
     "Workflow",
     "charge",
     "days",
+    "entity",
     "heartbeat",
     "hours",
     "minutes",

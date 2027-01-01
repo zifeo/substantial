@@ -1,5 +1,6 @@
 // The host's clock: the time every machine is given, and every wait on it (step timeouts, timers,
 // backoffs). A worker takes one; `s.testing` gives it a virtual one.
+import { MAX_TIMER_MS } from "./durations.ts";
 import type { run } from "./proto.ts";
 
 /** A promise whose state can be read at once: done, then its value or its error. */
@@ -97,13 +98,13 @@ export function late(
   deadline: number | undefined,
   heartbeat: Heartbeat | undefined,
 ): "timeout" | "silent" | undefined {
+  // § one aym52h8ch@emvyp
   if (deadline !== undefined && now >= deadline) return "timeout";
+  // § vvp37rp40@m5fzq
   const silent = silentAt(heartbeat);
   return silent !== undefined && now >= silent ? "silent" : undefined;
 }
 
-/** `setTimeout` fires at once past this delay, so longer waits are cut and taken again. */
-const MAX_TIMER_MS = 2 ** 31 - 1;
 const ABANDONED = Symbol("abandoned");
 
 /** An attempt's signal, aborted by its own `abort` or by the replay's `abandoned`;
@@ -195,39 +196,46 @@ export class RealClock implements Clock {
     heartbeat?: Heartbeat,
   ): Promise<run.Outcome | "silent" | undefined> {
     const interrupt = new Interrupt(abandoned);
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    if (timeoutMs !== undefined) {
-      // § aym52h8ch@f3w5s
-      timer = setTimeout(() => interrupt.abort(pastTimeout(timeoutMs)), timeoutMs);
-    }
     let silent = false;
-    let watching: ReturnType<typeof setTimeout> | undefined;
-    if (heartbeat !== undefined) {
-      // § vvp37rp40@502bv
-      const deadline = timeoutMs === undefined ? undefined : this.elapsed() + timeoutMs;
-      const watch = () => {
-        if (interrupt.signal.aborted) return;
-        const now = this.elapsed();
-        const due = late(now, deadline, heartbeat);
-        if (due === undefined) {
-          watching = setTimeout(watch, (silentAt(heartbeat) ?? now) - now);
-        } else if (due === "silent") {
-          silent = true;
-          interrupt.abort(pastHeartbeat(heartbeat.timeoutMs));
-        }
-      };
-      watching = setTimeout(watch, heartbeat.timeoutMs);
-    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // § aym52h8ch@xvs67
+    const deadline = timeoutMs === undefined ? undefined : this.elapsed() + timeoutMs;
+    const expire = (now: number) => {
+      if (interrupt.signal.aborted) return;
+      const due = late(now, deadline, heartbeat);
+      if (due === "timeout" && timeoutMs !== undefined) {
+        interrupt.abort(pastTimeout(timeoutMs));
+        return;
+      }
+      // § vvp37rp40@q9rfe
+      if (due === "silent" && heartbeat !== undefined) {
+        silent = true;
+        interrupt.abort(pastHeartbeat(heartbeat.timeoutMs));
+      }
+    };
+    const watch = () => {
+      const now = this.elapsed();
+      expire(now);
+      if (interrupt.signal.aborted) return;
+      // Each wake checks both deadlines again, including any intervening heartbeat.
+      // § vvp37rp40@vm587
+      const at = Math.min(deadline ?? Infinity, silentAt(heartbeat) ?? Infinity);
+      if (at !== Infinity) timer = setTimeout(watch, Math.min(Math.ceil(at - now), MAX_TIMER_MS));
+    };
+    // § end aym52h8ch
+    // § one vvp37rp40@s99m1, v4n6ja42e.a@zt3mh, aym52h8ch@sg91t
     try {
-      // § v4n6ja42e.a@anjqj
+      watch();
+      if (interrupt.signal.aborted) return silent ? "silent" : undefined;
       const outcome = await Promise.race([body(interrupt.signal), interrupt.aborted]);
-      if (outcome === ABANDONED && silent) return "silent";
+      // A synchronous body may have kept the timer from running.
+      expire(this.elapsed());
+      if (silent) return "silent";
       // A body that does not pass its signal on goes on: its late outcome is discarded.
-      // § one v4n6ja42e.c@9t9y4
-      return outcome === ABANDONED ? undefined : outcome;
+      // § one v4n6ja42e.c@ssyp0
+      return outcome === ABANDONED || interrupt.signal.aborted ? undefined : outcome;
     } finally {
       clearTimeout(timer);
-      clearTimeout(watching);
       interrupt.close();
     }
   }

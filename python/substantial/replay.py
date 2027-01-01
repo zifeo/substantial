@@ -206,7 +206,7 @@ async def _drive(
         # An error of the code that is no end: the replay is blocked with it.
         blocked: Failure | None = None
         while True:
-            # § k3zma9hjs@htrk1
+            # § k3zma9hjs@sjdr1
             blocked = _fail_code(shared, blocked)
             if code is not None and blocked is None:
                 await executor.run()
@@ -220,6 +220,7 @@ async def _drive(
                         blocked = _end_run(shared, code)
                     code = None
                 blocked = _fail_code(shared, blocked)
+            # § esrj9sk56.f@macjx
             if blocked is not None and shared.diverged is None and not shared.ended_by_core:
                 # What the steps did is recorded before the core blocks the run.
                 for call in [k for k, task in attempts.items() if task.done()]:
@@ -239,10 +240,10 @@ async def _drive(
             if blocked is not None:
                 if clock.checks_only:
                     await _checked(clock, data.run, str(blocked))
-                # § one esrj9sk56.f@26z8a
                 if shared.diverged is None and not shared.ended_by_core:
                     shared.stop(blocked)
                 blocked = None
+            # § end esrj9sk56.f
             if channel.stop.done():
                 return dropped()
             if not channel.committed.empty():
@@ -463,7 +464,7 @@ def _spawn_attempt(
     timeout_ms = e.timeout_ms if e.HasField("timeout_ms") else None
 
     async def run_attempt() -> tuple[int, int, run.Outcome, list[layout.Amount]]:
-        # § yp7fv5sa7.a@5pyyh
+        # § yp7fv5sa7.a@h4bh3
         started = shared.clock.seconds()
         # Unless it reaches its outcome: cancelled by a shutdown, a lost claim or a crash.
         ended = "abandoned"

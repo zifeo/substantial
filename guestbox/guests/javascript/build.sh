@@ -9,6 +9,9 @@ here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$1/javascript/shim"
 cd "$1/javascript"
 unzip -qo ../quickjs-amalgam.zip
+# QuickJS knows which export is the default, including an alias or a re-export.
+# § one cyfygr4fc@ypa3t
+patch -s -p0 < "$here/quickjs-entry.patch"
 unzip -qo ../ada-singleheader.zip
 cp "$here"/*.c "$here"/*.h .
 # Without the marks of their laws, whose pins would change the module.

@@ -38,6 +38,7 @@ mod guest;
 mod held;
 mod image;
 mod running;
+mod runtime;
 mod turn;
 mod types;
 mod wasi;
@@ -61,6 +62,7 @@ pub mod engines {
 
 pub use guest::Guest;
 pub use running::Running;
+pub use runtime::{Runtime, Session};
 pub use turn::{Bound, Call, End, Failure, Raised, Script, Turn};
 pub use types::{Checker, Mistake, Typed};
 pub use world::{Limits, World};

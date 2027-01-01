@@ -83,6 +83,10 @@ fn a_step_is_an_async_fn_of_values_or_shared_references() {
             "the step name \"schedule.next\" is reserved for c.schedule()",
         ),
         (
+            quote!(name = "charge.undo"),
+            "step name \"charge.undo\" ends with .undo, which is reserved",
+        ),
+        (
             quote!(retries = 3),
             "expected `name`, `retry`, `timeout`, `heartbeat_timeout` or `undo`",
         ),

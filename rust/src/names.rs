@@ -58,6 +58,12 @@ pub(crate) fn check_step_name(value: &str) -> Result<()> {
         )));
     }
     // § end px8dv58y7.c
+    // § one px8dv58y7.d@znbjc
+    if value.ends_with(".undo") {
+        return Err(Error::InvalidArgument(format!(
+            "step name {value:?} ends with .undo, which is reserved"
+        )));
+    }
     Ok(())
 }
 

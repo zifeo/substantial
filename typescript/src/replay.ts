@@ -234,7 +234,7 @@ function quiescent(): Promise<void> {
 type Settled = { ok: true; value: unknown } | { ok: false; error: unknown };
 
 function inputOf(start: layout.Start): unknown {
-  // § e1dc4dar4.a@r14cf
+  // § e1dc4dar4.a@r2h03
   const input = start.input?.kind.case === undefined ? {} : decodeValue(start.input);
   if (typeof input !== "object" || input === null || Array.isArray(input)) {
     throw new InvalidArgument(`an input is a JSON object, not ${jsonText(input)}`);
@@ -267,7 +267,7 @@ function ending(end: MessageInitShape<typeof run.EndSchema>["end"]): Outcome {
 }
 
 function endOf(workflow: AnyWorkflow, settled: Settled): Outcome {
-  // § esrj9sk56@0azyt
+  // § esrj9sk56@j3s7a
   if (!settled.ok) {
     const e = settled.error;
     if (e instanceof Cancelled) return ending({ case: "cancelled", value: { reason: e.reason } });
@@ -288,7 +288,7 @@ function endOf(workflow: AnyWorkflow, settled: Settled): Outcome {
   try {
     text = jsonText(settled.value);
   } catch (e) {
-    // § esrj9sk56.a@d81j9
+    // § esrj9sk56.a@x55f5
     const message = `the value of ${workflow.name}: ${messageOf(e)}`;
     return { blocked: { type: "Json", message, retryable: false } };
   }
@@ -296,7 +296,7 @@ function endOf(workflow: AnyWorkflow, settled: Settled): Outcome {
   try {
     json = capped(new TextEncoder().encode(text), `the value of ${workflow.name}`);
   } catch (e) {
-    // § h8wg39cct.e@xbmab
+    // § h8wg39cct.e@1wktg
     return { blocked: { ...failureOf(e), retryable: false } };
   }
   return ending({ case: "completed", value: { value: jsonValue(json) } });
@@ -304,7 +304,7 @@ function endOf(workflow: AnyWorkflow, settled: Settled): Outcome {
 
 /** The failure an error of the code ends its run with. */
 function endFailure(e: unknown) {
-  // § r3sd261h4.b@whbeg
+  // § r3sd261h4.b@cvtrs
   const failure = endedWith(failureOf(e));
   if (!(e instanceof StepFailed)) return failure;
   const core = stepFailures.get(e);

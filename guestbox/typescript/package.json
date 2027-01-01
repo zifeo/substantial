@@ -1,0 +1,13 @@
+{
+  "name": "guestbox",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
+  "files": ["dist"],
+  "scripts": {
+    "build": "bash build.sh",
+    "test": "node --test test.mjs"
+  },
+  "devDependencies": { "@types/node": "^26.6.12", "typescript": "^7.1.2" }
+}

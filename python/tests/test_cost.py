@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
 from datetime import UTC, datetime
 from typing import Any
 
@@ -238,6 +239,48 @@ async def test_a_budget_on_requests_passed_raises_and_fails_the_run(meter: str, 
         await env.check()
 
 
+async def test_a_function_given_directly_keeps_its_step_and_workflow_options() -> None:
+    calls: list[str] = []
+
+    async def reserve() -> str:
+        calls.append("reserve")
+        s.charge("USD", 11)
+        return "ticket"
+
+    # Wrapping a function preserves its metadata, not at the expense of the step's options.
+    reserve.__dict__.update(name="other", undo=None, timeout=None)
+    book = s.step(reserve, name="book", timeout=s.seconds(3), undo=calls.append)
+    assert (book.name, book.timeout) == ("book", s.seconds(3))
+
+    async def booking(c: s.Context, cancel: bool) -> None:
+        await book()
+        if cancel:
+            await c.rollback("cancelled")
+        await book()
+
+    flow = s.workflow(booking, name="checkout", budget={"USD": 10}, version=1)
+    assert (flow.name, flow.version) == ("checkout", 1)
+    async with (
+        s.testing.Env.open(now=T0) as env,
+        env.worker([flow], preset="script"),
+    ):
+        with pytest.raises(s.RunFailed) as failed:
+            await (await env.start(flow, {"cancel": False})).result()
+        assert is_budget_exceeded(failed.value)
+        assert calls == ["reserve"]
+        calls.clear()
+        with pytest.raises(s.RunFailed) as rolled:
+            await (await env.start(flow, {"cancel": True}, budget={"USD": 20})).result()
+        assert rolled.value.error.type == "RolledBack"
+        assert calls == ["reserve", "ticket"]
+        await env.check()
+
+    with pytest.raises(s.InvalidArgument):
+        s.step(reserve, heartbeat_timeout=s.seconds(0))
+    with pytest.raises(s.InvalidArgument):
+        s.workflow(booking, version=-1)
+
+
 async def test_a_budget_in_a_currency_is_passed_by_charges() -> None:
     wf = payer("payer")
     async with s.testing.Env.open(now=T0) as env, env.worker([wf], preset="service"):
@@ -246,6 +289,16 @@ async def test_a_budget_in_a_currency_is_passed_by_charges() -> None:
             await run.result()
         assert is_budget_exceeded(failed.value), failed.value
         await env.check()
+
+
+def test_an_unnamed_callable_needs_an_explicit_name() -> None:
+    charge = functools.partial(pay, nano=1)
+    with pytest.raises(s.InvalidArgument, match="step name"):
+        s.step(charge)
+    with pytest.raises(s.InvalidArgument, match="workflow name"):
+        s.workflow(charge)
+    assert s.step(charge, name="charge").name == "charge"
+    assert s.workflow(charge, name="pay").name == "pay"
 
 
 async def test_a_declared_budget_a_start_overrides_and_the_same_id_with_another() -> None:
