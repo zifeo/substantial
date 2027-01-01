@@ -6,44 +6,67 @@
 
 ## Why
 
-Your checkout takes a payment and waits for a shipping address. What happens if you deploy a new version while the customer is filling in the form?
+On Friday, CI builds and tests a container image. On Monday, a reviewer approves it. The CI job is gone and the branch has moved on. Which image do you deploy?
 
-Substantial saves step results, messages and timers in your store. When your application starts again, it can use the recorded payment and pick up the order where it left off. You can inspect the [history](#live-runs-history-and-retry) without building a separate order state machine or running an orchestration server.
+With Substantial, you write the whole release as one async function. On Friday, the worker records the image digest and exits. On Monday, the approval webhook starts a new process. It resumes the same run, checks that the approval matches and deploys **the image that passed on Friday**.
+
+The run ID ties the build, approval and deployment together in one [history](#live-runs-history-and-retry). Your application supplies the code and the storage. Substantial handles retries, timers and the handoff between processes. There's no orchestration server to run.
 
 ## Try a restart
 
-Start with one Python process and a local SQLite file. With Python 3.12 or later, run `pip install substantial` and save this as `order.py`.
+Use Python 3.12 or later and a local SQLite file. Run `pip install substantial` and save this as `release.py`. The two steps print what a build service and a deployment service would do.
 
 ```python
 import asyncio
+import sys
 import substantial as s
 
 @s.step
-async def charge(order: str) -> str:
-    print(f"Charging {order}")
-    return f"paid-{order}"
+async def build(commit: str) -> str:
+    print("Building", commit)
+    return f"image-{commit}"
+
+@s.step
+async def deploy(image: str) -> None:
+    print("Deploying", image)
 
 @s.workflow
-async def checkout(c: s.Context, order: str) -> str:
-    receipt = await charge(order)
-    await c.sleep(s.seconds(5))
-    return receipt
+async def release(c: s.Context, commit: str) -> None:
+    image = await build(commit)
+    while await c.receive("approved") != image:
+        pass
+    await deploy(image)
 
 async def main():
-    async with s.Substantial.create("sqlite:orders.db") as sub, sub.worker([checkout], preset="script"):
-        run = await sub.start(checkout, {"order": "a-42"}, id="order-a-42")
-        print(await run.result())
+    async with s.Substantial.create("sqlite:releases.db") as sub:
+        run = await sub.start(release, {"commit": "a42"}, id="release-a42")
+        if len(sys.argv) == 2:
+            try:
+                await run.send("approved", sys.argv[1], id=f"approval-{sys.argv[1]}")
+            except s.RunEnded:
+                pass  # A webhook can arrive again after deployment.
+        await sub.worker([release], preset="script").settle()
+        print(await run.status())
 
 asyncio.run(main())
 ```
 
-Run `python order.py`. A second after `Charging a-42` appears, press Ctrl+C. Run it again in the same directory. You should get `paid-a-42` without a second charge. Run it once more to read the saved result.
+Run these commands in the same directory. Each starts a new process and exits.
 
-The worker replays the function from the start. Each completed step returns its recorded result. If the process dies **before** saving the result, the step can run again. For real payments, pass `s.step_key()` to a provider that accepts idempotency keys.
+```sh
+python release.py            # Building a42, then suspended
+python release.py image-b17  # suspended, the approval is for another image
+python release.py image-a42  # Deploying image-a42, then completed
+python release.py image-a42  # completed, even if the webhook is delivered twice
+```
+
+`settle()` runs the work due now. The next process replays the function from the start. The recorded result of `build` supplies the image, so only the first command prints `Building`. In production, store the artifact in a registry, return its immutable digest and authenticate the webhook before sending approval.
+
+If a process dies **before** recording a step's result, that step can run again. Pass `s.step_key()` to external services that support idempotency keys.
 
 ## Where does my workflow run?
 
-The worker is the part of your application that executes workflow code. The Python example above includes its own worker. You can do the same entirely in TypeScript or Rust. Each SDK can also start a run, send messages and read results for workflows served by another worker through a shared store.
+The worker is the part of your application that executes workflow code. In the example above, Python runs both the client and the worker. You can do the same entirely in TypeScript or Rust. Each SDK can also start a run, send messages and read results for workflows served by another worker through a shared store.
 
 | What the worker executes locally | Rust worker | Python worker | TypeScript worker |
 | --- | :---: | :---: | :---: |
@@ -63,9 +86,9 @@ All three SDKs use WebAssembly for Substantial's internal protocol. Only the Rus
 
 <a name="with-an-sdk"></a>
 
-## Add a shipping address and retries
+## A checkout in three languages
 
-Now let the checkout wait for an address, retry a failed payment and ship the order. Save this version as `checkout.py`. The Rust and TypeScript versions follow below.
+A customer buys a gift. The recipient supplies the shipping address later. This example simulates both sides in one program and adds payment retries and a shipping delay. Save this version as `checkout.py`. The Rust and TypeScript versions follow below.
 
 ```python
 import asyncio
@@ -117,7 +140,7 @@ shipping a-42 to 1 rue du Lac, Lausanne
 {'payment': 'pay-a-42', 'tracking': 'track-a-42'}
 ```
 
-You can repeat the restart experiment during the five-second delay. Only the shipping step and the receipt should print on restart.
+Press Ctrl+C a second after the charge appears and restart the program in the same directory. Once the five-second delay has elapsed, you should see the shipping step and the receipt.
 
 - `charge` makes up to five attempts with exponential backoff.
 - `run.send` can arrive before `c.receive`. The store keeps the message until the workflow takes it. The order and address IDs make a restart safe to repeat.
@@ -348,7 +371,7 @@ Each script prints the same two step messages as the native checkout, followed b
 - [Why](#why)
 - [Try a restart](#try-a-restart)
 - [Where does my workflow run?](#where-does-my-workflow-run)
-- [Add a shipping address and retries](#with-an-sdk)
+- [A checkout in three languages](#with-an-sdk)
 - [Run the same checkout in a sandbox](#with-a-runner)
 - [Deployment options](#deployment-options)
 - [Install](#install)
