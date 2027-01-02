@@ -125,6 +125,65 @@ test(
   }),
 );
 
+/** Races a poll with a sleep of 150 s in a loop, each poll that lost given up when `stop` says so. */
+const loser = s.workflow("loser", async (c, input: { stop: boolean }): Promise<string> => {
+  const check = () => {
+    pokes += 1;
+    return null;
+  };
+  let reason = "";
+  for (let i = 0; i < 3; i++) {
+    const lost = new AbortController();
+    const options = { every: s.minutes(1), timeout: s.hours(9), signal: lost.signal };
+    const answer = c.poll("check", check, options);
+    await Promise.race([answer, c.sleep(s.seconds(150))]);
+    if (input.stop) {
+      lost.abort(new Error("lost"));
+      reason = await answer.then(
+        () => "answered",
+        (e) => e.message,
+      );
+    }
+  }
+  await c.sleep(s.hours(1));
+  return reason;
+});
+
+test(
+  "a poll given up tries no more",
+  polled(async (env) => {
+    await using _worker = env.worker([loser], service);
+    const run = await env.start(loser, { stop: true });
+    await env.advance(s.hours(2));
+    assert.equal(await run.result(), "lost");
+    assert.equal(pokes, 9);
+    // Without its signal, each goes on until the run ends.
+    pokes = 0;
+    const going = await env.start(loser, { stop: false });
+    await env.advance(s.hours(2));
+    await going.result();
+    assert.ok(pokes > 180, `${pokes}`);
+  }),
+);
+
+test(
+  "a signal aborted before the poll makes no try",
+  polled(async (env) => {
+    const early = s.workflow("early", async (c) => {
+      const signal = AbortSignal.abort(new Error("too late"));
+      const options = { every: s.minutes(1), timeout: s.hours(1), signal };
+      return await c.poll("check", () => "tried", options).catch((e) => e.message);
+    });
+    await using _worker = env.worker([early], service);
+    const run = await env.start(early);
+    assert.equal(await run.result(), "too late");
+    assert.deepEqual(
+      (await run.history()).map((e) => e.kind),
+      ["completed"],
+    );
+  }),
+);
+
 /** What a host made of `c.poll` when each try was recorded, under the name of `poller`. */
 const before = s.workflow(
   "poller",

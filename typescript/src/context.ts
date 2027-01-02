@@ -27,7 +27,7 @@ import { checkKey, checkName, checkStepName } from "./names.ts";
 import { decodeValue, encodeJson, jsonValue, type layout, time } from "./proto.ts";
 import { rollback, saga } from "./saga.ts";
 import { schedule } from "./schedule.ts";
-import { type Decode, makeCall, type Receives, type Shared } from "./scheduler.ts";
+import { type Decode, handled, makeCall, type Receives, type Shared } from "./scheduler.ts";
 import {
   callPoll,
   callStep,
@@ -131,6 +131,9 @@ export interface PollOptions<T> {
   readonly retry?: Retry;
   /** Turns the recorded JSON of a value that is not `null` into the value the code sees. */
   readonly decode?: (value: unknown) => T;
+  /** Gives the poll up once it aborts, as the branch of a race that lost: it tries no more, and
+   * rejects with the reason of the signal. Abort it from the workflow's code alone. */
+  readonly signal?: AbortSignal;
 }
 
 export interface WaitOptions {
@@ -225,13 +228,17 @@ export class RunContext implements Context {
     return callStep<T>(this.#shared, name, fn, [], opts);
   }
 
-  async poll<R, T = NonNullable<Awaited<R>>>(
+  poll<R, T = NonNullable<Awaited<R>>>(
     name: string,
     fn: () => R,
     options: PollOptions<T>,
   ): Promise<T | undefined> {
-    onlyOptions(options, ["every", "timeout", "retry", "decode"], "poll");
-    const { every, timeout, retry, decode } = options;
+    return handled(this.#poll(name, fn, options));
+  }
+
+  async #poll<R, T>(name: string, fn: () => R, options: PollOptions<T>): Promise<T | undefined> {
+    onlyOptions(options, ["every", "timeout", "retry", "decode", "signal"], "poll");
+    const { every, timeout, retry, decode, signal } = options;
     if (!(every instanceof Duration) || every.ms <= 0) {
       throw new InvalidArgument(`every is a positive Duration, not ${every}`);
     }
@@ -241,27 +248,33 @@ export class RunContext implements Context {
     if (decode !== undefined && typeof decode !== "function") {
       throw new InvalidArgument("decode is a function");
     }
+    if (signal !== undefined && !(signal instanceof AbortSignal)) {
+      throw new InvalidArgument("signal is an AbortSignal");
+    }
     checkStepName(name);
     checkOptions(retry === undefined ? {} : { retry });
     const read = (value: unknown) => (decode === undefined ? (value as T) : decode(value));
-    // § one t8rxbacfw@5bjj6
-    const answer = callPoll(this.#shared, name, fn, retry, every, timeout);
+    // § one t8rxbacfw@p32gf
+    signal?.throwIfAborted();
+    const answer = callPoll(this.#shared, name, fn, retry, every, timeout, signal);
     if (answer !== undefined) {
       const value = await answer;
       return value === null || value === undefined ? undefined : read(value);
     }
-    // § t8rxbacfw.d@15jj5
+    // § t8rxbacfw.d@4y1z1
     const deadline = (await this.now()).getTime() + timeout.ms;
     for (;;) {
       // Not ready is the recorded `null`, which `decode` never sees.
       const value = await this.step(name, fn, retry === undefined ? {} : { retry });
-      // § c5kkpjdz5@qzzfq
+      signal?.throwIfAborted();
+      // § c5kkpjdz5@mc9b0
       if (value !== null && value !== undefined) {
         return read(value);
       }
       const left = deadline - (await this.now()).getTime();
       if (left <= 0) return undefined;
       await this.sleep(new Duration(Math.min(every.ms, left)));
+      signal?.throwIfAborted();
     }
   }
 

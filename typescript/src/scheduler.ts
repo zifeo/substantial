@@ -94,7 +94,7 @@ export function makeCall(call: MessageInitShape<typeof run.CallSchema>["call"]):
   return create(run.CallSchema, { call });
 }
 
-function handled<T>(promise: Promise<T>): Promise<T> {
+export function handled<T>(promise: Promise<T>): Promise<T> {
   // A call the code never awaits must not crash the process when it is rejected, as on a cancel.
   promise.catch(() => {});
   return promise;
@@ -318,10 +318,46 @@ export class Shared {
     return this.#answered(this.call(call), call, decode, spec, predicate);
   }
 
-  /** Calls a poll; `undefined` where the history was recorded before polls were. */
-  poll<T>(call: run.Call, decode: Decode, spec: StepSpec): Promise<T> | undefined {
+  /** Calls a poll; `undefined` where the history was recorded before polls were. Once `signal`
+   * aborts, as for the branch of a race that lost, it tries no more and is rejected with the reason
+   * of the signal. */
+  poll<T>(
+    call: run.Call,
+    decode: Decode,
+    spec: StepSpec,
+    signal?: AbortSignal,
+  ): Promise<T> | undefined {
     const called = this.call(call);
-    return called.called.case === "done" ? undefined : this.#answered(called, call, decode, spec);
+    if (called.called.case === "done") return undefined;
+    const answer = this.#answered<T>(called, call, decode, spec);
+    const id = called.called.value;
+    if (signal === undefined || typeof id !== "bigint") return answer;
+    return new Promise<T>((resolve, reject) => {
+      // § one t8rxbacfw.c@saa64
+      const giveUp = () => {
+        if (!this.closed) {
+          try {
+            this.machine.call(makeCall({ case: "forget", value: id }), time(this.clock.now()));
+          } catch (e) {
+            // Of a run that diverged or ended meanwhile, nothing is tried anymore.
+            if (!(e instanceof CoreError || e instanceof NonDeterminism)) throw e;
+          }
+        }
+        reject(signal.reason);
+      };
+      signal.addEventListener("abort", giveUp, { once: true });
+      const settled = () => signal.removeEventListener("abort", giveUp);
+      answer.then(
+        (value) => {
+          settled();
+          resolve(value);
+        },
+        (error) => {
+          settled();
+          reject(error);
+        },
+      );
+    });
   }
 
   #answered<T>(

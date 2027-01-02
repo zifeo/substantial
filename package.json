@@ -1,6 +1,6 @@
 {
   "name": "substantial",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "description": "Embeddable durable orchestration for TypeScript. Resume workflows after crashes using S3, Postgres, Redis or SQLite.",
   "license": "MPL-2.0",
   "repository": {

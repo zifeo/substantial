@@ -776,7 +776,7 @@ dependencies = [
 
 [[package]]
 name = "guestbox"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "cpu-time",
  "rand_chacha",
@@ -788,7 +788,7 @@ dependencies = [
 
 [[package]]
 name = "guestbox-fs"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
