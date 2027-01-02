@@ -24,22 +24,113 @@ The same run can [retry a step](#steps), [wait for a timer](#sleeping-and-waitin
 
 ## Try a restart
 
-Try the same release in **Rust**, **Python**, **TypeScript** or **Luau**. Each example uses its own SQLite file. The two steps print what a build service and a deployment service would do.
+Run the release in **Python** with a local SQLite file. The two steps print what a build service and a deployment service would do.
 
-Here is the entire workflow in Luau. [Sandboxed workflows](#where-does-my-workflow-run) currently require a Rust worker, which supplies `build` and `deploy` in this example. In the native examples, the steps and workflow live in the same program.
+With Python 3.12 or later, run `pip install substantial` and save this as `release.py`.
 
-```lua
-return function(c, input)
-  local image = c:build(input.commit)
-  while c:receive("approved") ~= image do end
-  c:deploy(image)
-end
+```python
+import asyncio
+import sys
+import substantial as s
+
+@s.step
+async def build(commit: str) -> str:
+    print("Building", commit)
+    return f"image-{commit}"
+
+@s.step
+async def deploy(image: str) -> None:
+    print("Deploying", image)
+
+@s.workflow
+async def release(c: s.Context, commit: str) -> None:
+    image = await build(commit)
+    while await c.receive("approved") != image:
+        pass
+    await deploy(image)
+
+async def main():
+    async with s.Substantial.create("sqlite:releases.db") as sub:
+        run = await sub.start(release, {"commit": "a42"}, id="release-a42")
+        if len(sys.argv) == 2:
+            try:
+                await run.send("approved", sys.argv[1], id=f"approval-{sys.argv[1]}")
+            except s.RunEnded:
+                pass  # A webhook can arrive again after deployment.
+        await sub.worker([release], preset="script").settle()
+        print(await run.status())
+
+asyncio.run(main())
 ```
 
-Choose a language, follow its setup instructions and run the example four times from the same directory. Each invocation starts a new process.
+Run these commands in the same directory. Each starts a new process and exits.
+
+```sh
+python release.py            # Building a42, then suspended
+python release.py image-b17  # suspended, the approval is for another image
+python release.py image-a42  # Deploying image-a42, then completed
+python release.py image-a42  # completed, even if the webhook is delivered twice
+```
+
+`settle()` runs the work due now. The next process replays the function from the start. The recorded result of `build` supplies the image, so only the first command prints `Building`. In production, store the artifact in a registry, return its immutable digest and authenticate the webhook before sending approval.
+
+If a process dies **before** recording a step's result, that step can run again. Pass the [step’s idempotency key](#steps) to external services that support it.
 
 <details>
-<summary>Rust</summary>
+<summary>The same in TypeScript</summary>
+
+Use Node.js 24 or later in an empty directory.
+
+```sh
+npm init -y
+npm pkg set type=module
+npm install substantial
+```
+
+Save this as `release.ts`.
+
+```ts
+import * as s from "substantial";
+
+const build = s.step("build", async (commit: string) => {
+  console.log("Building", commit);
+  return `image-${commit}`;
+});
+const deploy = s.step("deploy", async (image: string) => {
+  console.log("Deploying", image);
+});
+
+const release = s.workflow("release", async (c, { commit }: { commit: string }) => {
+  const image = await build(commit);
+  while ((await c.receive<string>("approved")) !== image) {}
+  await deploy(image);
+});
+
+await using sub = await s.Substantial.create("sqlite:release-ts.db");
+const run = await sub.start(release, { commit: "a42" }, { id: "release-a42" });
+const image = process.argv[2];
+if (image) {
+  try {
+    await run.send("approved", image, { id: `approval-${image}` });
+  } catch (error) {
+    if (!(error instanceof s.RunEnded)) throw error;
+  }
+}
+await sub.worker([release], { preset: "script" }).settle();
+console.log(await run.status());
+```
+
+```sh
+node release.ts
+node release.ts image-b17
+node release.ts image-a42
+node release.ts image-a42
+```
+
+</details>
+
+<details>
+<summary>The same in Rust</summary>
 
 Use Rust 1.98 or later.
 
@@ -107,111 +198,9 @@ cargo run -- image-a42
 </details>
 
 <details>
-<summary>Python</summary>
+<summary>The same in Luau</summary>
 
-Use Python 3.12 or later. Run `pip install substantial` and save this as `release.py`.
-
-```python
-import asyncio
-import sys
-import substantial as s
-
-@s.step
-async def build(commit: str) -> str:
-    print("Building", commit)
-    return f"image-{commit}"
-
-@s.step
-async def deploy(image: str) -> None:
-    print("Deploying", image)
-
-@s.workflow
-async def release(c: s.Context, commit: str) -> None:
-    image = await build(commit)
-    while await c.receive("approved") != image:
-        pass
-    await deploy(image)
-
-async def main():
-    async with s.Substantial.create("sqlite:releases.db") as sub:
-        run = await sub.start(release, {"commit": "a42"}, id="release-a42")
-        if len(sys.argv) == 2:
-            try:
-                await run.send("approved", sys.argv[1], id=f"approval-{sys.argv[1]}")
-            except s.RunEnded:
-                pass  # A webhook can arrive again after deployment.
-        await sub.worker([release], preset="script").settle()
-        print(await run.status())
-
-asyncio.run(main())
-```
-
-Run these commands in the same directory. Each starts a new process and exits.
-
-```sh
-python release.py            # Building a42, then suspended
-python release.py image-b17  # suspended, the approval is for another image
-python release.py image-a42  # Deploying image-a42, then completed
-python release.py image-a42  # completed, even if the webhook is delivered twice
-```
-
-</details>
-
-<details>
-<summary>TypeScript on Node.js</summary>
-
-Use Node.js 24 or later in an empty directory.
-
-```sh
-npm init -y
-npm pkg set type=module
-npm install substantial
-```
-
-Save this as `release.ts`.
-
-```ts
-import * as s from "substantial";
-
-const build = s.step("build", async (commit: string) => {
-  console.log("Building", commit);
-  return `image-${commit}`;
-});
-const deploy = s.step("deploy", async (image: string) => {
-  console.log("Deploying", image);
-});
-
-const release = s.workflow("release", async (c, { commit }: { commit: string }) => {
-  const image = await build(commit);
-  while ((await c.receive<string>("approved")) !== image) {}
-  await deploy(image);
-});
-
-await using sub = await s.Substantial.create("sqlite:release-ts.db");
-const run = await sub.start(release, { commit: "a42" }, { id: "release-a42" });
-const image = process.argv[2];
-if (image) {
-  try {
-    await run.send("approved", image, { id: `approval-${image}` });
-  } catch (error) {
-    if (!(error instanceof s.RunEnded)) throw error;
-  }
-}
-await sub.worker([release], { preset: "script" }).settle();
-console.log(await run.status());
-```
-
-```sh
-node release.ts
-node release.ts image-b17
-node release.ts image-a42
-node release.ts image-a42
-```
-
-</details>
-
-<details>
-<summary>Luau with a Rust worker</summary>
+The Luau script defines the workflow. A Rust worker runs it in a [sandbox](#where-does-my-workflow-run) and supplies the `build` and `deploy` steps.
 
 Use Rust 1.98 or later.
 
@@ -223,7 +212,17 @@ cargo add tokio --features macros,rt-multi-thread
 cargo add anyhow serde_json
 ```
 
-Save the script above as `release.lua` next to `Cargo.toml`. Replace `src/main.rs` with the following program.
+Save this as `release.lua` next to `Cargo.toml`.
+
+```lua
+return function(c, input)
+  local image = c:build(input.commit)
+  while c:receive("approved") ~= image do end
+  c:deploy(image)
+end
+```
+
+Replace `src/main.rs` with the following program.
 
 ```rust
 use substantial as s;
@@ -269,17 +268,6 @@ cargo run -- image-a42
 ```
 
 </details>
-
-| Invocation | What you see | Run status |
-| --- | --- | --- |
-| No argument | `Building a42` | Suspended |
-| `image-b17` | The approval is for a different image. | Suspended |
-| `image-a42` | `Deploying image-a42` | Completed |
-| `image-a42` again | The webhook arrives twice. Nothing deploys again. | Completed |
-
-`settle()` runs the work due now. The next process replays the function from the start. The recorded result of `build` supplies the image, so only the first command prints `Building`. In production, store the artifact in a registry, return its immutable digest and authenticate the webhook before sending approval.
-
-If a process dies **before** recording a step's result, that step can run again. Pass the [step’s idempotency key](#steps) to external services that support it.
 
 <p align="right"><a href="#top">back to top ↑</a></p>
 
