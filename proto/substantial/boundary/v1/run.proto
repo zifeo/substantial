@@ -87,6 +87,8 @@ message RunInput {
   // New code tried on a history: a call that gives other values than the one recorded, a step's
   // arguments, a child's input, a message or a published value, diverges as another call does.
   bool strict = 17;
+  // When each poll without an answer tries again, as the run's latest commit says.
+  repeated layout.v1.Polling polls = 18;
 }
 
 message RetryPolicy {
@@ -99,6 +101,11 @@ message RetryPolicy {
   optional uint64 deadline_ms = 5;
 }
 
+message Poll {
+  uint64 every_ms = 1;
+  uint64 timeout_ms = 2;
+}
+
 message StepOptions {
   RetryPolicy retry = 1;
   optional uint64 timeout_ms = 2;
@@ -108,6 +115,10 @@ message StepOptions {
   optional uint64 occurrence = 5;
   // The step's arguments, JSON, recorded with its outcomes; absent when the host does not know them.
   layout.v1.Value args = 6;
+  // c.poll: the step is tried again every every_ms while it gives the JSON null, until timeout_ms
+  // after the call, whose last try then gives null. Called.done, and no call made, where the history
+  // was recorded before polls were: the host then loops on steps and sleeps as it was.
+  Poll poll = 7;
 }
 
 message End {
@@ -222,7 +233,7 @@ message Call {
     // not recorded yet, if any, then answers blocked with it.
     layout.v1.Failure block = 25;
     // The code gave up a call before it took its outcome: a receive takes no message anymore, and one
-    // it was given goes to the next. Another call goes on.
+    // it was given goes to the next; a poll tries no more. Another call goes on.
     uint64 forget = 26;
   }
 }

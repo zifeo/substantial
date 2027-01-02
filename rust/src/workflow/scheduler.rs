@@ -247,6 +247,14 @@ impl Shared {
         // § end p6tzbmjaq.b
     }
 
+    /// The code gave up the poll `call`: it tries no more, and a try in flight is its last.
+    fn give_up(&self, call: u64) {
+        // § t8rxbacfw.c@6kymt
+        let state = self.lock();
+        // Of a run that diverged or ended meanwhile, nothing is tried anymore.
+        let _ = state.machine.call(b::call::Call::Forget(call), self.now());
+    }
+
     /// Makes a call of the code. `INVALID` for a call carrying the code's own names or values is
     /// the code's argument and goes back to it; one for any other call blocks the run with it, as
     /// trying again gives the same; any other core error is fatal to the replay.
@@ -287,7 +295,7 @@ impl Shared {
                 .call(call, self.now())
                 .and_then(|a| match (a.called, a.occurrence) {
                     (None, _) => Err(Error::Protocol("an empty answer".into())),
-                    (Some(_), None) if step => {
+                    (Some(Called::Pending(_)), None) if step => {
                         Err(Error::Protocol("a step without occurrence".into()))
                     }
                     (Some(called), occurrence) => Ok((called, occurrence, a.live)),
@@ -325,7 +333,7 @@ impl Shared {
                 kind: ErrorKind::Ended,
                 ..
             }) => {
-                // § vkpvtd54g.a@hej8w
+                // § vkpvtd54g.a@ryaq6
                 state.core_ended = true;
                 let waits = std::mem::take(&mut state.waits);
                 drop(state);
@@ -346,9 +354,9 @@ impl Shared {
         let retry = step.options.as_ref().and_then(|o| o.retry.as_ref());
         let max_attempts = retry.map_or(1, |r| r.max_attempts);
         let (called, occurrence) = self.call_full(b::call::Call::Step(step))?;
-        let occurrence = occurrence.expect("call_full checks that a step has its occurrence");
         if let Called::Pending(id) = called {
-            // § b1cj6wtk9@abk1c
+            let occurrence = occurrence.expect("call_full checks that a step has its occurrence");
+            // § b1cj6wtk9@a6zqa
             let key = format!("{}/{name}/{occurrence}", self.line);
             // § end b1cj6wtk9
             let mut state = self.lock();
@@ -610,12 +618,15 @@ pub(crate) struct CallFuture {
     pending: Option<u64>,
     /// Whether the call is a receive whose outcome the code did not take yet.
     receives: bool,
+    /// Whether the call is a poll that has no answer yet.
+    polls: bool,
 }
 
 impl Drop for CallFuture {
     fn drop(&mut self) {
         match self.pending {
             Some(call) if self.shared.in_code() && self.receives => self.shared.forget(call),
+            Some(call) if self.shared.in_code() && self.polls => self.shared.give_up(call),
             Some(call) if self.shared.in_code() => self.shared.unwait(call),
             _ => {}
         }
@@ -632,7 +643,7 @@ pub(crate) enum Answer {
 /// `InvalidArgument` for a call carrying a duration past `LONGEST_MS`.
 fn check_durations(call: &b::call::Call) -> Result<()> {
     use b::call::Call;
-    // § b60bm4szk@5rfz1
+    // § b60bm4szk@wa9hz
     let durations: Vec<u64> = match call {
         Call::SleepMs(ms) => vec![*ms],
         Call::Wait(w) => w.timeout_ms.into_iter().collect(),
@@ -659,6 +670,7 @@ impl CallFuture {
         Self {
             shared,
             receives: matches!(call, b::call::Call::Receive(_)),
+            polls: matches!(&call, b::call::Call::Step(s) if s.options.as_ref().is_some_and(|o| o.poll.is_some())),
             call: Some(call),
             step,
             pending: None,
@@ -706,7 +718,7 @@ impl Future for CallFuture {
             Some(result) => {
                 state.slots.remove(&id);
                 drop(state);
-                self.receives = false;
+                (self.receives, self.polls) = (false, false);
                 Poll::Ready(result.map(Answer::Resolved))
             }
             None => {

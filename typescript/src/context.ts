@@ -28,7 +28,13 @@ import { decodeValue, encodeJson, jsonValue, type layout, time } from "./proto.t
 import { rollback, saga } from "./saga.ts";
 import { schedule } from "./schedule.ts";
 import { type Decode, makeCall, type Receives, type Shared } from "./scheduler.ts";
-import { callStep, checkOptions, type DeclaredStepOptions, type StepOptions } from "./step.ts";
+import {
+  callPoll,
+  callStep,
+  checkOptions,
+  type DeclaredStepOptions,
+  type StepOptions,
+} from "./step.ts";
 import { type Retry, Workflow } from "./workflow.ts";
 
 export interface ReceiveOptions<T> {
@@ -235,15 +241,23 @@ export class RunContext implements Context {
     if (decode !== undefined && typeof decode !== "function") {
       throw new InvalidArgument("decode is a function");
     }
-    // § one c5kkpjdz5.a@9ef7f
+    checkStepName(name);
+    checkOptions(retry === undefined ? {} : { retry });
+    const read = (value: unknown) => (decode === undefined ? (value as T) : decode(value));
+    // § one t8rxbacfw@5bjj6
+    const answer = callPoll(this.#shared, name, fn, retry, every, timeout);
+    if (answer !== undefined) {
+      const value = await answer;
+      return value === null || value === undefined ? undefined : read(value);
+    }
+    // § t8rxbacfw.d@15jj5
     const deadline = (await this.now()).getTime() + timeout.ms;
     for (;;) {
       // Not ready is the recorded `null`, which `decode` never sees.
-      // § one c5kkpjdz5.b@57rq7
       const value = await this.step(name, fn, retry === undefined ? {} : { retry });
-      // § c5kkpjdz5@5vdyf
+      // § c5kkpjdz5@qzzfq
       if (value !== null && value !== undefined) {
-        return decode === undefined ? (value as T) : decode(value);
+        return read(value);
       }
       const left = deadline - (await this.now()).getTime();
       if (left <= 0) return undefined;
@@ -309,7 +323,7 @@ export class RunContext implements Context {
     }
     // § one p6tzbmjaq.a@dap0z
     if (counts.timed > 0) throw bothPending(name);
-    // § p6tzbmjaq@r4zmz
+    // § p6tzbmjaq@2gc0p
     const received = this.#shared.future<T>(makeCall({ case: "receive", value: name }), decoded);
     counts.taken += 1;
     // § end p6tzbmjaq
@@ -349,7 +363,7 @@ export class RunContext implements Context {
       this.#shared.bind([name], count, true);
       counts.bound = true;
     }
-    // § p6tzbmjaq@bdnxa
+    // § p6tzbmjaq@2yrca
     let claimed = false;
     // Claiming in the predicate keeps two receives woken by one message from both taking it.
     const claim = () => {

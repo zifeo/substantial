@@ -2,7 +2,7 @@
 // marker, substantial.json, and its empty markers is one of these messages in protobuf binary
 // encoding: runs/<id> a Run, a message's due entry a Message. The core alone encodes them, for every
 // host, so the bytes are the same everywhere: no map fields, whose order would vary.
-// § sqbjc1adw@rpdbk
+// § sqbjc1adw@qyw52
 syntax = "proto3";
 
 package substantial.layout.v1;
@@ -286,6 +286,14 @@ message Continued {
   repeated Seen seen = 9;
 }
 
+// The code called a poll: a step tried until it gives a value other than null. Recorded at the call,
+// with the instant past which no try follows; a try that gives null is recorded nowhere.
+message Poll {
+  string name = 1;
+  uint64 occurrence = 2;
+  Time until = 3;
+}
+
 message Event {
   oneof kind {
     Step step = 1;
@@ -304,7 +312,15 @@ message Event {
     BudgetExceeded budget_exceeded = 14;
     Watched watched = 15;
     Patched patched = 16;
+    Poll poll = 17;
   }
+}
+
+// When a poll tries again: the step call it is, and when its next try starts.
+message Polling {
+  string name = 1;
+  uint64 occurrence = 2;
+  Time at = 3;
 }
 
 // Segment n of a run, in its head.
@@ -332,6 +348,8 @@ message Segment {
   // yet ended; a continuation passes it on to the next run's start. A cancellation cancels them
   // whatever it says, as before this field existed.
   bool children = 9;
+  // When each poll without an answer tries again, one whose try was in flight at once.
+  repeated Polling polls = 11;
 }
 
 // A segment whose events a head's resumed events hold: the run that wrote it, a run a retry or a
@@ -490,6 +508,10 @@ message Head {
   // The rest marker exists since an earlier run of the chain, of the same workflow: what this run's
   // first segment records as its own (Segment.rest).
   bool rest = 21;
+  // The run's latest commit, when it recorded no event: a poll gave nothing and waits for its next
+  // try. Beside the segments, numbered as the next one: the next commit as empty replaces it, and the
+  // next segment removes it.
+  Segment waiting = 23;
 }
 
 // A run and its digests, 8 bytes each: before its first segment, then after each; of the

@@ -210,14 +210,41 @@ class Shared:
     ) -> asyncio.Future:
         """Makes a call and returns the future of its value: at once, or by a later `resolve`.
         A pending wait is satisfied once `predicate` holds."""
-        # § wv67rmrjm@gpegx
+        return self._answered(self.call(call), call, decode, spec, predicate)
+
+    def poll(self, call: run.Call, decode: Decode, spec: StepSpec) -> asyncio.Future | None:
+        """Calls a poll; `None` where the history was recorded before polls were. Cancelled, as the
+        branch of a race that lost, it tries no more."""
         called = self.call(call)
+        if called.WhichOneof("called") == "done":
+            return None
+        answer = self._answered(called, call, decode, spec)
+
+        # § t8rxbacfw.c@t9nve
+        def given_up(fut: asyncio.Future) -> None:
+            if fut.cancelled() and not self.closed:
+                with contextlib.suppress(CoreError, NonDeterminism):
+                    self.machine.call(run.Call(forget=called.pending), self.clock.now())
+
+        # § end t8rxbacfw.c
+        answer.add_done_callback(given_up)
+        return answer
+
+    def _answered(
+        self,
+        called: run.Called,
+        call: run.Call,
+        decode: Decode,
+        spec: StepSpec | None = None,
+        predicate: Callable[[], object] | None = None,
+    ) -> asyncio.Future:
+        # § wv67rmrjm@wmyxy
         which = called.WhichOneof("called")
         if spec is not None:
             if not called.HasField("occurrence"):
                 raise self.protocol(f"step call answered without its occurrence: {called}")
             if which == "pending":
-                # § b1cj6wtk9@zbvv0
+                # § b1cj6wtk9@q5gjp
                 key = f"{self.line}/{call.step.name}/{called.occurrence}"
                 # § end b1cj6wtk9
                 options = call.step.options

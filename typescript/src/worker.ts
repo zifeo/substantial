@@ -72,9 +72,9 @@ export function agentConfig(
     worker,
     workflows: workflows.served().map(({ retention, linger, ...served }) => ({
       ...served,
-      // § one pnctq6tx8.b@a2g3h
+      // § one pnctq6tx8.b@dkssg
       ...(retention === undefined ? {} : { retention: retentionOf(retention) }),
-      // § one q6qn4p3r6.c@z1p5b
+      // § one q6qn4p3r6.c@kzk12
       lingerMs: BigInt((linger ?? s.linger).ms),
     })),
     concurrency: s.concurrency,
@@ -247,7 +247,7 @@ export class Worker {
 
   static {
     wakeWorker = (worker) => worker.#wake();
-    // § one c46hgkfse@e1tf6
+    // § one c46hgkfse@kwppv
     wakeWorkerOn = (worker, workflow) => worker.#events.push({ kind: "wakeWorkflow", workflow });
     restartWorker = (worker, incarnation) => worker.#start(incarnation, true);
     leaveWorker = (worker, graceMs) => worker.#leave(graceMs);

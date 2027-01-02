@@ -23,7 +23,7 @@ from substantial.errors import (
 from substantial.log import Log
 from substantial.names import check_key, check_name, check_step_name, check_str
 from substantial.scheduler import Receives, Shared, decode_json
-from substantial.step import call_step
+from substantial.step import call_poll, call_step
 from substantial.workflow import Retry, Workflow
 
 
@@ -163,21 +163,24 @@ class Context:
         retry: Retry | None = None,
     ) -> Any:
         """Runs `fn(*args)` as the step `name` until it returns something other than `None`,
-        sleeping `every` between two tries; `None` once `timeout`, counted from the first call,
-        has passed."""
+        `every` apart; `None` once `timeout`, counted from the first call, has passed. The run
+        records the answer alone, however many tries it took."""
+        check_step_name(name)
+        if not callable(fn):
+            raise InvalidArgument(f"a step runs a function, not {fn!r}")
         if not isinstance(every, timedelta) or millis(every) <= 0:
             raise InvalidArgument(f"every is a positive timedelta, not {every!r}")
         if not isinstance(timeout, timedelta) or timeout < timedelta(0):
             raise InvalidArgument(f"timeout is a timedelta, not negative, not {timeout!r}")
-        millis(timeout)
-        # § c5kkpjdz5.a@t49m9
+        # § one t8rxbacfw@q4dbm
+        answer = call_poll(self._shared, name, fn, args, retry, every, timeout)
+        if answer is not None:
+            return await answer
+        # § t8rxbacfw.d@2v45s
         deadline = await self.now() + timeout
-        # § end c5kkpjdz5.a
-        # § c5kkpjdz5@9m6e8
         while True:
-            # § c5kkpjdz5.b@7vs3b
             value = await self.step(name, fn, *args, retry=retry)
-            # § end c5kkpjdz5.b
+            # § c5kkpjdz5@wk09h
             if value is not None:
                 return value
             left = deadline - await self.now()

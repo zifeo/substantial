@@ -135,6 +135,47 @@ async def _in_thread(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
     return await asyncio.to_thread(fn, *args, **kwargs)
 
 
+def _step_call(
+    shared: Shared,
+    name: str,
+    fn: Callable[..., Any],
+    args: tuple[Any, ...],
+    kwargs: dict[str, Any],
+    retry: Retry | None,
+    timeout: timedelta | None,
+    undo: Callable[..., Any] | None = None,
+    heartbeat_timeout: timedelta | None = None,
+) -> tuple[run.Call, StepSpec]:
+    """The call of the step `name` and what its attempts run."""
+    check_options(retry, timeout, undo, heartbeat_timeout)
+    # § aym52h8ch@g9r1r
+    options = run.StepOptions(
+        timeout_ms=shared.step_timeout_ms if timeout is None else millis(timeout)
+    )
+    # § end aym52h8ch
+    # § vvp37rp40@9w0bb
+    heartbeat_ms = (
+        shared.heartbeat_timeout_ms if heartbeat_timeout is None else millis(heartbeat_timeout)
+    )
+    # § end vvp37rp40
+    if retry is not None:
+        options.retry.CopyFrom(retry.policy())
+    undo_spec: Undo | None = None
+    if undo is not None:
+        u = undo
+        undo_options = run.StepOptions()
+        undo_options.CopyFrom(options)
+        # § a5c1mfs8d@v4knb
+        undo_spec = (lambda value: body_of(u, (value, *args), kwargs), undo_options, heartbeat_ms)
+        # § end a5c1mfs8d
+        options.undo = True
+    saga = SAGA.get()
+    if saga is not None:
+        options.saga = saga
+    call = run.Call(step=run.Call.Step(name=name, options=options))
+    return call, StepSpec(body_of(fn, args, kwargs), undo_spec, heartbeat_ms)
+
+
 def call_step(
     shared: Shared,
     name: str,
@@ -148,35 +189,25 @@ def call_step(
 ) -> asyncio.Future:
     """Calls the step `name`: its occurrence is taken now, and its value comes from its attempts
     or from the history."""
-    check_options(retry, timeout, undo, heartbeat_timeout)
-    # § aym52h8ch@j87n7
-    options = run.StepOptions(
-        timeout_ms=shared.step_timeout_ms if timeout is None else millis(timeout)
-    )
-    # § end aym52h8ch
-    # § vvp37rp40@hx1ye
-    heartbeat_ms = (
-        shared.heartbeat_timeout_ms if heartbeat_timeout is None else millis(heartbeat_timeout)
-    )
-    # § end vvp37rp40
-    if retry is not None:
-        options.retry.CopyFrom(retry.policy())
-    undo_spec: Undo | None = None
-    if undo is not None:
-        u = undo
-        undo_options = run.StepOptions()
-        undo_options.CopyFrom(options)
-        # § a5c1mfs8d@td1tr
-        undo_spec = (lambda value: body_of(u, (value, *args), kwargs), undo_options, heartbeat_ms)
-        # § end a5c1mfs8d
-        options.undo = True
-    saga = SAGA.get()
-    if saga is not None:
-        options.saga = saga
-    call = run.Call(step=run.Call.Step(name=name, options=options))
-    spec = StepSpec(body_of(fn, args, kwargs), undo_spec, heartbeat_ms)
-    # § one wv67rmrjm@dzzc9, vjy5p3exq@rbhsv
+    call, spec = _step_call(shared, name, fn, args, kwargs, retry, timeout, undo, heartbeat_timeout)
+    # § one wv67rmrjm@sr0h4, vjy5p3exq@dtd2g
     return shared.future(call, decode_json, spec)
+
+
+def call_poll(
+    shared: Shared,
+    name: str,
+    fn: Callable[..., Any],
+    args: tuple[Any, ...],
+    retry: Retry | None,
+    every: timedelta,
+    timeout: timedelta,
+) -> asyncio.Future | None:
+    """Calls the step `name`, tried until it gives a value; `None`, nothing called, where the
+    history was recorded by a release whose polls were steps and sleeps."""
+    call, spec = _step_call(shared, name, fn, args, {}, retry, None)
+    call.step.options.poll.CopyFrom(run.Poll(every_ms=millis(every), timeout_ms=millis(timeout)))
+    return shared.poll(call, decode_json, spec)
 
 
 class Step[**P, R]:

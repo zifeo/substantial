@@ -8,6 +8,12 @@ Release notes are also published on [GitHub Releases](https://github.com/zifeo/s
 
 ## [Unreleased]
 
+### Changed
+
+- `c.poll` records its answer alone, in Rust, Python and TypeScript: a try that returns nothing adds nothing to the history, so a run that waits for hours stays as small as after its first try. What each try cost still counts. In `history`, a poll is the event `poll` then its step, and all its tries share one step key. A poll in progress at the upgrade ends as it began. `poll_step` and the `poll` of scripts record each try, as before. Upgrade every worker of a namespace together: an older one leaves a run that started a poll under this release to the others.
+- The archive of a run that continued as new holds what the run recorded, without the message ids, digests and published values that its chain carries on. An actor of one run a message kept 4.8 MB for 300 messages and keeps 0.17 MB. Archives already written stay as they are until they expire.
+- A poll given up, as the branch of a race that lost, makes no more tries once it is cancelled in Python or dropped in Rust.
+
 ## [0.9.0] - 2027-01-02
 
 Substantial 0.9.0 routes workflows by name and adds durable entities. Guestbox gains a shared filesystem for its interpreters. Upgrading requires a fresh namespace and rebuilt WebAssembly workflow components. See [Deploying workflow changes](https://github.com/zifeo/substantial/blob/v0.9.0/README.md#deploying-workflow-changes) before switching workers.

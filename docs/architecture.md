@@ -190,7 +190,7 @@ What each call adds, at `commit_every` 0, on top of the open and the commit of i
 | child `result` | 1 | 1 | 0 | 1 | the child's end tells the parent, a message entry; the parent's wakeup reads it, and its end deletes the message |
 | `send` from a workflow | 1 + 1 | 1 | 0 | 0 | before the commit, get the chain's head; after it, the message's due entry and the cas that clears the pending. To a chain that ended or does not exist, `RunEnded` or `RunNotFound` at the call, 1 GET, and nothing created |
 | `publish` | 0 | 0 | 0 | 0 | the value rides in the head's cas of the commit |
-| `poll`, a try not ready | 3 | 0 | 0 | 1 | a step and a sleep: each try is a wakeup of its own, the lease, the timer's due entry and the suspension's cas, the served entry deleted, measured; the try that is ready ends it as a step does |
+| `poll`, a try not ready | 3 | 0 | 0 | 1 | each try is a wakeup of its own, the lease, the next try's due entry and the suspension's cas, the served entry deleted, measured; the head holds the wait in place of the one before, and the history nothing; the try that is ready ends it as a step does |
 | `schedule`, a fire | 3 | 0 | 0 to 3 | 0 | the plan's step, the fire and the body's step, each landing in a progress commit, the published value in the head; measured from the fire's timer to the next suspension, the body running one step: PUT 6 (5 cas), LIST 1, DELETE 1, a wakeup, the lease, 3 progress commits (the plan's step, the fire, the body's step), the next timer's due entry, the suspension's cas |
 | `iterate` | 0 | 0 | 0 | 0 | no operation per iteration; a continuation when the history passes `continue_as_new_after` |
 | `continue_as_new` | 4 | 0 | 0 | 1 | 4 writes: the next run's wakeup, the head with the next run (a cas), the archive, the pointer; the next run is replayed in the same wakeup, its first write clearing the pending, and its wakeup deleted with the served one; its end, two-phase, writes the pointer's expiry too, 2 cas more |
@@ -399,6 +399,8 @@ Measured with small values (an integer per step, an empty input):
 |---|---|---|
 | 3 steps, sleep, end | 1: the head, 4 segments | 364 |
 | receive, 2 steps, end | 1: the head, 3 segments | 392 |
+| `poll` waiting, after any number of tries | 1: the head, its first segment and the wait in force | 214 |
+| an actor of one run a message, 300 messages with ids of 28 characters | 301: the head and the archive of each run, about 520 bytes each | 167,920 |
 | polling loop | the archive of each continued run, about 110 bytes per segment, and the head of the current one | |
 
 - A value is stored once, in the segment that records it, and the latest value published under each key once more in the head; a run's input in its start, in the head and in its archive.

@@ -12,12 +12,12 @@ use serde::de::DeserializeOwned;
 
 use super::context::{Context, value};
 use super::schedule::RESERVED_STEP;
-use super::scheduler::{CallFuture, StepBody, StepSpec, Undo};
+use super::scheduler::{Answer, CallFuture, StepBody, StepSpec, Undo};
 use super::{Retry, decode};
 use crate::clock::{Clock, Heartbeat};
 use crate::error::{Error, Failure, Result};
 use crate::names::check_step_name;
-use crate::proto::boundary::v1::{self as b, call::Call};
+use crate::proto::boundary::v1::{self as b, call::Call, called::Called};
 use crate::proto::layout::v1::{Amount, Value};
 use crate::shared::{call_millis, failed};
 
@@ -178,7 +178,7 @@ where
     T: Serialize,
     E: Into<Box<dyn std::error::Error + Send + Sync>> + 'static,
 {
-    // § epxcjcz4s@esar6
+    // § epxcjcz4s@8y3yk
     match attempt.await {
         Ok(value) => super::to_json(&value).map_err(|e| failure("Json", e.to_string(), false)),
         Err(e) => {
@@ -231,7 +231,7 @@ impl Context {
         self.step(name, move || {
             let f = f.clone();
             async move {
-                // § v4n6ja42e.b@s4qpy
+                // § v4n6ja42e.b@x1abk
                 #[cfg(feature = "testing")]
                 crate::testing::threaded();
                 // The thread runs outside the attempt's task: it takes the attempt along, for
@@ -396,15 +396,22 @@ impl<T> Step<T> {
     }
 }
 
-impl<T: DeserializeOwned + Send + 'static> IntoFuture for Step<T> {
-    type Output = Result<T>;
-    type IntoFuture = BoxFuture<'static, Result<T>>;
-
-    fn into_future(mut self) -> Self::IntoFuture {
-        let (args, retry, timeout, heartbeat) = match self.options() {
-            Ok(options) => options,
-            Err(e) => return Box::pin(async { Err(e) }),
+impl<T: DeserializeOwned + Send + 'static> Step<T> {
+    /// The step tried every `every_ms` until it gives a value, `timeout_ms` at most; `None`, nothing
+    /// called, where the history was recorded by a release whose polls were steps and sleeps.
+    pub(super) async fn polled(self, every_ms: u64, timeout_ms: u64) -> Result<Option<T>> {
+        let poll = b::Poll {
+            every_ms,
+            timeout_ms,
         };
+        match self.call(Some(poll))?.await? {
+            Answer::Called(Called::Done(_)) => Ok(None),
+            answer => decode(value(answer)?).map(Some),
+        }
+    }
+
+    fn call(mut self, poll: Option<b::Poll>) -> Result<CallFuture> {
+        let (args, retry, timeout, heartbeat) = self.options()?;
         let options = b::StepOptions {
             args,
             retry,
@@ -412,6 +419,7 @@ impl<T: DeserializeOwned + Send + 'static> IntoFuture for Step<T> {
             undo: self.undo.is_some(),
             saga: self.ctx.saga,
             occurrence: None,
+            poll,
         };
         let call = Call::Step(b::call::Step {
             name: self.name,
@@ -420,12 +428,23 @@ impl<T: DeserializeOwned + Send + 'static> IntoFuture for Step<T> {
         let spec = StepSpec {
             body: self.body,
             heartbeat,
-            // § one vvp37rp40.b@sn41a
+            // § one vvp37rp40.b@zwbya
             undo: self.undo.map(|u| (u, retry, timeout, heartbeat)),
         };
-        // § vjy5p3exq@gpfnq
-        let future = CallFuture::new(self.ctx.shared.clone(), call, Some(spec));
-        Box::pin(async move { decode(value(future.await?)?) })
+        Ok(CallFuture::new(self.ctx.shared.clone(), call, Some(spec)))
+    }
+}
+
+impl<T: DeserializeOwned + Send + 'static> IntoFuture for Step<T> {
+    type Output = Result<T>;
+    type IntoFuture = BoxFuture<'static, Result<T>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        // § vjy5p3exq@6w4p9
+        match self.call(None) {
+            Ok(future) => Box::pin(async move { decode(value(future.await?)?) }),
+            Err(e) => Box::pin(async { Err(e) }),
+        }
         // § end vjy5p3exq
     }
 }

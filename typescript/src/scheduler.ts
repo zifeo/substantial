@@ -315,7 +315,22 @@ export class Shared {
   /** Makes a call and returns the promise of its value: settled at once, or by a later
    * `resolve`. A pending wait is satisfied once `predicate` holds. */
   future<T>(call: run.Call, decode: Decode, spec?: StepSpec, predicate?: Predicate): Promise<T> {
+    return this.#answered(this.call(call), call, decode, spec, predicate);
+  }
+
+  /** Calls a poll; `undefined` where the history was recorded before polls were. */
+  poll<T>(call: run.Call, decode: Decode, spec: StepSpec): Promise<T> | undefined {
     const called = this.call(call);
+    return called.called.case === "done" ? undefined : this.#answered(called, call, decode, spec);
+  }
+
+  #answered<T>(
+    called: run.Called,
+    call: run.Call,
+    decode: Decode,
+    spec?: StepSpec,
+    predicate?: Predicate,
+  ): Promise<T> {
     const answer = called.called;
     if (spec !== undefined) {
       if (called.occurrence === undefined) {
@@ -324,7 +339,7 @@ export class Shared {
       if (answer.case === "pending" && call.call.case === "step") {
         const name = call.call.value.name;
         // A retry keeps the keys of the failed run it resumes, for its half-done effects.
-        // § one b1cj6wtk9.a@pa584
+        // § one b1cj6wtk9.a@3rys0
         const key = `${this.start.line ?? this.run}/${name}/${called.occurrence}`;
         // A step without a retry policy has one attempt (I-6).
         const maxAttempts = call.call.value.options?.retry?.maxAttempts ?? 1;
@@ -378,7 +393,7 @@ export class Shared {
    * `counts`, they stay unread: a compression carries those no `receive` took. */
   bind(names: string[], handler: Handler, counts = false): void {
     const past = this.expect(makeCall({ case: "bind", value: { names, counts } }), "messages");
-    // § aeby9bgqd@t6g8h
+    // § aeby9bgqd@b3tec
     try {
       for (const m of past.messages) handler(m);
     } catch (e) {

@@ -124,6 +124,7 @@ impl Harness {
             cost: Some(layout::Cost::default()),
             children: Vec::new(),
             strict: false,
+            polls: Vec::new(),
         }
     }
 
