@@ -4,19 +4,29 @@
 
 **Embeddable durable orchestration for Rust, Python and TypeScript.**
 
+Sandbox workflows in Luau, JavaScript, Python, Rust, and WebAssembly components.
+
+Store runs in S3, Postgres, Redis, SQLite or local files. No orchestration server required.
+
+[Why](#why) · [Try a restart](#try-a-restart) · [Install](#install) · [Where workflows run](#where-does-my-workflow-run) · [Contents](#contents)
+
 ## Why
 
 On Friday, CI builds and tests a container image. On Monday, a reviewer approves it. The CI job is gone and the branch has moved on. Which image do you deploy?
 
-With Substantial, you write the whole release as one async function. On Friday, the worker records the image digest and exits. On Monday, the approval webhook starts a new process. It resumes the same run, checks that the approval matches and deploys **the image that passed on Friday**.
+Write the release as one async function. Substantial records the result of each step in the [run's history](#live-runs-history-and-retry). Once the worker has saved Friday's image digest, it can exit.
 
-The run ID ties the build, approval and deployment together in one [history](#live-runs-history-and-retry). Your application supplies the code and the storage. Substantial handles retries, timers and the handoff between processes. There's no orchestration server to run.
+On Monday, the approval webhook sends a message to the same run ID. Another worker reads the recorded digest, checks that the approval matches and deploys **the image that passed on Friday**.
+
+The same run can [retry a step](#steps), [wait for a timer](#sleeping-and-waiting) or [start a child workflow](#children) on another machine. No worker needs to stay alive during the wait.
+
+<p align="right"><a href="#top">back to top ↑</a></p>
 
 ## Try a restart
 
 Try the same release in **Rust**, **Python**, **TypeScript** or **Luau**. Each example uses its own SQLite file. The two steps print what a build service and a deployment service would do.
 
-Here is the entire workflow in Luau. The Rust worker supplies `build` and `deploy`. With a native SDK, the steps and workflow live in the same program.
+Here is the entire workflow in Luau. [Sandboxed workflows](#where-does-my-workflow-run) currently require a Rust worker, which supplies `build` and `deploy` in this example. In the native examples, the steps and workflow live in the same program.
 
 ```lua
 return function(c, input)
@@ -271,9 +281,13 @@ cargo run -- image-a42
 
 If a process dies **before** recording a step's result, that step can run again. Pass the [step’s idempotency key](#steps) to external services that support it.
 
+<p align="right"><a href="#top">back to top ↑</a></p>
+
 ## Where does my workflow run?
 
-The worker is the part of your application that executes workflow code. The native examples use the same language for the client, worker and workflow. The Luau example runs the workflow inside a Rust worker. Each SDK can also start a run, send messages and read results for workflows served by another worker through a shared store.
+The **client** starts a run, sends messages and reads the result. The **worker** executes the workflow. They can run in one process or on different machines that share a store.
+
+Each SDK runs native workflows in its own language. The Rust SDK also runs sandboxed workflows. For example, a Python client can start a Luau workflow, a Rust worker can run it, and a TypeScript client can send the approval.
 
 | What the worker executes locally | Rust worker | Python worker | TypeScript worker |
 | --- | :---: | :---: | :---: |
@@ -283,13 +297,13 @@ The worker is the part of your application that executes workflow code. The nati
 
 ¹ The Python and TypeScript Guestbox bindings are development packages. A script inside a step returns one result to the workflow. To let the script itself wait for messages, sleep and resume from history, use a [workflow runner](#runners).
 
-All three SDKs use WebAssembly for Substantial's internal protocol. Only the Rust SDK currently loads a user-supplied workflow component. For example, a Python client can start a Rust workflow using a matching workflow declaration and read its result while a Rust worker executes it.
+All three SDKs use WebAssembly for Substantial's internal protocol. Only the Rust SDK currently loads a user-supplied workflow component. To start a workflow served by another SDK, [declare it with the same name and input fields](#clients).
 
 **Storage** · [S3, Postgres, Redis, SQLite, a local directory or memory for tests](#support-by-language-and-store)
 
 **Deployment** · [One process, several machines or workers started on demand](#workers)
 
-[Checkout in three languages](#with-an-sdk) · [The same checkout in a sandbox](#with-a-runner) · [Install](#install) · [Workflow rules](#rules-of-workflow-code) · [Reference](#reference)
+<p align="right"><a href="#top">back to top ↑</a></p>
 
 <a name="with-an-sdk"></a>
 
@@ -477,6 +491,8 @@ Run `node checkout.ts` or `deno run -A checkout.ts`. Steps and workflows take th
 
 </details>
 
+<p align="right"><a href="#top">back to top ↑</a></p>
+
 <a name="with-a-runner"></a>
 
 ## Run the same checkout in a sandbox
@@ -575,38 +591,37 @@ For the others, only the kit and the file change: `substantial::javascript`, wit
 
 Each script prints the same two step messages as the native checkout, followed by the receipt as JSON. To change a script while a run waits, load the updated text and keep its calls compatible with the recorded history. You can also load [Rust workflows compiled to WebAssembly](#wasm-workflows).
 
+<p align="right"><a href="#top">back to top ↑</a></p>
+
 ## Contents
 
-- [Why](#why)
-- [Try a restart](#try-a-restart)
-- [Where does my workflow run?](#where-does-my-workflow-run)
-- [A checkout in three languages](#with-an-sdk)
-- [Run the same checkout in a sandbox](#with-a-runner)
-- [Deployment options](#deployment-options)
-- [Install](#install)
-- [How to read the snippets](#how-to-read-the-snippets)
-- [Rules of workflow code](#rules-of-workflow-code)
-- [Steps](#steps)
-- [Sleeping and waiting](#sleeping-and-waiting)
-- [Messages](#messages)
-- [Children](#children)
-- [Clients](#clients)
-- [Entities](#entities)
-- [Stores](#stores)
-- [Support by language and store](#support-by-language-and-store)
-- [Runners](#runners): [Wasm workflows](#wasm-workflows), [Scripts](#scripts)
-- [Workers](#workers)
-- [Polling and schedules](#polling-and-schedules)
-- [Loops and continue as new](#loops-and-continue-as-new)
-- [Undo and sagas](#undo-and-sagas)
-- [Cancellation](#cancellation)
-- [Live runs, history and retry](#live-runs-history-and-retry)
-- [Deploying workflow changes](#deploying-workflow-changes)
-- [Cost, budgets and observing](#cost-budgets-and-observing)
-- [How it works](#how-it-works)
-- [Reference](#reference)
-- [Development](#development)
-- [License](#license)
+**Getting started**
+
+[Why](#why) · [Try a restart](#try-a-restart) · [Install](#install) · [Where does my workflow run?](#where-does-my-workflow-run)
+
+[A checkout in three languages](#with-an-sdk) · [Run the same checkout in a sandbox](#with-a-runner) · [How to read the snippets](#how-to-read-the-snippets)
+
+**Writing workflows**
+
+[Rules of workflow code](#rules-of-workflow-code) · [Steps](#steps) · [Sleeping and waiting](#sleeping-and-waiting) · [Messages](#messages) · [Children](#children) · [Clients](#clients) · [Entities](#entities)
+
+[Polling and schedules](#polling-and-schedules) · [Loops and continue as new](#loops-and-continue-as-new) · [Undo and sagas](#undo-and-sagas) · [Cancellation](#cancellation)
+
+**Running workflows**
+
+[Deployment options](#deployment-options) · [Stores](#stores) · [Support by language and store](#support-by-language-and-store) · [Workers](#workers)
+
+[Runners](#runners) · [Wasm workflows](#wasm-workflows) · [Scripts](#scripts)
+
+**Operating a deployment**
+
+[Live runs, history and retry](#live-runs-history-and-retry) · [Deploying workflow changes](#deploying-workflow-changes) · [Cost, budgets and observing](#cost-budgets-and-observing)
+
+**Project**
+
+[How it works](#how-it-works) · [Reference](#reference) · [Development](#development) · [License](#license)
+
+<p align="right"><a href="#top">back to top ↑</a></p>
 
 ## Deployment options
 
@@ -905,6 +920,8 @@ A parent cancels a child it started as a client would, its outcome recorded. A r
 <p align="right"><a href="#top">back to top ↑</a></p>
 
 ## Clients
+
+If the worker runs in another language, give the client a [workflow stub](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-5-workflows) with the same name and input fields. Use it with `sub.start` and `sub.run`. Register only the real implementation on the worker.
 
 ```python
 sub = await s.Substantial.create("file:/var/lib/shop")   # or s.Substantial.open(url)
@@ -1922,7 +1939,7 @@ flowchart LR
     C["Clients<br/>start, send, result"]
     W["Workers<br/>run workflows and steps"]
   end
-  S[("Store<br/>memory, directory, SQLite,<br/>Postgres, Redis or S3")]
+  S[("Store<br/>S3, Postgres, Redis,<br/>SQLite, directory or memory")]
   C <-->|"create, compare-and-set,<br/>get, list, delete"| S
   W <-->|"create, compare-and-set,<br/>get, list, delete"| S
 ```
@@ -2023,3 +2040,5 @@ Each host has two examples on a file or memory store, `first_workflow` and `back
 ## License
 
 [MPL-2.0](https://github.com/zifeo/substantial/blob/main/LICENSE)
+
+<p align="right"><a href="#top">back to top ↑</a></p>
