@@ -194,7 +194,7 @@ class Fired(_message.Message):
     def __init__(self, occurrence: _Optional[int] = ...) -> None: ...
 
 class Head(_message.Message):
-    __slots__ = ["archive", "blocked", "children", "copied", "first", "inbox", "lease", "lineage", "next", "origins", "parent", "pending", "pointer_etag", "published", "rest", "resumed", "run", "segments", "start", "waiting"]
+    __slots__ = ["archive", "blocked", "children", "copied", "first", "inbox", "lease", "lineage", "next", "origins", "parent", "pending", "pointer_etag", "published", "rest", "resumed", "run", "segments", "start", "waiting", "wakes"]
     ARCHIVE_FIELD_NUMBER: _ClassVar[int]
     BLOCKED_FIELD_NUMBER: _ClassVar[int]
     CHILDREN_FIELD_NUMBER: _ClassVar[int]
@@ -215,6 +215,7 @@ class Head(_message.Message):
     SEGMENTS_FIELD_NUMBER: _ClassVar[int]
     START_FIELD_NUMBER: _ClassVar[int]
     WAITING_FIELD_NUMBER: _ClassVar[int]
+    WAKES_FIELD_NUMBER: _ClassVar[int]
     archive: bytes
     blocked: Blocked
     children: _containers.RepeatedScalarFieldContainer[str]
@@ -235,7 +236,8 @@ class Head(_message.Message):
     segments: _containers.RepeatedCompositeFieldContainer[Segment]
     start: Start
     waiting: Segment
-    def __init__(self, run: _Optional[str] = ..., start: _Optional[_Union[Start, _Mapping]] = ..., resumed: _Optional[_Iterable[_Union[Event, _Mapping]]] = ..., origins: _Optional[_Iterable[_Union[Origin, _Mapping]]] = ..., segments: _Optional[_Iterable[_Union[Segment, _Mapping]]] = ..., inbox: _Optional[_Iterable[_Union[Inboxed, _Mapping]]] = ..., lease: _Optional[_Union[Lease, _Mapping]] = ..., pending: _Optional[int] = ..., archive: _Optional[bytes] = ..., published: _Optional[_Iterable[_Union[Published, _Mapping]]] = ..., parent: _Optional[_Union[ParentChain, _Mapping]] = ..., children: _Optional[_Iterable[str]] = ..., blocked: _Optional[_Union[Blocked, _Mapping]] = ..., pointer_etag: _Optional[str] = ..., next: _Optional[str] = ..., first: _Optional[_Union[Start, _Mapping]] = ..., lineage: _Optional[_Iterable[_Union[Lineage, _Mapping]]] = ..., copied: _Optional[bytes] = ..., rest: bool = ..., waiting: _Optional[_Union[Segment, _Mapping]] = ...) -> None: ...
+    wakes: int
+    def __init__(self, run: _Optional[str] = ..., start: _Optional[_Union[Start, _Mapping]] = ..., resumed: _Optional[_Iterable[_Union[Event, _Mapping]]] = ..., origins: _Optional[_Iterable[_Union[Origin, _Mapping]]] = ..., segments: _Optional[_Iterable[_Union[Segment, _Mapping]]] = ..., inbox: _Optional[_Iterable[_Union[Inboxed, _Mapping]]] = ..., lease: _Optional[_Union[Lease, _Mapping]] = ..., pending: _Optional[int] = ..., archive: _Optional[bytes] = ..., published: _Optional[_Iterable[_Union[Published, _Mapping]]] = ..., parent: _Optional[_Union[ParentChain, _Mapping]] = ..., children: _Optional[_Iterable[str]] = ..., blocked: _Optional[_Union[Blocked, _Mapping]] = ..., pointer_etag: _Optional[str] = ..., next: _Optional[str] = ..., first: _Optional[_Union[Start, _Mapping]] = ..., lineage: _Optional[_Iterable[_Union[Lineage, _Mapping]]] = ..., copied: _Optional[bytes] = ..., rest: bool = ..., waiting: _Optional[_Union[Segment, _Mapping]] = ..., wakes: _Optional[int] = ...) -> None: ...
 
 class Inboxed(_message.Message):
     __slots__ = ["body", "key"]

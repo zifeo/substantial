@@ -297,7 +297,7 @@ export function effectiveBudget(
   budget: Budget | undefined,
   declared: Budget | undefined,
 ): layout.Budget | undefined {
-  // § evdz71nzb.a@e7ctx
+  // § evdz71nzb.a@a1cqb
   if (budget !== undefined) return budgetProto(budget);
   if (declared !== undefined) return budgetProto(declared);
   return undefined;

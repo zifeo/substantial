@@ -73,7 +73,7 @@ export function charge(currency: string, nano: bigint): void {
     const shown = typeof nano === "bigint" ? `${nano}n` : String(nano);
     throw new InvalidArgument(`a charge is a bigint from 0n to ${MAX}n, not ${shown}`);
   }
-  // § one cvnf47vy8@nmy31
+  // § one cvnf47vy8@d2tn9
   running.charges.push(create(layout.AmountSchema, { currency, nano }));
 }
 
@@ -268,7 +268,7 @@ export async function attempt(
     heartbeat,
   );
   // A copy: an attempt left running charges on, past its end.
-  // § cvnf47vy8@n81hm
+  // § cvnf47vy8@wc36h
   const charged = [...charges];
   if (outcome === "silent") {
     // § vvp37rp40@dadg6
@@ -315,6 +315,6 @@ async function outcomeOf(
     // § one h8wg39cct.b@jd9sc, epxcjcz4s@gf807
     return failure(typeName(e), messageOf(e), false);
   }
-  // § one vjy5p3exq@m3b7r
+  // § one vjy5p3exq@nfygj
   return create(run.OutcomeSchema, { outcome: { case: "value", value: jsonValue(json) } });
 }

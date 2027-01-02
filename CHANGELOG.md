@@ -14,6 +14,10 @@ Release notes are also published on [GitHub Releases](https://github.com/zifeo/s
 - The archive of a run that continued as new holds what the run recorded, without the message ids, digests and published values that its chain carries on. An actor of one run a message kept 4.8 MB for 300 messages and keeps 0.17 MB. Archives already written stay as they are until they expire.
 - A poll given up, as the branch of a race that lost, makes no more tries once it is cancelled in Python or dropped in Rust.
 
+### Fixed
+
+- A run could stay asleep until its next message when two workers served it as it continued as new and the one that continued it stopped at once: the other had deleted the next run's first wakeup.
+
 ## [0.9.0] - 2027-01-02
 
 Substantial 0.9.0 routes workflows by name and adds durable entities. Guestbox gains a shared filesystem for its interpreters. Upgrading requires a fresh namespace and rebuilt WebAssembly workflow components. See [Deploying workflow changes](https://github.com/zifeo/substantial/blob/v0.9.0/README.md#deploying-workflow-changes) before switching workers.

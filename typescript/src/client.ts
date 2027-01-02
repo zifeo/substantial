@@ -342,7 +342,7 @@ export class Substantial {
     input?: I,
     options: StartOptions = {},
   ): Promise<Run<O>> {
-    // § s5gtea4zg@ms45m
+    // § s5gtea4zg@qp4bb
     if (!(workflow instanceof Workflow)) {
       throw new InvalidArgument(`start takes a workflow, not ${workflow}`);
     }
@@ -401,7 +401,7 @@ export class Substantial {
     onlyOptions(message, ["name", "value", "id"], "message");
     const id = message.id === undefined ? undefined : checkKey("message id", message.id);
     const ord = this.#host.ulid(Number(at.ms));
-    // § h8wg39cct.a@9mrgr
+    // § h8wg39cct.a@t2khz
     return create(plan.StartMessageSchema, {
       name: checkSentName(message.name),
       value: jsonValue(encodeMessage(message.value)),
@@ -443,7 +443,7 @@ export class Substantial {
     checkConfig(revision, cron, backfill);
     const wanted = config(revision, cron, backfill);
     const published = await this.run(workflow, id).read<Record<string, unknown>>("schedule");
-    // § ey8zhz0kq.b@hfrkd
+    // § ey8zhz0kq.b@f6qk4
     if (published !== undefined) {
       const applied = {
         revision: published.revision ?? null,
@@ -526,7 +526,7 @@ export class Substantial {
   /** Wakes the workers of this process serving `workflow`, which then list its due entries at
    * once instead of after `maxIdle`. */
   #wake(workflow: string): void {
-    // § c46hgkfse@6hqqd
+    // § c46hgkfse@417m9
     for (const worker of this.#workers) wakeOn(worker, workflow);
   }
 }
