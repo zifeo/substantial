@@ -911,6 +911,8 @@ A parent cancels a child it started as a client would, its outcome recorded. A r
 
 If the worker runs in another language, give the client a [workflow stub](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-5-workflows) with the same name and input fields. Use it with `sub.start` and `sub.run`. Register only the real implementation on the worker.
 
+A [budget](#cost-budgets-and-observing) declared only on the worker's workflow does not apply to runs started through a stub. Set the budget on the stub or pass it to `sub.start`, which takes precedence.
+
 ```python
 sub = await s.Substantial.create("file:/var/lib/shop")   # or s.Substantial.open(url)
 async with s.Substantial.open(url) as sub: ...           # closed at the end
