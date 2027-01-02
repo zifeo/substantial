@@ -200,9 +200,10 @@ export function callPoll(
   retry: Retry | undefined,
   every: Duration,
   timeout: Duration,
+  signal?: AbortSignal,
 ): Promise<unknown> | undefined {
   const poll = { everyMs: BigInt(every.ms), timeoutMs: BigInt(timeout.ms) };
-  return shared.poll(...stepCall(shared, name, fn, [], retry ? { retry } : {}, poll));
+  return shared.poll(...stepCall(shared, name, fn, [], retry ? { retry } : {}, poll), signal);
 }
 
 /** A declared step: calling it inside a workflow returns the promise of its value. */

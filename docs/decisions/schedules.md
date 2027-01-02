@@ -28,7 +28,7 @@ What may be left out of a history is what the code was never given. A replay giv
 
 - (f) A poll whose answer the workflow's code makes from a step's value, a script's or `poll_step`, records each of its tries.
 
-A promise of TypeScript cannot be given up: a poll that lost a race there goes on until it answers, its timeout passes or its run ends.
+A promise of TypeScript cannot be given up by itself: the code says so with the `signal` it gave the poll, as it does for `fetch`. Without one, a poll that lost a race goes on until it answers, its timeout passes or its run ends.
 
 ## Schedules
 
