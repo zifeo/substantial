@@ -1688,8 +1688,8 @@ end";
 
     #[test]
     fn the_scripts_of_the_documentation_are_right() {
-        let steps = "ask charge check_fraud copy_files export_url fetch list_page print_ticket register \
-                     reserve reserve_seat send_receipt sh ship summarize upload";
+        let steps = "ask build charge check_fraud copy_files deploy export_url fetch list_page \
+                     print_ticket register reserve reserve_seat send_receipt sh ship summarize upload";
         let kit = steps
             .split_whitespace()
             .fold(kit_within(PATIENT), |kit, step| {

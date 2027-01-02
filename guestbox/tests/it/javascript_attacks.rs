@@ -1,8 +1,6 @@
 //! The JavaScript guest against a hostile script.
 
-use std::time::Duration;
-
-use crate::common::{LIMITS, Ran, javascript, run_in, script};
+use crate::common::{LIMITS, Ran, compute_for, javascript, run_in, script};
 use guestbox::{Bound, End, Limits, World};
 use serde_json::{Value, json};
 
@@ -26,12 +24,12 @@ fn run(body: &str) -> Ran {
 
 #[test]
 fn no_script_passes_its_bounds() {
-    let limits = Limits {
-        memory: 16 << 20,
-        compute: Duration::from_millis(100),
-        text: 64 << 10,
-    };
-    let bound = |body: &str| {
+    let check = |body: &str, expected: Bound| {
+        let limits = Limits {
+            memory: 16 << 20,
+            compute: compute_for(&expected),
+            text: 64 << 10,
+        };
         let source = format!(
             "export default async (host) => {{ try {{ {body} }} catch (e) {{ return 'caught' }} finally {{ for (;;); }} }}"
         );
@@ -41,7 +39,7 @@ fn no_script_passes_its_bounds() {
             .unwrap()
             .end
         {
-            Some(End::Stopped { bound, .. }) => bound,
+            Some(End::Stopped { bound, .. }) => assert_eq!(bound, expected, "{body}"),
             other => panic!("{body}: {other:?}"),
         }
     };
@@ -50,13 +48,13 @@ fn no_script_passes_its_bounds() {
         "for (;;) await null",
         "/(a+)+$/.test('a'.repeat(40) + 'b')",
     ] {
-        assert_eq!(bound(body), Bound::Compute, "{body}");
+        check(body, Bound::Compute);
     }
     for body in [
         "const a = []; for (;;) a.push(new Array(1000).fill(0))",
         "new ArrayBuffer(1 << 30)",
     ] {
-        assert_eq!(bound(body), Bound::Memory, "{body}");
+        check(body, Bound::Memory);
     }
 }
 

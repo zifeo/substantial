@@ -2,7 +2,7 @@
 
 use std::time::{Duration, UNIX_EPOCH};
 
-use crate::common::{LIMITS, Ran, guest, run_in, script};
+use crate::common::{LIMITS, Ran, compute_for, guest, run_in, script};
 use guestbox::{Bound, End, Failure, Limits, World};
 use serde_json::json;
 
@@ -223,8 +223,7 @@ fn a_bound_ends_a_script_that_catches_everything() {
     let ended = |bodies, bound: Bound| {
         let limits = Limits {
             memory: 48 << 20,
-            // Filling the memory takes some 100 ms.
-            compute: Duration::from_millis(if bound == Bound::Compute { 100 } else { 5000 }),
+            compute: compute_for(&bound),
             text: 1 << 20,
         };
         each(bodies, limits, World::default, |language, ran| {
@@ -350,10 +349,6 @@ fn a_function_is_within_the_bounds_of_the_script() {
 
 #[test]
 fn a_bound_tells_the_line_of_a_script_of_luau() {
-    let slow = Limits {
-        compute: Duration::from_millis(100),
-        ..LIMITS
-    };
     for (body, bound, line) in [
         ("local n = 0\nwhile true do n += 1 end", Bound::Compute, 2),
         (
@@ -380,7 +375,11 @@ fn a_bound_tells_the_line_of_a_script_of_luau() {
         let source = format!("return function(host, input) {body}\nend");
         let input = json!(null);
         let script = script("flow.luau", &source, &input);
-        let ran = run_in(guest("luau"), &script, slow, World::default());
+        let limits = Limits {
+            compute: compute_for(&bound),
+            ..LIMITS
+        };
+        let ran = run_in(guest("luau"), &script, limits, World::default());
         let end = End::Stopped {
             bound,
             line: Some(line),

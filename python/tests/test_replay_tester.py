@@ -118,3 +118,64 @@ async def test_a_replay_names_runs_its_workflows_serve() -> None:
         await replay(url(), [quick], runs=["c"])
     [replayed] = await replay(source, [quick], runs=["c"])
     assert replayed.outcome == "matched"
+
+
+async def test_a_handoff_keeps_the_client_and_replays_the_successor() -> None:
+    @s.workflow
+    async def review(c: Context, image: str) -> str:
+        note = await c.receive("note")
+        await c.receive("approved")
+        return f"{image} {note}"
+
+    built: list[str] = []
+
+    def producer(handoff: bool) -> Workflow:
+        @s.workflow
+        async def release(c: Context, repo: str) -> str:
+            async for state in c.iterate({"image": ""}):
+                command = await c.receive("command")
+                if handoff and command == "review":
+                    await c.continue_as_new(state, workflow=review)
+                    raise AssertionError("a handoff does not return")
+                await c.step("build", built.append, command)
+                state["image"] = f"{repo}@{command}"
+            raise AssertionError("the producer only exits through a handoff")
+
+        return release
+
+    source = url()
+    release = producer(False)
+    async with Substantial.create(source) as sub:
+        run = await sub.start(release, {"repo": "api"}, id="release-42")
+        for digest in ("a41", "a42"):
+            await run.send("command", digest, id=f"build-{digest}")
+            await sub.worker([release], preset="script").settle()
+        assert built == ["a41", "a42"]
+
+    # Deploy the new branch before sending the first command that can take it.
+    bridge = producer(True)
+    assert await replay(source, [bridge, review], runs=[run.chain]) == [
+        Replayed(run.chain, "matched", None)
+    ]
+    async with Substantial.create(source) as sub:
+        current = sub.run(release, run.chain)
+        await current.send("note", "checked", id="note-1")
+        await current.send("command", "review", id="review-1")
+        await sub.worker([bridge, review], preset="script").settle()
+        assert await current.status() == s.RunStatus.SUSPENDED
+        assert built == ["a41", "a42"]
+
+    async with Substantial.create(source) as sub:
+        assert [i async for i in sub.runs(release)] == []
+        [live] = [i async for i in sub.runs(review)]
+        assert live.chain == run.chain and live.run != run.chain
+        assert await replay(source, [review], runs=[live.run]) == [
+            Replayed(live.run, "matched", None)
+        ]
+
+        with pytest.raises(s.RunExists):
+            await sub.start(review, {"image": "api@a42"}, id=run.chain)
+        again = await sub.start(release, {"repo": "api"}, id=run.chain)
+        await again.send("approved", True, id="approval-1")
+        await sub.worker([review], preset="script").settle()
+        assert await sub.run(release, run.chain).result(timeout=LONG) == "api@a42 checked"
