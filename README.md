@@ -4,32 +4,133 @@
 
 **Embeddable durable orchestration for Rust, Python and TypeScript.**
 
+Sandbox workflows in Luau, JavaScript, Python, Rust, and WebAssembly components.
+
+Store runs in S3, Postgres, Redis, SQLite or local files. No orchestration server required.
+
+[Why](#why) · [Try a restart](#try-a-restart) · [Install](#install) · [Where workflows run](#where-does-my-workflow-run) · [Contents](#contents)
+
 ## Why
 
 On Friday, CI builds and tests a container image. On Monday, a reviewer approves it. The CI job is gone and the branch has moved on. Which image do you deploy?
 
-With Substantial, you write the whole release as one async function. On Friday, the worker records the image digest and exits. On Monday, the approval webhook starts a new process. It resumes the same run, checks that the approval matches and deploys **the image that passed on Friday**.
+Write the release as one async function. Substantial records the result of each step in the [run's history](#live-runs-history-and-retry). Once the worker has saved Friday's image digest, it can exit.
 
-The run ID ties the build, approval and deployment together in one [history](#live-runs-history-and-retry). Your application supplies the code and the storage. Substantial handles retries, timers and the handoff between processes. There's no orchestration server to run.
+On Monday, the approval webhook sends a message to the same run ID. Another worker reads the recorded digest, checks that the approval matches and deploys **the image that passed on Friday**.
+
+The same run can [retry a step](#steps), [wait for a timer](#sleeping-and-waiting) or [start a child workflow](#children) on another machine. No worker needs to stay alive during the wait.
+
+<p align="right"><a href="#top">back to top ↑</a></p>
 
 ## Try a restart
 
-Try the same release in **Rust**, **Python**, **TypeScript** or **Luau**. Each example uses its own SQLite file. The two steps print what a build service and a deployment service would do.
+Run the release in **Python** with a local SQLite file. The two steps print what a build service and a deployment service would do.
 
-Here is the entire workflow in Luau. The Rust worker supplies `build` and `deploy`. With a native SDK, the steps and workflow live in the same program.
+With Python 3.12 or later, run `pip install substantial` and save this as `release.py`.
 
-```lua
-return function(c, input)
-  local image = c:build(input.commit)
-  while c:receive("approved") ~= image do end
-  c:deploy(image)
-end
+```python
+import asyncio
+import sys
+import substantial as s
+
+@s.step
+async def build(commit: str) -> str:
+    print("Building", commit)
+    return f"image-{commit}"
+
+@s.step
+async def deploy(image: str) -> None:
+    print("Deploying", image)
+
+@s.workflow
+async def release(c: s.Context, commit: str) -> None:
+    image = await build(commit)
+    while await c.receive("approved") != image:
+        pass
+    await deploy(image)
+
+async def main():
+    async with s.Substantial.create("sqlite:releases.db") as sub:
+        run = await sub.start(release, {"commit": "a42"}, id="release-a42")
+        if len(sys.argv) == 2:
+            try:
+                await run.send("approved", sys.argv[1], id=f"approval-{sys.argv[1]}")
+            except s.RunEnded:
+                pass  # A webhook can arrive again after deployment.
+        await sub.worker([release], preset="script").settle()
+        print(await run.status())
+
+asyncio.run(main())
 ```
 
-Choose a language, follow its setup instructions and run the example four times from the same directory. Each invocation starts a new process.
+Run these commands in the same directory. Each starts a new process and exits.
+
+```sh
+python release.py            # Building a42, then suspended
+python release.py image-b17  # suspended, the approval is for another image
+python release.py image-a42  # Deploying image-a42, then completed
+python release.py image-a42  # completed, even if the webhook is delivered twice
+```
+
+`settle()` runs the work due now. The next process replays the function from the start. The recorded result of `build` supplies the image, so only the first command prints `Building`. In production, store the artifact in a registry, return its immutable digest and authenticate the webhook before sending approval.
+
+If a process dies **before** recording a step's result, that step can run again. Pass the [step’s idempotency key](#steps) to external services that support it.
 
 <details>
-<summary>Rust</summary>
+<summary>The same in TypeScript</summary>
+
+Use Node.js 24 or later in an empty directory.
+
+```sh
+npm init -y
+npm pkg set type=module
+npm install substantial
+```
+
+Save this as `release.ts`.
+
+```ts
+import * as s from "substantial";
+
+const build = s.step("build", async (commit: string) => {
+  console.log("Building", commit);
+  return `image-${commit}`;
+});
+const deploy = s.step("deploy", async (image: string) => {
+  console.log("Deploying", image);
+});
+
+const release = s.workflow("release", async (c, { commit }: { commit: string }) => {
+  const image = await build(commit);
+  while ((await c.receive<string>("approved")) !== image) {}
+  await deploy(image);
+});
+
+await using sub = await s.Substantial.create("sqlite:release-ts.db");
+const run = await sub.start(release, { commit: "a42" }, { id: "release-a42" });
+const image = process.argv[2];
+if (image) {
+  try {
+    await run.send("approved", image, { id: `approval-${image}` });
+  } catch (error) {
+    if (!(error instanceof s.RunEnded)) throw error;
+  }
+}
+await sub.worker([release], { preset: "script" }).settle();
+console.log(await run.status());
+```
+
+```sh
+node release.ts
+node release.ts image-b17
+node release.ts image-a42
+node release.ts image-a42
+```
+
+</details>
+
+<details>
+<summary>The same in Rust</summary>
 
 Use Rust 1.98 or later.
 
@@ -97,111 +198,9 @@ cargo run -- image-a42
 </details>
 
 <details>
-<summary>Python</summary>
+<summary>The same in Luau</summary>
 
-Use Python 3.12 or later. Run `pip install substantial` and save this as `release.py`.
-
-```python
-import asyncio
-import sys
-import substantial as s
-
-@s.step
-async def build(commit: str) -> str:
-    print("Building", commit)
-    return f"image-{commit}"
-
-@s.step
-async def deploy(image: str) -> None:
-    print("Deploying", image)
-
-@s.workflow
-async def release(c: s.Context, commit: str) -> None:
-    image = await build(commit)
-    while await c.receive("approved") != image:
-        pass
-    await deploy(image)
-
-async def main():
-    async with s.Substantial.create("sqlite:releases.db") as sub:
-        run = await sub.start(release, {"commit": "a42"}, id="release-a42")
-        if len(sys.argv) == 2:
-            try:
-                await run.send("approved", sys.argv[1], id=f"approval-{sys.argv[1]}")
-            except s.RunEnded:
-                pass  # A webhook can arrive again after deployment.
-        await sub.worker([release], preset="script").settle()
-        print(await run.status())
-
-asyncio.run(main())
-```
-
-Run these commands in the same directory. Each starts a new process and exits.
-
-```sh
-python release.py            # Building a42, then suspended
-python release.py image-b17  # suspended, the approval is for another image
-python release.py image-a42  # Deploying image-a42, then completed
-python release.py image-a42  # completed, even if the webhook is delivered twice
-```
-
-</details>
-
-<details>
-<summary>TypeScript on Node.js</summary>
-
-Use Node.js 24 or later in an empty directory.
-
-```sh
-npm init -y
-npm pkg set type=module
-npm install substantial
-```
-
-Save this as `release.ts`.
-
-```ts
-import * as s from "substantial";
-
-const build = s.step("build", async (commit: string) => {
-  console.log("Building", commit);
-  return `image-${commit}`;
-});
-const deploy = s.step("deploy", async (image: string) => {
-  console.log("Deploying", image);
-});
-
-const release = s.workflow("release", async (c, { commit }: { commit: string }) => {
-  const image = await build(commit);
-  while ((await c.receive<string>("approved")) !== image) {}
-  await deploy(image);
-});
-
-await using sub = await s.Substantial.create("sqlite:release-ts.db");
-const run = await sub.start(release, { commit: "a42" }, { id: "release-a42" });
-const image = process.argv[2];
-if (image) {
-  try {
-    await run.send("approved", image, { id: `approval-${image}` });
-  } catch (error) {
-    if (!(error instanceof s.RunEnded)) throw error;
-  }
-}
-await sub.worker([release], { preset: "script" }).settle();
-console.log(await run.status());
-```
-
-```sh
-node release.ts
-node release.ts image-b17
-node release.ts image-a42
-node release.ts image-a42
-```
-
-</details>
-
-<details>
-<summary>Luau with a Rust worker</summary>
+The Luau script defines the workflow. A Rust worker runs it in a [sandbox](#where-does-my-workflow-run) and supplies the `build` and `deploy` steps.
 
 Use Rust 1.98 or later.
 
@@ -213,7 +212,17 @@ cargo add tokio --features macros,rt-multi-thread
 cargo add anyhow serde_json
 ```
 
-Save the script above as `release.lua` next to `Cargo.toml`. Replace `src/main.rs` with the following program.
+Save this as `release.lua` next to `Cargo.toml`.
+
+```lua
+return function(c, input)
+  local image = c:build(input.commit)
+  while c:receive("approved") ~= image do end
+  c:deploy(image)
+end
+```
+
+Replace `src/main.rs` with the following program.
 
 ```rust
 use substantial as s;
@@ -260,20 +269,13 @@ cargo run -- image-a42
 
 </details>
 
-| Invocation | What you see | Run status |
-| --- | --- | --- |
-| No argument | `Building a42` | Suspended |
-| `image-b17` | The approval is for a different image. | Suspended |
-| `image-a42` | `Deploying image-a42` | Completed |
-| `image-a42` again | The webhook arrives twice. Nothing deploys again. | Completed |
-
-`settle()` runs the work due now. The next process replays the function from the start. The recorded result of `build` supplies the image, so only the first command prints `Building`. In production, store the artifact in a registry, return its immutable digest and authenticate the webhook before sending approval.
-
-If a process dies **before** recording a step's result, that step can run again. Pass the [step’s idempotency key](#steps) to external services that support it.
+<p align="right"><a href="#top">back to top ↑</a></p>
 
 ## Where does my workflow run?
 
-The worker is the part of your application that executes workflow code. The native examples use the same language for the client, worker and workflow. The Luau example runs the workflow inside a Rust worker. Each SDK can also start a run, send messages and read results for workflows served by another worker through a shared store.
+The **client** starts a run, sends messages and reads the result. The **worker** executes the workflow. They can run in one process or on different machines that share a store.
+
+Each SDK runs native workflows in its own language. The Rust SDK also runs sandboxed workflows. For example, a Python client can start a Luau workflow, a Rust worker can run it, and a TypeScript client can send the approval.
 
 | What the worker executes locally | Rust worker | Python worker | TypeScript worker |
 | --- | :---: | :---: | :---: |
@@ -283,13 +285,13 @@ The worker is the part of your application that executes workflow code. The nati
 
 ¹ The Python and TypeScript Guestbox bindings are development packages. A script inside a step returns one result to the workflow. To let the script itself wait for messages, sleep and resume from history, use a [workflow runner](#runners).
 
-All three SDKs use WebAssembly for Substantial's internal protocol. Only the Rust SDK currently loads a user-supplied workflow component. For example, a Python client can start a Rust workflow using a matching workflow declaration and read its result while a Rust worker executes it.
+All three SDKs use WebAssembly for Substantial's internal protocol. Only the Rust SDK currently loads a user-supplied workflow component. To start a workflow served by another SDK, [declare it with the same name and input fields](#clients).
 
 **Storage** · [S3, Postgres, Redis, SQLite, a local directory or memory for tests](#support-by-language-and-store)
 
 **Deployment** · [One process, several machines or workers started on demand](#workers)
 
-[Checkout in three languages](#with-an-sdk) · [The same checkout in a sandbox](#with-a-runner) · [Install](#install) · [Workflow rules](#rules-of-workflow-code) · [Reference](#reference)
+<p align="right"><a href="#top">back to top ↑</a></p>
 
 <a name="with-an-sdk"></a>
 
@@ -477,6 +479,8 @@ Run `node checkout.ts` or `deno run -A checkout.ts`. Steps and workflows take th
 
 </details>
 
+<p align="right"><a href="#top">back to top ↑</a></p>
+
 <a name="with-a-runner"></a>
 
 ## Run the same checkout in a sandbox
@@ -575,38 +579,37 @@ For the others, only the kit and the file change: `substantial::javascript`, wit
 
 Each script prints the same two step messages as the native checkout, followed by the receipt as JSON. To change a script while a run waits, load the updated text and keep its calls compatible with the recorded history. You can also load [Rust workflows compiled to WebAssembly](#wasm-workflows).
 
+<p align="right"><a href="#top">back to top ↑</a></p>
+
 ## Contents
 
-- [Why](#why)
-- [Try a restart](#try-a-restart)
-- [Where does my workflow run?](#where-does-my-workflow-run)
-- [A checkout in three languages](#with-an-sdk)
-- [Run the same checkout in a sandbox](#with-a-runner)
-- [Deployment options](#deployment-options)
-- [Install](#install)
-- [How to read the snippets](#how-to-read-the-snippets)
-- [Rules of workflow code](#rules-of-workflow-code)
-- [Steps](#steps)
-- [Sleeping and waiting](#sleeping-and-waiting)
-- [Messages](#messages)
-- [Children](#children)
-- [Clients](#clients)
-- [Entities](#entities)
-- [Stores](#stores)
-- [Support by language and store](#support-by-language-and-store)
-- [Runners](#runners): [Wasm workflows](#wasm-workflows), [Scripts](#scripts)
-- [Workers](#workers)
-- [Polling and schedules](#polling-and-schedules)
-- [Loops and continue as new](#loops-and-continue-as-new)
-- [Undo and sagas](#undo-and-sagas)
-- [Cancellation](#cancellation)
-- [Live runs, history and retry](#live-runs-history-and-retry)
-- [Deploying workflow changes](#deploying-workflow-changes)
-- [Cost, budgets and observing](#cost-budgets-and-observing)
-- [How it works](#how-it-works)
-- [Reference](#reference)
-- [Development](#development)
-- [License](#license)
+**Getting started**
+
+[Why](#why) · [Try a restart](#try-a-restart) · [Install](#install) · [Where does my workflow run?](#where-does-my-workflow-run)
+
+[A checkout in three languages](#with-an-sdk) · [Run the same checkout in a sandbox](#with-a-runner) · [How to read the snippets](#how-to-read-the-snippets)
+
+**Writing workflows**
+
+[Rules of workflow code](#rules-of-workflow-code) · [Steps](#steps) · [Sleeping and waiting](#sleeping-and-waiting) · [Messages](#messages) · [Children](#children) · [Clients](#clients) · [Entities](#entities)
+
+[Polling and schedules](#polling-and-schedules) · [Loops and continue as new](#loops-and-continue-as-new) · [Undo and sagas](#undo-and-sagas) · [Cancellation](#cancellation)
+
+**Running workflows**
+
+[Deployment options](#deployment-options) · [Stores](#stores) · [Support by language and store](#support-by-language-and-store) · [Workers](#workers)
+
+[Runners](#runners) · [Wasm workflows](#wasm-workflows) · [Scripts](#scripts)
+
+**Operating a deployment**
+
+[Live runs, history and retry](#live-runs-history-and-retry) · [Deploying workflow changes](#deploying-workflow-changes) · [Cost, budgets and observing](#cost-budgets-and-observing)
+
+**Project**
+
+[How it works](#how-it-works) · [Reference](#reference) · [Development](#development) · [License](#license)
+
+<p align="right"><a href="#top">back to top ↑</a></p>
 
 ## Deployment options
 
@@ -905,6 +908,10 @@ A parent cancels a child it started as a client would, its outcome recorded. A r
 <p align="right"><a href="#top">back to top ↑</a></p>
 
 ## Clients
+
+If the worker runs in another language, give the client a [workflow stub](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-5-workflows) with the same name and input fields. Use it with `sub.start` and `sub.run`. Register only the real implementation on the worker.
+
+A [budget](#cost-budgets-and-observing) declared only on the worker's workflow does not apply to runs started through a stub. Set the budget on the stub or pass it to `sub.start`, which takes precedence.
 
 ```python
 sub = await s.Substantial.create("file:/var/lib/shop")   # or s.Substantial.open(url)
@@ -1922,7 +1929,7 @@ flowchart LR
     C["Clients<br/>start, send, result"]
     W["Workers<br/>run workflows and steps"]
   end
-  S[("Store<br/>memory, directory, SQLite,<br/>Postgres, Redis or S3")]
+  S[("Store<br/>S3, Postgres, Redis,<br/>SQLite, directory or memory")]
   C <-->|"create, compare-and-set,<br/>get, list, delete"| S
   W <-->|"create, compare-and-set,<br/>get, list, delete"| S
 ```
@@ -2023,3 +2030,5 @@ Each host has two examples on a file or memory store, `first_workflow` and `back
 ## License
 
 [MPL-2.0](https://github.com/zifeo/substantial/blob/main/LICENSE)
+
+<p align="right"><a href="#top">back to top ↑</a></p>
