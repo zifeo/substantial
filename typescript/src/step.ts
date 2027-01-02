@@ -7,7 +7,14 @@ import { Duration } from "./durations.ts";
 import { Abandoned, InvalidArgument, messageOf, NotInWorkflow, typeName } from "./errors.ts";
 import { checkStepName } from "./names.ts";
 import { capped, decodeValue, jsonText, jsonValue, layout, run } from "./proto.ts";
-import { current, makeCall, type Shared, type StepBody } from "./scheduler.ts";
+import {
+  current,
+  type Decode,
+  makeCall,
+  type Shared,
+  type StepBody,
+  type StepSpec,
+} from "./scheduler.ts";
 import { Permanent, type Retry, retryPolicy } from "./workflow.ts";
 
 /** The attempt running: its key, its signal, and what it charged so far, in call order. */
@@ -66,7 +73,7 @@ export function charge(currency: string, nano: bigint): void {
     const shown = typeof nano === "bigint" ? `${nano}n` : String(nano);
     throw new InvalidArgument(`a charge is a bigint from 0n to ${MAX}n, not ${shown}`);
   }
-  // § one cvnf47vy8@1nzy2
+  // § one cvnf47vy8@d2tn9
   running.charges.push(create(layout.AmountSchema, { currency, nano }));
 }
 
@@ -124,6 +131,53 @@ export function checkOptions(options: DeclaredStepOptions<unknown[], unknown>): 
     throw new InvalidArgument("undo is a function");
 }
 
+/** The call of the step `name`, how its value is read, and what its attempts run. */
+function stepCall(
+  shared: Shared,
+  name: string,
+  fn: (...args: unknown[]) => unknown,
+  args: unknown[],
+  options: DeclaredStepOptions<unknown[], unknown>,
+  poll?: { everyMs: bigint; timeoutMs: bigint },
+): [run.Call, Decode, StepSpec] {
+  if (typeof name !== "string") throw new InvalidArgument(`a step name is a string, not ${name}`);
+  if (typeof fn !== "function") throw new InvalidArgument(`a step runs a function, not ${fn}`);
+  const { retry, timeout, heartbeatTimeout, decode, undo } = options;
+  const policy = retry === undefined ? undefined : retryPolicy(retry);
+  const saga = sagaScope.getStore();
+  // § one aym52h8ch@mbtv6
+  const timeoutMs = BigInt((timeout ?? shared.stepTimeout).ms);
+  const stepOptions = create(run.StepOptionsSchema, {
+    undo: undo !== undefined,
+    timeoutMs,
+    ...(saga === undefined ? {} : { saga }),
+    ...(policy === undefined ? {} : { retry: policy }),
+    ...(poll === undefined ? {} : { poll }),
+  });
+  const call = makeCall({ case: "step", value: { name, options: stepOptions } });
+  // § vjy5p3exq@7kjjy
+  const fromJson = (json: unknown) => (decode === undefined ? json : decode(json));
+  const decoded = (value: Parameters<typeof decodeValue>[0]) => fromJson(decodeValue(value));
+  // § end vjy5p3exq
+  const body: StepBody = () => fn(...args);
+  // § vvp37rp40@yr7jt
+  const heartbeatMs = (heartbeatTimeout ?? shared.heartbeatTimeout)?.ms;
+  // § end vvp37rp40
+  const undoSpec =
+    undo === undefined
+      ? undefined
+      : {
+          // § one a5c1mfs8d@2ppm3, vjy5p3exq@j6qma
+          body: (value: unknown) => async () => undo(await fromJson(value), ...args),
+          // § a5c1mfs8d.a@hg0pd
+          retry: policy,
+          timeoutMs,
+          // § one vvp37rp40.b@906yh
+          heartbeatMs,
+        };
+  return [call, decoded, { body, heartbeatMs, ...(undoSpec ? { undo: undoSpec } : {}) }];
+}
+
 /** Calls the step `name`: its occurrence is taken now, and its value comes from its attempts or
  * from the history. */
 export function callStep<T>(
@@ -133,46 +187,22 @@ export function callStep<T>(
   args: unknown[],
   options: DeclaredStepOptions<unknown[], unknown>,
 ): Promise<T> {
-  if (typeof name !== "string") throw new InvalidArgument(`a step name is a string, not ${name}`);
-  if (typeof fn !== "function") throw new InvalidArgument(`a step runs a function, not ${fn}`);
-  const { retry, timeout, heartbeatTimeout, decode, undo } = options;
-  const policy = retry === undefined ? undefined : retryPolicy(retry);
-  const saga = sagaScope.getStore();
-  // § one aym52h8ch@e943g
-  const timeoutMs = BigInt((timeout ?? shared.stepTimeout).ms);
-  const stepOptions = create(run.StepOptionsSchema, {
-    undo: undo !== undefined,
-    timeoutMs,
-    ...(saga === undefined ? {} : { saga }),
-    ...(policy === undefined ? {} : { retry: policy }),
-  });
-  const call = makeCall({ case: "step", value: { name, options: stepOptions } });
-  // § vjy5p3exq@j3z8x
-  const fromJson = (json: unknown) => (decode === undefined ? json : decode(json));
-  const decoded = (value: Parameters<typeof decodeValue>[0]) => fromJson(decodeValue(value));
-  // § end vjy5p3exq
-  const body: StepBody = () => fn(...args);
-  // § vvp37rp40@mxxgs
-  const heartbeatMs = (heartbeatTimeout ?? shared.heartbeatTimeout)?.ms;
-  // § end vvp37rp40
-  const undoSpec =
-    undo === undefined
-      ? undefined
-      : {
-          // § one a5c1mfs8d@40mxx, vjy5p3exq@t9smy
-          body: (value: unknown) => async () => undo(await fromJson(value), ...args),
-          // § a5c1mfs8d.a@0w03j
-          retry: policy,
-          timeoutMs,
-          // § one vvp37rp40.b@1xt20
-          heartbeatMs,
-        };
-  // § one wv67rmrjm@tsvse, vjy5p3exq@nm1qv
-  return shared.future<T>(call, decoded, {
-    body,
-    heartbeatMs,
-    ...(undoSpec ? { undo: undoSpec } : {}),
-  });
+  // § one wv67rmrjm@pc3s0, vjy5p3exq@na5vd
+  return shared.future<T>(...stepCall(shared, name, fn, args, options));
+}
+
+/** Calls the step `name`, tried until it gives a value; `undefined`, nothing called, where the
+ * history was recorded by a release whose polls were steps and sleeps. */
+export function callPoll(
+  shared: Shared,
+  name: string,
+  fn: () => unknown,
+  retry: Retry | undefined,
+  every: Duration,
+  timeout: Duration,
+): Promise<unknown> | undefined {
+  const poll = { everyMs: BigInt(every.ms), timeoutMs: BigInt(timeout.ms) };
+  return shared.poll(...stepCall(shared, name, fn, [], retry ? { retry } : {}, poll));
 }
 
 /** A declared step: calling it inside a workflow returns the promise of its value. */
@@ -238,16 +268,16 @@ export async function attempt(
     heartbeat,
   );
   // A copy: an attempt left running charges on, past its end.
-  // § cvnf47vy8@mkz6a
+  // § cvnf47vy8@wc36h
   const charged = [...charges];
   if (outcome === "silent") {
-    // § vvp37rp40@v1de8
+    // § vvp37rp40@dadg6
     const silent = failure("StepTimeout", `no heartbeat within ${heartbeatMs} ms`, true);
     return { outcome: silent, charges: charged, abandoned: false };
   }
   // § v4n6ja42e@khfty
   if (outcome !== undefined) return { outcome, charges: charged, abandoned: false };
-  // § one aym52h8ch@b7kez, epxcjcz4s@ah2ge
+  // § one aym52h8ch@c311g, epxcjcz4s@dmmwk
   return {
     outcome: failure("StepTimeout", `attempt past ${timeoutMs} ms`, true),
     charges: charged,
@@ -265,7 +295,7 @@ async function outcomeOf(
   try {
     value = await current.exit(() => attempts.run(running, async () => await body()));
   } catch (e) {
-    // § epxcjcz4s.a@zz40t
+    // § epxcjcz4s.a@nyeyk
     return failure(typeName(e), messageOf(e), !(e instanceof Permanent));
   }
   // § end epxcjcz4s
@@ -274,7 +304,7 @@ async function outcomeOf(
   try {
     text = jsonText(value);
   } catch (e) {
-    // § one epxcjcz4s@70ysj
+    // § one epxcjcz4s@rbrrq
     return failure("Json", messageOf(e), false);
   }
   // § end vjy5p3exq
@@ -282,9 +312,9 @@ async function outcomeOf(
   try {
     json = capped(new TextEncoder().encode(text), "the step's value");
   } catch (e) {
-    // § one h8wg39cct.b@anxna, epxcjcz4s@t9rqj
+    // § one h8wg39cct.b@jd9sc, epxcjcz4s@gf807
     return failure(typeName(e), messageOf(e), false);
   }
-  // § one vjy5p3exq@tqf6k
+  // § one vjy5p3exq@nfygj
   return create(run.OutcomeSchema, { outcome: { case: "value", value: jsonValue(json) } });
 }

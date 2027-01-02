@@ -132,7 +132,7 @@ class Ended(_message.Message):
     def __init__(self, run: _Optional[str] = ..., status: _Optional[_Union[Status, str]] = ..., value: _Optional[_Union[Value, _Mapping]] = ..., error: _Optional[_Union[Failure, _Mapping]] = ..., reason: _Optional[str] = ..., cost: _Optional[_Union[Cost, _Mapping]] = ...) -> None: ...
 
 class Event(_message.Message):
-    __slots__ = ["budget_exceeded", "cancelled", "child", "completed", "continued", "failed", "fired", "message", "patched", "published", "sent", "step", "step_failed", "step_retry", "timer", "watched"]
+    __slots__ = ["budget_exceeded", "cancelled", "child", "completed", "continued", "failed", "fired", "message", "patched", "poll", "published", "sent", "step", "step_failed", "step_retry", "timer", "watched"]
     BUDGET_EXCEEDED_FIELD_NUMBER: _ClassVar[int]
     CANCELLED_FIELD_NUMBER: _ClassVar[int]
     CHILD_FIELD_NUMBER: _ClassVar[int]
@@ -142,6 +142,7 @@ class Event(_message.Message):
     FIRED_FIELD_NUMBER: _ClassVar[int]
     MESSAGE_FIELD_NUMBER: _ClassVar[int]
     PATCHED_FIELD_NUMBER: _ClassVar[int]
+    POLL_FIELD_NUMBER: _ClassVar[int]
     PUBLISHED_FIELD_NUMBER: _ClassVar[int]
     SENT_FIELD_NUMBER: _ClassVar[int]
     STEP_FAILED_FIELD_NUMBER: _ClassVar[int]
@@ -158,6 +159,7 @@ class Event(_message.Message):
     fired: Fired
     message: MessageConsumed
     patched: Patched
+    poll: Poll
     published: Published
     sent: Sent
     step: Step
@@ -165,7 +167,7 @@ class Event(_message.Message):
     step_retry: StepRetry
     timer: Timer
     watched: Watched
-    def __init__(self, step: _Optional[_Union[Step, _Mapping]] = ..., step_retry: _Optional[_Union[StepRetry, _Mapping]] = ..., step_failed: _Optional[_Union[StepFailed, _Mapping]] = ..., timer: _Optional[_Union[Timer, _Mapping]] = ..., fired: _Optional[_Union[Fired, _Mapping]] = ..., message: _Optional[_Union[MessageConsumed, _Mapping]] = ..., child: _Optional[_Union[Child, _Mapping]] = ..., sent: _Optional[_Union[Sent, _Mapping]] = ..., published: _Optional[_Union[Published, _Mapping]] = ..., completed: _Optional[_Union[Completed, _Mapping]] = ..., failed: _Optional[_Union[Failed, _Mapping]] = ..., cancelled: _Optional[_Union[Cancelled, _Mapping]] = ..., continued: _Optional[_Union[Continued, _Mapping]] = ..., budget_exceeded: _Optional[_Union[BudgetExceeded, _Mapping]] = ..., watched: _Optional[_Union[Watched, _Mapping]] = ..., patched: _Optional[_Union[Patched, _Mapping]] = ...) -> None: ...
+    def __init__(self, step: _Optional[_Union[Step, _Mapping]] = ..., step_retry: _Optional[_Union[StepRetry, _Mapping]] = ..., step_failed: _Optional[_Union[StepFailed, _Mapping]] = ..., timer: _Optional[_Union[Timer, _Mapping]] = ..., fired: _Optional[_Union[Fired, _Mapping]] = ..., message: _Optional[_Union[MessageConsumed, _Mapping]] = ..., child: _Optional[_Union[Child, _Mapping]] = ..., sent: _Optional[_Union[Sent, _Mapping]] = ..., published: _Optional[_Union[Published, _Mapping]] = ..., completed: _Optional[_Union[Completed, _Mapping]] = ..., failed: _Optional[_Union[Failed, _Mapping]] = ..., cancelled: _Optional[_Union[Cancelled, _Mapping]] = ..., continued: _Optional[_Union[Continued, _Mapping]] = ..., budget_exceeded: _Optional[_Union[BudgetExceeded, _Mapping]] = ..., watched: _Optional[_Union[Watched, _Mapping]] = ..., patched: _Optional[_Union[Patched, _Mapping]] = ..., poll: _Optional[_Union[Poll, _Mapping]] = ...) -> None: ...
 
 class Failed(_message.Message):
     __slots__ = ["error"]
@@ -192,7 +194,7 @@ class Fired(_message.Message):
     def __init__(self, occurrence: _Optional[int] = ...) -> None: ...
 
 class Head(_message.Message):
-    __slots__ = ["archive", "blocked", "children", "copied", "first", "inbox", "lease", "lineage", "next", "origins", "parent", "pending", "pointer_etag", "published", "rest", "resumed", "run", "segments", "start"]
+    __slots__ = ["archive", "blocked", "children", "copied", "first", "inbox", "lease", "lineage", "next", "origins", "parent", "pending", "pointer_etag", "published", "rest", "resumed", "run", "segments", "start", "waiting", "wakes"]
     ARCHIVE_FIELD_NUMBER: _ClassVar[int]
     BLOCKED_FIELD_NUMBER: _ClassVar[int]
     CHILDREN_FIELD_NUMBER: _ClassVar[int]
@@ -212,6 +214,8 @@ class Head(_message.Message):
     RUN_FIELD_NUMBER: _ClassVar[int]
     SEGMENTS_FIELD_NUMBER: _ClassVar[int]
     START_FIELD_NUMBER: _ClassVar[int]
+    WAITING_FIELD_NUMBER: _ClassVar[int]
+    WAKES_FIELD_NUMBER: _ClassVar[int]
     archive: bytes
     blocked: Blocked
     children: _containers.RepeatedScalarFieldContainer[str]
@@ -231,7 +235,9 @@ class Head(_message.Message):
     run: str
     segments: _containers.RepeatedCompositeFieldContainer[Segment]
     start: Start
-    def __init__(self, run: _Optional[str] = ..., start: _Optional[_Union[Start, _Mapping]] = ..., resumed: _Optional[_Iterable[_Union[Event, _Mapping]]] = ..., origins: _Optional[_Iterable[_Union[Origin, _Mapping]]] = ..., segments: _Optional[_Iterable[_Union[Segment, _Mapping]]] = ..., inbox: _Optional[_Iterable[_Union[Inboxed, _Mapping]]] = ..., lease: _Optional[_Union[Lease, _Mapping]] = ..., pending: _Optional[int] = ..., archive: _Optional[bytes] = ..., published: _Optional[_Iterable[_Union[Published, _Mapping]]] = ..., parent: _Optional[_Union[ParentChain, _Mapping]] = ..., children: _Optional[_Iterable[str]] = ..., blocked: _Optional[_Union[Blocked, _Mapping]] = ..., pointer_etag: _Optional[str] = ..., next: _Optional[str] = ..., first: _Optional[_Union[Start, _Mapping]] = ..., lineage: _Optional[_Iterable[_Union[Lineage, _Mapping]]] = ..., copied: _Optional[bytes] = ..., rest: bool = ...) -> None: ...
+    waiting: Segment
+    wakes: int
+    def __init__(self, run: _Optional[str] = ..., start: _Optional[_Union[Start, _Mapping]] = ..., resumed: _Optional[_Iterable[_Union[Event, _Mapping]]] = ..., origins: _Optional[_Iterable[_Union[Origin, _Mapping]]] = ..., segments: _Optional[_Iterable[_Union[Segment, _Mapping]]] = ..., inbox: _Optional[_Iterable[_Union[Inboxed, _Mapping]]] = ..., lease: _Optional[_Union[Lease, _Mapping]] = ..., pending: _Optional[int] = ..., archive: _Optional[bytes] = ..., published: _Optional[_Iterable[_Union[Published, _Mapping]]] = ..., parent: _Optional[_Union[ParentChain, _Mapping]] = ..., children: _Optional[_Iterable[str]] = ..., blocked: _Optional[_Union[Blocked, _Mapping]] = ..., pointer_etag: _Optional[str] = ..., next: _Optional[str] = ..., first: _Optional[_Union[Start, _Mapping]] = ..., lineage: _Optional[_Iterable[_Union[Lineage, _Mapping]]] = ..., copied: _Optional[bytes] = ..., rest: bool = ..., waiting: _Optional[_Union[Segment, _Mapping]] = ..., wakes: _Optional[int] = ...) -> None: ...
 
 class Inboxed(_message.Message):
     __slots__ = ["body", "key"]
@@ -351,6 +357,26 @@ class Pointer(_message.Message):
     chain: str
     def __init__(self, chain: _Optional[str] = ...) -> None: ...
 
+class Poll(_message.Message):
+    __slots__ = ["name", "occurrence", "until"]
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    OCCURRENCE_FIELD_NUMBER: _ClassVar[int]
+    UNTIL_FIELD_NUMBER: _ClassVar[int]
+    name: str
+    occurrence: int
+    until: Time
+    def __init__(self, name: _Optional[str] = ..., occurrence: _Optional[int] = ..., until: _Optional[_Union[Time, _Mapping]] = ...) -> None: ...
+
+class Polling(_message.Message):
+    __slots__ = ["at", "name", "occurrence"]
+    AT_FIELD_NUMBER: _ClassVar[int]
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    OCCURRENCE_FIELD_NUMBER: _ClassVar[int]
+    at: Time
+    name: str
+    occurrence: int
+    def __init__(self, name: _Optional[str] = ..., occurrence: _Optional[int] = ..., at: _Optional[_Union[Time, _Mapping]] = ...) -> None: ...
+
 class Published(_message.Message):
     __slots__ = ["key", "value"]
     KEY_FIELD_NUMBER: _ClassVar[int]
@@ -406,13 +432,14 @@ class Seen(_message.Message):
     def __init__(self, id: _Optional[str] = ..., at: _Optional[_Union[Time, _Mapping]] = ...) -> None: ...
 
 class Segment(_message.Message):
-    __slots__ = ["children", "cost", "created_at", "events", "n", "next_wake", "rest", "retention_days", "worker"]
+    __slots__ = ["children", "cost", "created_at", "events", "n", "next_wake", "polls", "rest", "retention_days", "worker"]
     CHILDREN_FIELD_NUMBER: _ClassVar[int]
     COST_FIELD_NUMBER: _ClassVar[int]
     CREATED_AT_FIELD_NUMBER: _ClassVar[int]
     EVENTS_FIELD_NUMBER: _ClassVar[int]
     NEXT_WAKE_FIELD_NUMBER: _ClassVar[int]
     N_FIELD_NUMBER: _ClassVar[int]
+    POLLS_FIELD_NUMBER: _ClassVar[int]
     REST_FIELD_NUMBER: _ClassVar[int]
     RETENTION_DAYS_FIELD_NUMBER: _ClassVar[int]
     WORKER_FIELD_NUMBER: _ClassVar[int]
@@ -422,10 +449,11 @@ class Segment(_message.Message):
     events: _containers.RepeatedCompositeFieldContainer[Event]
     n: int
     next_wake: Time
+    polls: _containers.RepeatedCompositeFieldContainer[Polling]
     rest: bool
     retention_days: int
     worker: str
-    def __init__(self, n: _Optional[int] = ..., events: _Optional[_Iterable[_Union[Event, _Mapping]]] = ..., next_wake: _Optional[_Union[Time, _Mapping]] = ..., worker: _Optional[str] = ..., created_at: _Optional[_Union[Time, _Mapping]] = ..., retention_days: _Optional[int] = ..., rest: bool = ..., cost: _Optional[_Union[Cost, _Mapping]] = ..., children: bool = ...) -> None: ...
+    def __init__(self, n: _Optional[int] = ..., events: _Optional[_Iterable[_Union[Event, _Mapping]]] = ..., next_wake: _Optional[_Union[Time, _Mapping]] = ..., worker: _Optional[str] = ..., created_at: _Optional[_Union[Time, _Mapping]] = ..., retention_days: _Optional[int] = ..., rest: bool = ..., cost: _Optional[_Union[Cost, _Mapping]] = ..., children: bool = ..., polls: _Optional[_Iterable[_Union[Polling, _Mapping]]] = ...) -> None: ...
 
 class Sent(_message.Message):
     __slots__ = ["id", "name", "occurrence", "refused", "run", "to", "value"]

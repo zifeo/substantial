@@ -74,7 +74,7 @@ impl<T: 'static> IntoFuture for Poll<T> {
             call_millis(every)?;
             call_millis(timeout)?;
             let c = self.ctx;
-            // § one .:c5kkpjdz5.a@wet13, .:c5kkpjdz5.b@8g5j4
+            // § one .:c5kkpjdz5@sxjxx
             let deadline = c.now().await? + timeout;
             loop {
                 if let Some(value) = within(c.saga, (self.attempt)()).await? {

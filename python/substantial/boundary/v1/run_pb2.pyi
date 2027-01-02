@@ -293,6 +293,14 @@ class Outcome(_message.Message):
     value: _layout_pb2.Value
     def __init__(self, value: _Optional[_Union[_layout_pb2.Value, _Mapping]] = ..., error: _Optional[_Union[_layout_pb2.Failure, _Mapping]] = ...) -> None: ...
 
+class Poll(_message.Message):
+    __slots__ = ["every_ms", "timeout_ms"]
+    EVERY_MS_FIELD_NUMBER: _ClassVar[int]
+    TIMEOUT_MS_FIELD_NUMBER: _ClassVar[int]
+    every_ms: int
+    timeout_ms: int
+    def __init__(self, every_ms: _Optional[int] = ..., timeout_ms: _Optional[int] = ...) -> None: ...
+
 class Prices(_message.Message):
     __slots__ = ["cas", "create", "currency", "delete", "get", "list"]
     CAS_FIELD_NUMBER: _ClassVar[int]
@@ -340,7 +348,7 @@ class RetryPolicy(_message.Message):
     def __init__(self, max_attempts: _Optional[int] = ..., initial_ms: _Optional[int] = ..., max_ms: _Optional[int] = ..., multiplier: _Optional[float] = ..., deadline_ms: _Optional[int] = ...) -> None: ...
 
 class RunInput(_message.Message):
-    __slots__ = ["children", "claim", "cost", "history", "history_bytes", "inbox", "next_n", "now", "prefix", "run", "seed", "settings", "start", "strict", "worker"]
+    __slots__ = ["children", "claim", "cost", "history", "history_bytes", "inbox", "next_n", "now", "polls", "prefix", "run", "seed", "settings", "start", "strict", "worker"]
     CHILDREN_FIELD_NUMBER: _ClassVar[int]
     CLAIM_FIELD_NUMBER: _ClassVar[int]
     COST_FIELD_NUMBER: _ClassVar[int]
@@ -349,6 +357,7 @@ class RunInput(_message.Message):
     INBOX_FIELD_NUMBER: _ClassVar[int]
     NEXT_N_FIELD_NUMBER: _ClassVar[int]
     NOW_FIELD_NUMBER: _ClassVar[int]
+    POLLS_FIELD_NUMBER: _ClassVar[int]
     PREFIX_FIELD_NUMBER: _ClassVar[int]
     RUN_FIELD_NUMBER: _ClassVar[int]
     SEED_FIELD_NUMBER: _ClassVar[int]
@@ -364,6 +373,7 @@ class RunInput(_message.Message):
     inbox: _containers.RepeatedCompositeFieldContainer[InboxMessage]
     next_n: int
     now: _layout_pb2.Time
+    polls: _containers.RepeatedCompositeFieldContainer[_layout_pb2.Polling]
     prefix: str
     run: str
     seed: bytes
@@ -371,7 +381,7 @@ class RunInput(_message.Message):
     start: _layout_pb2.Start
     strict: bool
     worker: str
-    def __init__(self, run: _Optional[str] = ..., start: _Optional[_Union[_layout_pb2.Start, _Mapping]] = ..., history: _Optional[_Iterable[_Union[_layout_pb2.Event, _Mapping]]] = ..., history_bytes: _Optional[int] = ..., next_n: _Optional[int] = ..., inbox: _Optional[_Iterable[_Union[InboxMessage, _Mapping]]] = ..., now: _Optional[_Union[_layout_pb2.Time, _Mapping]] = ..., seed: _Optional[bytes] = ..., worker: _Optional[str] = ..., settings: _Optional[_Union[RunSettings, _Mapping]] = ..., prefix: _Optional[str] = ..., cost: _Optional[_Union[_layout_pb2.Cost, _Mapping]] = ..., claim: bool = ..., children: _Optional[_Iterable[str]] = ..., strict: bool = ...) -> None: ...
+    def __init__(self, run: _Optional[str] = ..., start: _Optional[_Union[_layout_pb2.Start, _Mapping]] = ..., history: _Optional[_Iterable[_Union[_layout_pb2.Event, _Mapping]]] = ..., history_bytes: _Optional[int] = ..., next_n: _Optional[int] = ..., inbox: _Optional[_Iterable[_Union[InboxMessage, _Mapping]]] = ..., now: _Optional[_Union[_layout_pb2.Time, _Mapping]] = ..., seed: _Optional[bytes] = ..., worker: _Optional[str] = ..., settings: _Optional[_Union[RunSettings, _Mapping]] = ..., prefix: _Optional[str] = ..., cost: _Optional[_Union[_layout_pb2.Cost, _Mapping]] = ..., claim: bool = ..., children: _Optional[_Iterable[str]] = ..., strict: bool = ..., polls: _Optional[_Iterable[_Union[_layout_pb2.Polling, _Mapping]]] = ...) -> None: ...
 
 class RunRequest(_message.Message):
     __slots__ = ["arrived", "call", "claimed", "interrupted", "next", "resume", "satisfied", "step_ended", "stored"]
@@ -478,20 +488,22 @@ class RunSettings(_message.Message):
     def __init__(self, commit_every_ms: _Optional[int] = ..., continue_as_new_after_segments: _Optional[int] = ..., continue_as_new_after_bytes: _Optional[int] = ..., dedup_window_ms: _Optional[int] = ..., retention: _Optional[_Union[Retention, _Mapping]] = ..., prices: _Optional[_Union[Prices, _Mapping]] = ..., max_history_bytes: _Optional[int] = ..., max_history_events: _Optional[int] = ..., max_replay_inbox: _Optional[int] = ..., max_seen: _Optional[int] = ..., history_warn_percent: _Optional[int] = ...) -> None: ...
 
 class StepOptions(_message.Message):
-    __slots__ = ["args", "occurrence", "retry", "saga", "timeout_ms", "undo"]
+    __slots__ = ["args", "occurrence", "poll", "retry", "saga", "timeout_ms", "undo"]
     ARGS_FIELD_NUMBER: _ClassVar[int]
     OCCURRENCE_FIELD_NUMBER: _ClassVar[int]
+    POLL_FIELD_NUMBER: _ClassVar[int]
     RETRY_FIELD_NUMBER: _ClassVar[int]
     SAGA_FIELD_NUMBER: _ClassVar[int]
     TIMEOUT_MS_FIELD_NUMBER: _ClassVar[int]
     UNDO_FIELD_NUMBER: _ClassVar[int]
     args: _layout_pb2.Value
     occurrence: int
+    poll: Poll
     retry: RetryPolicy
     saga: int
     timeout_ms: int
     undo: bool
-    def __init__(self, retry: _Optional[_Union[RetryPolicy, _Mapping]] = ..., timeout_ms: _Optional[int] = ..., undo: bool = ..., saga: _Optional[int] = ..., occurrence: _Optional[int] = ..., args: _Optional[_Union[_layout_pb2.Value, _Mapping]] = ...) -> None: ...
+    def __init__(self, retry: _Optional[_Union[RetryPolicy, _Mapping]] = ..., timeout_ms: _Optional[int] = ..., undo: bool = ..., saga: _Optional[int] = ..., occurrence: _Optional[int] = ..., args: _Optional[_Union[_layout_pb2.Value, _Mapping]] = ..., poll: _Optional[_Union[Poll, _Mapping]] = ...) -> None: ...
 
 class Undo(_message.Message):
     __slots__ = ["call", "name", "occurrence", "value"]

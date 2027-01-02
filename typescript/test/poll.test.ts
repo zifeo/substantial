@@ -1,5 +1,5 @@
-// `c.poll`: a step tried again after a sleep until it returns a value or its timeout passes,
-// ported from the Python tests under the same names.
+// `c.poll`: a step tried again until it returns a value or its timeout passes, whose answer alone
+// is recorded, ported from the Python tests under the same names.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as s from "../src/mod.ts";
@@ -38,12 +38,127 @@ test(
     assert.equal(pokes, 3);
     const events = (await run.history()).filter((e) => e.data.name === "check");
     assert.deepEqual(
-      events.map((e) => [e.data.name, e.data.occurrence]),
+      events.map((e) => [e.kind, e.data.occurrence]),
       [
-        ["check", 0],
-        ["check", 1],
-        ["check", 2],
+        ["poll", 0],
+        ["step", 0],
       ],
+    );
+  }),
+);
+
+test(
+  "an empty try leaves no trace",
+  polled(async (env) => {
+    await using _worker = env.worker([poller], service);
+    const run = await env.start(poller, { n: 1000, every: 1, timeout: 10_000 });
+    await env.advance(s.minutes(1));
+    const before = await run.history();
+    const seen = await run.changes();
+    await env.advance(s.minutes(500));
+    assert.equal(pokes, 502);
+    assert.deepEqual(await run.history(), before);
+    assert.deepEqual((await run.changes(seen.cursor)).items, []);
+  }),
+);
+
+test(
+  "a poll ends when its first call said, whatever worker goes on",
+  polled(async (env) => {
+    const run = await env.start(poller, { n: 100, every: 3, timeout: 10 });
+    {
+      await using _worker = env.worker([poller], service);
+      await env.advance(s.minutes(4));
+    }
+    await using _worker = env.worker([poller], service);
+    await env.advance(s.minutes(5));
+    assert.equal(await run.status(), "suspended");
+    await env.advance(s.minutes(1));
+    assert.equal(await run.result(), null);
+    assert.equal(pokes, 5);
+  }),
+);
+
+const taken: number[] = [];
+
+/** Goes on only for an answer or a message, as an actor that waits for its pipeline. */
+const actor = s.workflow("actor", async (c, input: { state: number[] }): Promise<number[]> => {
+  const check = () => {
+    pokes += 1;
+    return pokes >= 30 ? "ready" : null;
+  };
+  const answer = c.poll("check", check, { every: s.minutes(1), timeout: s.hours(2) });
+  const n = await Promise.race([answer.then(() => null), c.receive<number>("event")]);
+  if (n === null) return input.state;
+  await c.step("take", () => {
+    taken.push(n);
+  });
+  return await c.continueAsNew({ state: [...input.state, n] });
+});
+
+test(
+  "a message between two tries is taken once",
+  polled(async (env) => {
+    taken.length = 0;
+    await using _worker = env.worker([actor], service);
+    const run = await env.start(actor, { state: [] });
+    for (const n of [0, 1, 2, 3]) {
+      await env.advance(s.seconds(150));
+      await run.send("event", n);
+    }
+    await env.advance(s.hours(1));
+    assert.deepEqual(await run.result(), [0, 1, 2, 3]);
+    assert.deepEqual(taken, [0, 1, 2, 3]);
+  }),
+);
+
+test(
+  "a cancel ends a poll between two tries",
+  polled(async (env) => {
+    await using _worker = env.worker([poller], service);
+    const run = await env.start(poller, { n: 100, every: 1, timeout: 60 });
+    await env.advance(s.seconds(150));
+    await run.cancel("enough");
+    await assert.rejects(run.result(), /enough/);
+    await env.advance(s.hours(2));
+    assert.equal(pokes, 3);
+  }),
+);
+
+/** What a host made of `c.poll` when each try was recorded, under the name of `poller`. */
+const before = s.workflow(
+  "poller",
+  async (c, input: { n: number; every: number; timeout: number }) => {
+    const check = () => {
+      pokes += 1;
+      return pokes >= input.n ? "ready" : null;
+    };
+    const deadline = (await c.now()).getTime() + s.minutes(input.timeout).ms;
+    for (;;) {
+      const value = await c.step("check", check);
+      const left = deadline - (await c.now()).getTime();
+      if (value !== null || left <= 0) return value;
+      await c.sleep(s.minutes(input.every));
+    }
+  },
+);
+
+test(
+  "a poll recorded before ends as it began",
+  polled(async (env) => {
+    const run = await env.start(before, { n: 5, every: 1, timeout: 10 });
+    {
+      await using _worker = env.worker([before], service);
+      await env.advance(s.seconds(150));
+    }
+    await using _worker = env.worker([poller], service);
+    await env.advance(s.minutes(2));
+    assert.equal(await run.result(), "ready");
+    assert.equal(pokes, 5);
+    const events = (await run.history()).filter((e) => e.data.name === "check");
+    assert.deepEqual(
+      events.map((e) => `${e.kind} ${e.data.occurrence}`),
+      ["step 0", "step 1", "step 2", "step 3", "step 4"],
     );
   }),
 );
@@ -91,6 +206,11 @@ test(
     const run = await env.start(flaky);
     await env.advance(s.seconds(1));
     assert.equal(await run.result(), 2);
+    const events = (await run.history()).filter((e) => e.data.name === "check");
+    assert.deepEqual(
+      events.map((e) => e.kind),
+      ["poll", "step_retry", "step"],
+    );
   }),
 );
 

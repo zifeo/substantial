@@ -55,8 +55,9 @@ pub(crate) async fn trial(
             workflow.name()
         )));
     }
-    let last = head.segments.last().and_then(|s| s.cost.clone());
-    let cost = last.or(start.cost.clone()).unwrap_or_default();
+    let last = head.waiting.as_ref().or(head.segments.last()).cloned();
+    let (cost, polls) = last.map(|s| (s.cost, s.polls)).unwrap_or_default();
+    let cost = cost.or(start.cost.clone()).unwrap_or_default();
     let clock = Clock::Real;
     let own = head.segments.iter().flat_map(|s| s.events.iter().cloned());
     let input = b::RunInput {
@@ -70,6 +71,7 @@ pub(crate) async fn trial(
         settings: Some(super::agent::run_settings(settings, None)),
         cost: Some(cost),
         children: head.children,
+        polls,
         strict: true,
         start: Some(start.clone()),
         ..b::RunInput::default()

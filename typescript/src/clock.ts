@@ -198,7 +198,7 @@ export class RealClock implements Clock {
     const interrupt = new Interrupt(abandoned);
     let silent = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    // § aym52h8ch@04yee
+    // § aym52h8ch@d4j5j
     const deadline = timeoutMs === undefined ? undefined : this.elapsed() + timeoutMs;
     const expire = (now: number) => {
       if (interrupt.signal.aborted) return;
@@ -218,12 +218,12 @@ export class RealClock implements Clock {
       expire(now);
       if (interrupt.signal.aborted) return;
       // Each wake checks both deadlines again, including any intervening heartbeat.
-      // § vvp37rp40@wnenh
+      // § vvp37rp40@vpkk4
       const at = Math.min(deadline ?? Infinity, silentAt(heartbeat) ?? Infinity);
       if (at !== Infinity) timer = setTimeout(watch, Math.min(Math.ceil(at - now), MAX_TIMER_MS));
     };
     // § end aym52h8ch
-    // § one vvp37rp40@mz8cm, v4n6ja42e.a@0h5pt, aym52h8ch@w0xca
+    // § one vvp37rp40@jxs59, v4n6ja42e.a@mtr3y, aym52h8ch@13m84
     try {
       watch();
       if (interrupt.signal.aborted) return silent ? "silent" : undefined;

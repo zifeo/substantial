@@ -429,8 +429,8 @@ async def crm_export(c: s.Context, export: str) -> str | None:
     )
 ```
 
-- `crm.export_url` answers `None` until the export is ready: the run sleeps a minute and tries again, and returns the URL, or `None` after an hour (I-30). Each try is a step, recorded: a crash between two tries never runs a recorded one again, and a try that raises retries as its `retry` says.
-- Each try is a wakeup and a segment of history in the run's head. A minute for an hour is 60 segments; for a poll of days, poll from a child or space the tries out.
+- `crm.export_url` answers `None` until the export is ready: the run waits a minute and tries again, and returns the URL, or `None` after an hour (I-30). A crash between two tries moves neither the next one nor the end, and a try that raises retries as its `retry` says.
+- Each try is a wakeup and its requests, and the run records the answer alone: a poll of days keeps no more than one of a minute.
 
 ```python
 async def test_an_export_is_polled_until_it_is_ready(crm: Any) -> None:

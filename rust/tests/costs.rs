@@ -2079,7 +2079,7 @@ async fn a_drain() {
         .await;
 }
 
-/// A poll whose pokes are not ready twice: each is a wakeup, the step, the time, the sleep.
+/// A poll whose pokes are not ready twice: each is a wakeup, the step then the next poke.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_poll_not_ready() {
     let b = bench().await;
@@ -2108,11 +2108,9 @@ async fn a_poll_not_ready() {
     internal::wake(&worker);
     assert_eq!(run.result().timeout(LONG).await.unwrap(), 3);
     let w = b.since(mark).await;
-    // The first wakeup also gets the head and makes a progress commit, which its suspension lists
-    // the messages for; the third poke is ready and
-    // ends the run.
+    // The first wakeup also gets the head; the third poke is ready and ends the run.
     let not_ready = ops(1, 2, 0, 0, 1, 4);
-    let expected = [ops(1, 3, 1, 1, 1, 7), not_ready, ops(0, 2, 0, 1, 1, 4)];
+    let expected = [ops(1, 2, 1, 0, 1, 5), not_ready, ops(0, 2, 0, 1, 1, 4)];
     check_wakeups("poll, 2 pokes not ready, then ready", &w, &expected);
     check(
         "poll, a wakeup of a poke not ready",

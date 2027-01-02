@@ -1457,7 +1457,7 @@ end)
 
 </details>
 
-`poll` tries a step until it returns a value, sleeping between tries, each try recorded.
+`poll` tries a step until it returns a value, and the run records that answer alone, however long it waited. In a script and with `poll_step`, each try is recorded.
 
 A schedule is a run looping on `c.schedule()`, configured by `sub.schedule`. Every pod can call it at startup, and a config applies only if its revision is higher. Fires missed while no worker ran come oldest first, up to `backfill` of them (5 unless given, 7 nights here), and clock changes fire once. More in [polling](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-30-polling) and [schedules](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-31-schedules).
 

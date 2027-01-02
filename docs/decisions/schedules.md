@@ -1,14 +1,34 @@
 # Polling and schedules
 
-Two recurring patterns are calls rather than loops users write: polling a provider that offers no push ([Interfaces](../interfaces.md#i-30-polling)) and a cron ([Interfaces](../interfaces.md#i-31-schedules)). Each host builds both from the steps, sleeps and messages the core records, so a replay keeps their instants: a poll's deadline is recorded "so a replay keeps it" ([Interfaces](../interfaces.md#i-30-polling)), and a schedule's fires are recorded so a replay yields them "whatever its clock or time zone database says: a child named from `at` stays idempotent" ([Interfaces](../interfaces.md#i-31-schedules)).
+Two recurring patterns are calls rather than loops users write: polling a provider that offers no push ([Interfaces](../interfaces.md#i-30-polling)) and a cron ([Interfaces](../interfaces.md#i-31-schedules)). A poll is a step the core tries until it answers, and each host builds a cron from the steps, sleeps and messages the core records, so a replay keeps their instants: a poll's end is fixed by its first call ([Interfaces](../interfaces.md#i-30-polling)), and a schedule's fires are recorded so a replay yields them "whatever its clock or time zone database says: a child named from `at` stays idempotent" ([Interfaces](../interfaces.md#i-31-schedules)).
 
 ## Polling
 
 **§ <a id="c5kkpjdz5">c5kkpjdz5</a> `c.poll(name, fn, every=, timeout=)` runs `fn` as the inline step `name` at each try, sleeps `every`, or the time left if shorter, while it returns none, and returns the first value that is not none, or none once its timeout passed.**
 
-- (a) The deadline is the recorded `c.now()` of the first call plus `timeout`, so a replay keeps it.
+- (a) ~~The deadline is the recorded `c.now()` of the first call plus `timeout`, so a replay keeps it.~~
 
-- (b) Each try is a call of the step `name` with the poll's `retry`, so a try already recorded never runs again and each try retries as its `retry` says.
+- (b) ~~Each try is a call of the step `name` with the poll's `retry`, so a try already recorded never runs again and each try retries as its `retry` says.~~
+
+Both clauses are struck for the law below: a service that waits for a pipeline asks every 30 seconds, and nearly every answer is that there is none yet. Recorded, each of them was kept for the life of the run and replayed at every wakeup, for nothing anyone would read.
+
+What may be left out of a history is what the code was never given. A replay gives the code the same answers in the same order, and a try that finds nothing is no answer: the code still waits on the same line, with the same variables. Leaving out what the code did see is another matter. A block whose last passage replaces the one before, or a step that keeps only its latest value, was refused: a counter beside the loop then starts again at the next replay, and the run takes another path than its history.
+
+**§ <a id="t8rxbacfw">t8rxbacfw</a> A run that waits on `c.poll` records the answer, never that there was none yet, so a wait of a day adds no more to its history than a wait of a minute.**
+
+- (a) The wait ends at an instant its first call fixes, whatever worker goes on with it.
+
+- (b) A try that finds nothing is in neither the history nor `changes`, and what it cost counts in the chain's cost.
+
+- (c) A poll the code gives up, as the branch of a race that lost, tries no more.
+
+- (d) A poll whose tries an earlier release recorded ends as it began.
+
+- (e) A try that fails is retried and recorded as a step's.
+
+- (f) A poll whose answer the workflow's code makes from a step's value, a script's or `poll_step`, records each of its tries.
+
+A promise of TypeScript cannot be given up: a poll that lost a race there goes on until it answers, its timeout passes or its run ends.
 
 ## Schedules
 

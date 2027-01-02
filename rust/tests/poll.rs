@@ -1,14 +1,15 @@
-//! `c.poll`: a step tried again after a sleep until it returns a value or its timeout passes. The
-//! ports of `python/tests/test_poll.py`, under the same names.
+//! `c.poll`: a step tried again until it returns a value or its timeout passes, whose answer alone
+//! is recorded. The ports of `python/tests/test_poll.py`, under the same names.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use chrono::{DateTime, TimeZone, Utc};
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use serde_json::json;
 use substantial::testing::Env;
-use substantial::{Context, Error, Preset, Retry, Workflow, minutes, seconds};
+use substantial::{Context, Error, Preset, Retry, Run, Workflow, hours, minutes, seconds};
 
 fn t0() -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2030, 1, 7, 9, 0, 0).unwrap()
@@ -56,6 +57,15 @@ fn poller(pokes: &Pokes) -> Workflow<Option<String>> {
     })
 }
 
+/// The events of `check`, each by its kind and its occurrence.
+async fn checks<O: DeserializeOwned + Send + 'static>(run: &Run<O>) -> Vec<String> {
+    let history = run.history().await.unwrap();
+    (history.iter())
+        .filter(|e| e.data["name"] == "check")
+        .map(|e| format!("{} {}", e.kind, e.data["occurrence"]))
+        .collect()
+}
+
 #[tokio::test]
 async fn poll_returns_the_first_value_that_is_not_none() {
     let env = Env::open(t0()).await.unwrap();
@@ -67,17 +77,7 @@ async fn poll_returns_the_first_value_that_is_not_none() {
     env.advance(minutes(2)).await.unwrap();
     assert_eq!(run.result().await.unwrap().as_deref(), Some("ready"));
     assert_eq!(pokes(&p), 3);
-    let history = run.history().await.unwrap();
-    let checks: Vec<(&str, u64)> = (history.iter())
-        .filter(|e| e.data["name"] == "check")
-        .map(|e| {
-            (
-                e.data["name"].as_str().unwrap(),
-                e.data["occurrence"].as_u64().unwrap(),
-            )
-        })
-        .collect();
-    assert_eq!(checks, [("check", 0), ("check", 1), ("check", 2)]);
+    assert_eq!(checks(&run).await, ["poll 0", "step 0"]);
     worker.shutdown().await.unwrap();
     done(env).await;
 }
@@ -96,6 +96,101 @@ async fn poll_returns_none_once_its_timeout_passed() {
     assert_eq!(run.result().await.unwrap(), None);
     // At 0, 3, 6 and 9 minutes, and at 10, the sleep bounded by the time left.
     assert_eq!(pokes(&p), 5);
+    worker.shutdown().await.unwrap();
+    done(env).await;
+}
+
+#[tokio::test]
+async fn an_empty_try_leaves_no_trace() {
+    let env = Env::open(t0()).await.unwrap();
+    let p = Pokes::default();
+    let wf = poller(&p);
+    let worker = env.worker(&wf).preset(Preset::Service).start().unwrap();
+    let input = json!({"n": 1000, "every": 1, "timeout": 10_000});
+    let run = env.start(&wf, input).await.unwrap();
+    env.advance(minutes(1)).await.unwrap();
+    let before = run.history().await.unwrap().len();
+    let seen = run.changes(None).await.unwrap().cursor;
+    env.advance(minutes(500)).await.unwrap();
+    assert_eq!(pokes(&p), 502);
+    assert_eq!(run.history().await.unwrap().len(), before);
+    let since = run.changes(Some(&seen)).await.unwrap();
+    assert!(since.items.is_empty());
+    worker.shutdown().await.unwrap();
+    done(env).await;
+}
+
+/// Gives a poll up after 150 s, then sleeps an hour.
+#[tokio::test]
+async fn a_poll_given_up_tries_no_more() {
+    let env = Env::open(t0()).await.unwrap();
+    let p = Pokes::default();
+    let tried = p.clone();
+    let wf = Workflow::without_input("loser", move |c: Context| {
+        let p = tried.clone();
+        async move {
+            let check = move || {
+                p.fetch_add(1, Ordering::SeqCst);
+                async { Ok::<_, Error>(None::<u64>) }
+            };
+            let poll = c.poll("check", check).every(minutes(1)).timeout(hours(9));
+            tokio::select! {
+                biased;
+                _ = poll.into_future() => unreachable!("nothing answers it"),
+                slept = c.sleep(seconds(150)) => slept?,
+            }
+            c.sleep(hours(1)).await
+        }
+    });
+    let worker = env.worker(&wf).preset(Preset::Service).start().unwrap();
+    let run = env.start(&wf, ()).await.unwrap();
+    env.advance(hours(2)).await.unwrap();
+    run.result().await.unwrap();
+    assert_eq!(pokes(&p), 3);
+    worker.shutdown().await.unwrap();
+    done(env).await;
+}
+
+/// What the host made of `c.poll` when each try was recorded, under the name of `poller`.
+fn before(pokes: &Pokes) -> Workflow<Option<String>> {
+    let pokes = pokes.clone();
+    Workflow::new("poller", move |c: Context, input: Input| {
+        let pokes = pokes.clone();
+        async move {
+            let deadline = c.now().await? + minutes(input.timeout.unwrap());
+            loop {
+                let pokes = pokes.clone();
+                let check = move || {
+                    let ready = pokes.fetch_add(1, Ordering::SeqCst) + 1 >= input.n;
+                    async move { Ok::<_, Error>(ready.then(|| "ready".to_owned())) }
+                };
+                let value = c.step("check", check).await?;
+                let left = (deadline - c.now().await?).to_std().unwrap_or_default();
+                if value.is_some() || left.is_zero() {
+                    return Ok(value);
+                }
+                c.sleep(minutes(input.every).min(left)).await?;
+            }
+        }
+    })
+}
+
+#[tokio::test]
+async fn a_poll_recorded_before_ends_as_it_began() {
+    let env = Env::open(t0()).await.unwrap();
+    let p = Pokes::default();
+    let (old, new) = (before(&p), poller(&p));
+    let worker = env.worker(&old).preset(Preset::Service).start().unwrap();
+    let input = json!({"n": 5, "every": 1, "timeout": 10});
+    let run = env.start(&old, input).await.unwrap();
+    env.advance(seconds(150)).await.unwrap();
+    worker.shutdown().await.unwrap();
+    let worker = env.worker(&new).preset(Preset::Service).start().unwrap();
+    env.advance(minutes(2)).await.unwrap();
+    assert_eq!(run.result().await.unwrap().as_deref(), Some("ready"));
+    assert_eq!(pokes(&p), 5);
+    let steps = ["step 0", "step 1", "step 2", "step 3", "step 4"];
+    assert_eq!(checks(&run).await, steps);
     worker.shutdown().await.unwrap();
     done(env).await;
 }
@@ -159,6 +254,7 @@ async fn each_poke_retries_as_its_step_says() {
     let run = env.start(&wf, ()).await.unwrap();
     env.advance(seconds(1)).await.unwrap();
     assert_eq!(run.result().await.unwrap(), Some(2));
+    assert_eq!(checks(&run).await, ["poll 0", "step_retry 0", "step 0"]);
     worker.shutdown().await.unwrap();
     done(env).await;
 }

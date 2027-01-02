@@ -167,7 +167,7 @@ export function start<I, O>(
   input: I | undefined,
   options: ChildOptions,
 ): Promise<Child<O>> {
-  // § s5gtea4zg@d84x1
+  // § s5gtea4zg@k8hbe
   if (!(workflow instanceof Workflow)) {
     throw new InvalidArgument(`start takes a workflow, not ${workflow}`);
   }
@@ -182,7 +182,7 @@ export function start<I, O>(
     case: "start",
     value: {
       workflow: w.name,
-      // § one aaev3rs1q.b@ybnd7
+      // § one aaev3rs1q.b@8k09n
       input: jsonValue(inputObject(input)),
       ...(options.id === undefined ? {} : { id: checkKey("run id", options.id) }),
       ...(budget === undefined ? {} : { budget }),

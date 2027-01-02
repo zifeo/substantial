@@ -8,7 +8,7 @@ import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2"
 import { enumDesc, fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv2";
 import type { CoreError, Empty, OpResult, StoreOp } from "./boundary_pb.ts";
 import { file_substantial_boundary_v1_boundary } from "./boundary_pb.ts";
-import type { Amount, Budget, Cancelled, Completed, Cost, Event, Failed, Failure, Message as Message$2, Published, Segment, Start, Time, Value } from "../../layout/v1/layout_pb.ts";
+import type { Amount, Budget, Cancelled, Completed, Cost, Event, Failed, Failure, Message as Message$2, Polling, Published, Segment, Start, Time, Value } from "../../layout/v1/layout_pb.ts";
 import { file_substantial_layout_v1_layout } from "../../layout/v1/layout_pb.ts";
 import type { Message as Message$1, UnknownEnum } from "@bufbuild/protobuf";
 
@@ -16,7 +16,7 @@ import type { Message as Message$1, UnknownEnum } from "@bufbuild/protobuf";
  * Describes the file substantial/boundary/v1/run.proto.
  */
 export const file_substantial_boundary_v1_run: GenFile = /*@__PURE__*/
-  fileDesc("CiFzdWJzdGFudGlhbC9ib3VuZGFyeS92MS9ydW4ucHJvdG8SF3N1YnN0YW50aWFsLmJvdW5kYXJ5LnYxIvUCCgtSdW5TZXR0aW5ncxIXCg9jb21taXRfZXZlcnlfbXMYASABKAQSJgoeY29udGludWVfYXNfbmV3X2FmdGVyX3NlZ21lbnRzGAIgASgEEiMKG2NvbnRpbnVlX2FzX25ld19hZnRlcl9ieXRlcxgDIAEoBBIXCg9kZWR1cF93aW5kb3dfbXMYBCABKAQSNQoJcmV0ZW50aW9uGAUgASgLMiIuc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuUmV0ZW50aW9uEi8KBnByaWNlcxgGIAEoCzIfLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLlByaWNlcxIZChFtYXhfaGlzdG9yeV9ieXRlcxgHIAEoBBIaChJtYXhfaGlzdG9yeV9ldmVudHMYCCABKAQSGAoQbWF4X3JlcGxheV9pbmJveBgJIAEoBBIQCghtYXhfc2VlbhgKIAEoBBIcChRoaXN0b3J5X3dhcm5fcGVyY2VudBgLIAEoDSJiCgZQcmljZXMSEAoIY3VycmVuY3kYASABKAkSDgoGY3JlYXRlGAIgASgEEgsKA2dldBgDIAEoBBIMCgRsaXN0GAQgASgEEg4KBmRlbGV0ZRgFIAEoBBILCgNjYXMYBiABKAQiMgoJUmV0ZW50aW9uEgwKBGRheXMYAyABKA1KBAgBEAJKBAgCEANSAm1zUgdmb3JldmVyIkkKDEluYm94TWVzc2FnZRILCgNrZXkYASABKAkSLAoEYm9keRgCIAEoCzIeLnN1YnN0YW50aWFsLmxheW91dC52MS5NZXNzYWdlItQDCghSdW5JbnB1dBILCgNydW4YASABKAkSKwoFc3RhcnQYAiABKAsyHC5zdWJzdGFudGlhbC5sYXlvdXQudjEuU3RhcnQSLQoHaGlzdG9yeRgDIAMoCzIcLnN1YnN0YW50aWFsLmxheW91dC52MS5FdmVudBIVCg1oaXN0b3J5X2J5dGVzGAQgASgEEg4KBm5leHRfbhgFIAEoBBI0CgVpbmJveBgGIAMoCzIlLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLkluYm94TWVzc2FnZRIoCgNub3cYByABKAsyGy5zdWJzdGFudGlhbC5sYXlvdXQudjEuVGltZRIMCgRzZWVkGAggASgMEg4KBndvcmtlchgJIAEoCRI2CghzZXR0aW5ncxgKIAEoCzIkLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLlJ1blNldHRpbmdzEg4KBnByZWZpeBgLIAEoCRIpCgRjb3N0GA0gASgLMhsuc3Vic3RhbnRpYWwubGF5b3V0LnYxLkNvc3QSDQoFY2xhaW0YDyABKAgSEAoIY2hpbGRyZW4YECADKAkSDgoGc3RyaWN0GBEgASgISgQIDBANSgQIDhAPUgpwYXJ0aXRpb25zIoUBCgtSZXRyeVBvbGljeRIUCgxtYXhfYXR0ZW1wdHMYASABKA0SEgoKaW5pdGlhbF9tcxgCIAEoBBIOCgZtYXhfbXMYAyABKAQSEgoKbXVsdGlwbGllchgEIAEoARIYCgtkZWFkbGluZV9tcxgFIAEoBEgAiAEBQg4KDF9kZWFkbGluZV9tcyLoAQoLU3RlcE9wdGlvbnMSMwoFcmV0cnkYASABKAsyJC5zdWJzdGFudGlhbC5ib3VuZGFyeS52MS5SZXRyeVBvbGljeRIXCgp0aW1lb3V0X21zGAIgASgESACIAQESDAoEdW5kbxgDIAEoCBIRCgRzYWdhGAQgASgESAGIAQESFwoKb2NjdXJyZW5jZRgFIAEoBEgCiAEBEioKBGFyZ3MYBiABKAsyHC5zdWJzdGFudGlhbC5sYXlvdXQudjEuVmFsdWVCDQoLX3RpbWVvdXRfbXNCBwoFX3NhZ2FCDQoLX29jY3VycmVuY2UihgMKA0VuZBI1Cgljb21wbGV0ZWQYASABKAsyIC5zdWJzdGFudGlhbC5sYXlvdXQudjEuQ29tcGxldGVkSAASLwoGZmFpbGVkGAIgASgLMh0uc3Vic3RhbnRpYWwubGF5b3V0LnYxLkZhaWxlZEgAEjUKCWNhbmNlbGxlZBgDIAEoCzIgLnN1YnN0YW50aWFsLmxheW91dC52MS5DYW5jZWxsZWRIABI7Cgljb250aW51ZWQYBCABKAsyJi5zdWJzdGFudGlhbC5ib3VuZGFyeS52MS5FbmQuQ29udGludWVkSAAamwEKCUNvbnRpbnVlZBIVCgh3b3JrZmxvdxgBIAEoCUgAiAEBEisKBWlucHV0GAIgASgLMhwuc3Vic3RhbnRpYWwubGF5b3V0LnYxLlZhbHVlEisKBXN0YXRlGAMgASgLMhwuc3Vic3RhbnRpYWwubGF5b3V0LnYxLlZhbHVlQgsKCV93b3JrZmxvd0oECAQQBUoECAUQBkoECAYQB0IFCgNlbmQi6Q4KBENhbGwSMgoEc3RlcBgBIAEoCzIiLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLkNhbGwuU3RlcEgAEi0KA25vdxgCIAEoCzIeLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLkVtcHR5SAASMAoGcmFuZG9tGAMgASgLMh4uc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuRW1wdHlIABIuCgR1dWlkGAQgASgLMh4uc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuRW1wdHlIABISCghzbGVlcF9tcxgFIAEoBEgAEjIKC3NsZWVwX3VudGlsGAYgASgLMhsuc3Vic3RhbnRpYWwubGF5b3V0LnYxLlRpbWVIABIyCgR3YWl0GAcgASgLMiIuc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuQ2FsbC5XYWl0SAASEQoHcmVjZWl2ZRgIIAEoCUgAEjIKBGJpbmQYCSABKAsyIi5zdWJzdGFudGlhbC5ib3VuZGFyeS52MS5DYWxsLkJpbmRIABI0CgVzdGFydBgKIAEoCzIjLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLkNhbGwuU3RhcnRIABIWCgxjaGlsZF9yZXN1bHQYCyABKAlIABIyCgRzZW5kGAwgASgLMiIuc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuQ2FsbC5TZW5kSAASMwoHcHVibGlzaBgNIAEoCzIgLnN1YnN0YW50aWFsLmxheW91dC52MS5QdWJsaXNoZWRIABI9CgpzYWdhX2JlZ2luGA4gASgLMicuc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuQ2FsbC5TYWdhQmVnaW5IABI5CghzYWdhX2VuZBgPIAEoCzIlLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLkNhbGwuU2FnYUVuZEgAEjIKCHJvbGxiYWNrGBAgASgLMh4uc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuRW1wdHlIABIvCgdpdGVyYXRlGBEgASgLMhwuc3Vic3RhbnRpYWwubGF5b3V0LnYxLlZhbHVlSAASTgoWc2hvdWxkX2NvbnRpbnVlX2FzX25ldxgSIAEoCzIsLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLkNhbGwuU2hvdWxkQ29udGludWVIABIrCgNlbmQYEyABKAsyHC5zdWJzdGFudGlhbC5ib3VuZGFyeS52MS5FbmRIABIuCgRjb3N0GBQgASgLMh4uc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuRW1wdHlIABI2CgZjYW5jZWwYFSABKAsyJC5zdWJzdGFudGlhbC5ib3VuZGFyeS52MS5DYWxsLkNhbmNlbEgAEkEKDGNoYWluX3Jlc3VsdBgWIAEoCzIpLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLkNhbGwuQ2hhaW5SZXN1bHRIABIRCgdwYXRjaGVkGBcgASgJSAASDwoFY2hpbGQYGCABKAlIABIvCgVibG9jaxgZIAEoCzIeLnN1YnN0YW50aWFsLmxheW91dC52MS5GYWlsdXJlSAASEAoGZm9yZ2V0GBogASgESAAaSwoEU3RlcBIMCgRuYW1lGAEgASgJEjUKB29wdGlvbnMYAiABKAsyJC5zdWJzdGFudGlhbC5ib3VuZGFyeS52MS5TdGVwT3B0aW9ucxouCgRXYWl0EhcKCnRpbWVvdXRfbXMYASABKARIAIgBAUINCgtfdGltZW91dF9tcxolCgRCaW5kEg0KBW5hbWVzGAEgAygJEg4KBmNvdW50cxgCIAEoCBqkAQoFU3RhcnQSEAoId29ya2Zsb3cYASABKAkSKwoFaW5wdXQYAyABKAsyHC5zdWJzdGFudGlhbC5sYXlvdXQudjEuVmFsdWUSDwoCaWQYBCABKAlIAIgBARItCgZidWRnZXQYBSABKAsyHS5zdWJzdGFudGlhbC5sYXlvdXQudjEuQnVkZ2V0Eg8KB2FiYW5kb24YBiABKAhCBQoDX2lkSgQIAhADGmYKBFNlbmQSCwoDcnVuGAEgASgJEgwKBG5hbWUYAiABKAkSKwoFdmFsdWUYAyABKAsyHC5zdWJzdGFudGlhbC5sYXlvdXQudjEuVmFsdWUSDwoCaWQYBCABKAlIAIgBAUIFCgNfaWQaJQoGQ2FuY2VsEgsKA3J1bhgBIAEoCRIOCgZyZWFzb24YAiABKAkaRAoLQ2hhaW5SZXN1bHQSDQoFY2hhaW4YASABKAkSFwoKdGltZW91dF9tcxgCIAEoBEgAiAEBQg0KC190aW1lb3V0X21zGhYKDlNob3VsZENvbnRpbnVlSgQIARACGisKCVNhZ2FCZWdpbhITCgZwYXJlbnQYASABKARIAIgBAUIJCgdfcGFyZW50GkcKB1NhZ2FFbmQSDAoEc2FnYRgBIAEoBBIOCgZmYWlsZWQYAiABKAgSEwoGcGFyZW50GAMgASgESACIAQFCCQoHX3BhcmVudEIGCgRjYWxsIlAKB01lc3NhZ2USCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIrCgV2YWx1ZRgDIAEoCzIcLnN1YnN0YW50aWFsLmxheW91dC52MS5WYWx1ZSJjCgRVbmRvEgwKBGNhbGwYASABKAQSDAoEbmFtZRgCIAEoCRISCgpvY2N1cnJlbmNlGAMgASgEEisKBXZhbHVlGAQgASgLMhwuc3Vic3RhbnRpYWwubGF5b3V0LnYxLlZhbHVlIvgDCgZDYWxsZWQSEQoHcGVuZGluZxgBIAEoBEgAEjwKCG1lc3NhZ2VzGAIgASgLMiguc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuQ2FsbGVkLk1lc3NhZ2VzSAASDQoDcnVuGAMgASgJSAASDgoEc2FnYRgEIAEoBEgAEjYKBXVuZG9zGAUgASgLMiUuc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuQ2FsbGVkLlVuZG9zSAASLQoFdmFsdWUYBiABKAsyHC5zdWJzdGFudGlhbC5sYXlvdXQudjEuVmFsdWVIABIuCgRkb25lGAcgASgLMh4uc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuRW1wdHlIABIwCgZmYWlsZWQYCiABKAsyHi5zdWJzdGFudGlhbC5sYXlvdXQudjEuRmFpbHVyZUgAEhcKCm9jY3VycmVuY2UYCCABKARIAYgBARIMCgRsaXZlGAkgASgIGj4KCE1lc3NhZ2VzEjIKCG1lc3NhZ2VzGAEgAygLMiAuc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuTWVzc2FnZRo1CgVVbmRvcxIsCgV1bmRvcxgBIAMoCzIdLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLlVuZG9CCAoGY2FsbGVkQg0KC19vY2N1cnJlbmNlInQKB091dGNvbWUSLQoFdmFsdWUYASABKAsyHC5zdWJzdGFudGlhbC5sYXlvdXQudjEuVmFsdWVIABIvCgVlcnJvchgCIAEoCzIeLnN1YnN0YW50aWFsLmxheW91dC52MS5GYWlsdXJlSABCCQoHb3V0Y29tZSKPAQoKUmVzb2x1dGlvbhItCgV2YWx1ZRgBIAEoCzIcLnN1YnN0YW50aWFsLmxheW91dC52MS5WYWx1ZUgAEi8KBWVycm9yGAIgASgLMh4uc3Vic3RhbnRpYWwubGF5b3V0LnYxLkZhaWx1cmVIABITCgljYW5jZWxsZWQYAyABKAlIAEIMCgpyZXNvbHV0aW9uIjQKCExpbWl0VXNlEg0KBWxpbWl0GAEgASgJEgwKBHVzZWQYAiABKAQSCwoDbWF4GAMgASgEIrYBCgZDb21taXQSMQoEa2luZBgBIAEoDjIjLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLkNvbW1pdEtpbmQSLwoHc2VnbWVudBgCIAEoCzIeLnN1YnN0YW50aWFsLmxheW91dC52MS5TZWdtZW50EhAKCGNvbnN1bWVkGAMgAygJEjYKC25lYXJfbGltaXRzGAQgAygLMiEuc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuTGltaXRVc2UiNwoJV2FpdFN0ZXBzEioKBXVudGlsGAEgASgLMhsuc3Vic3RhbnRpYWwubGF5b3V0LnYxLlRpbWUiNgoESWRsZRIuCgluZXh0X3dha2UYASABKAsyGy5zdWJzdGFudGlhbC5sYXlvdXQudjEuVGltZSKzBQoETmV4dBI4CgdyZXNvbHZlGAEgASgLMiUuc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuTmV4dC5SZXNvbHZlSAASMwoHZGVsaXZlchgCIAEoCzIgLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLk1lc3NhZ2VIABI4CgdleGVjdXRlGAMgASgLMiUuc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuTmV4dC5FeGVjdXRlSAASMQoGY29tbWl0GAQgASgLMh8uc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuQ29tbWl0SAASOAoKd2FpdF9zdGVwcxgFIAEoCzIiLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLldhaXRTdGVwc0gAEi0KBGlkbGUYBiABKAsyHS5zdWJzdGFudGlhbC5ib3VuZGFyeS52MS5JZGxlSAASFQoLY2hpbGRfZW5kZWQYByABKAlIABIxCgVzdG9yZRgJIAEoCzIgLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLlN0b3JlT3BIABIxCgdibG9ja2VkGAogASgLMh4uc3Vic3RhbnRpYWwubGF5b3V0LnYxLkZhaWx1cmVIABIvCgVjbGFpbRgLIAEoCzIeLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLkVtcHR5SAASDAoEbGl2ZRgIIAEoCBpQCgdSZXNvbHZlEgwKBGNhbGwYASABKAQSNwoKcmVzb2x1dGlvbhgCIAEoCzIjLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLlJlc29sdXRpb24aUAoHRXhlY3V0ZRIMCgRjYWxsGAEgASgEEg8KB2F0dGVtcHQYAiABKA0SFwoKdGltZW91dF9tcxgDIAEoBEgAiAEBQg0KC190aW1lb3V0X21zQgYKBG5leHQipAEKCVJ1blJlc3VtZRIoCgNub3cYASABKAsyGy5zdWJzdGFudGlhbC5sYXlvdXQudjEuVGltZRI0CgVpbmJveBgCIAMoCzIlLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLkluYm94TWVzc2FnZRIpCgRjb3N0GAMgASgLMhsuc3Vic3RhbnRpYWwubGF5b3V0LnYxLkNvc3QSDAoEc2VlZBgEIAEoDCLWBwoKUnVuUmVxdWVzdBI8CgRjYWxsGAEgASgLMiwuc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuUnVuUmVxdWVzdC5NYWtlQ2FsbEgAEkMKCnN0ZXBfZW5kZWQYAiABKAsyLS5zdWJzdGFudGlhbC5ib3VuZGFyeS52MS5SdW5SZXF1ZXN0LlN0ZXBFbmRlZEgAEhMKCXNhdGlzZmllZBgDIAEoBEgAEisKBG5leHQYBCABKAsyGy5zdWJzdGFudGlhbC5sYXlvdXQudjEuVGltZUgAEj4KB2Fycml2ZWQYBSABKAsyKy5zdWJzdGFudGlhbC5ib3VuZGFyeS52MS5SdW5SZXF1ZXN0LkFycml2ZWRIABIzCgZzdG9yZWQYBiABKAsyIS5zdWJzdGFudGlhbC5ib3VuZGFyeS52MS5PcFJlc3VsdEgAEjEKB2NsYWltZWQYByABKAsyHi5zdWJzdGFudGlhbC5ib3VuZGFyeS52MS5FbXB0eUgAEjQKBnJlc3VtZRgIIAEoCzIiLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLlJ1blJlc3VtZUgAEkYKC2ludGVycnVwdGVkGAkgASgLMi8uc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuUnVuUmVxdWVzdC5JbnRlcnJ1cHRlZEgAGmEKCE1ha2VDYWxsEisKBGNhbGwYASABKAsyHS5zdWJzdGFudGlhbC5ib3VuZGFyeS52MS5DYWxsEigKA25vdxgCIAEoCzIbLnN1YnN0YW50aWFsLmxheW91dC52MS5UaW1lGrcBCglTdGVwRW5kZWQSDAoEY2FsbBgBIAEoBBIPCgdhdHRlbXB0GAIgASgNEjEKB291dGNvbWUYAyABKAsyIC5zdWJzdGFudGlhbC5ib3VuZGFyeS52MS5PdXRjb21lEigKA25vdxgEIAEoCzIbLnN1YnN0YW50aWFsLmxheW91dC52MS5UaW1lEi4KB2NoYXJnZXMYBSADKAsyHS5zdWJzdGFudGlhbC5sYXlvdXQudjEuQW1vdW50Gm0KB0Fycml2ZWQSNwoIbWVzc2FnZXMYASADKAsyJS5zdWJzdGFudGlhbC5ib3VuZGFyeS52MS5JbmJveE1lc3NhZ2USKQoEY29zdBgCIAEoCzIbLnN1YnN0YW50aWFsLmxheW91dC52MS5Db3N0GkYKC0ludGVycnVwdGVkEjcKCG1lc3NhZ2VzGAEgAygLMiUuc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuSW5ib3hNZXNzYWdlQgkKB3JlcXVlc3Qi4AEKC1J1blJlc3BvbnNlEjMKBWVycm9yGAEgASgLMiIuc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuQ29yZUVycm9ySAASMQoGY2FsbGVkGAIgASgLMh8uc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuQ2FsbGVkSAASLQoEbmV4dBgDIAEoCzIdLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLk5leHRIABIuCgRkb25lGAQgASgLMh4uc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuRW1wdHlIAEIKCghyZXNwb25zZSpxCgpDb21taXRLaW5kEhsKF0NPTU1JVF9LSU5EX1VOU1BFQ0lGSUVEEAASGAoUQ09NTUlUX0tJTkRfUFJPR1JFU1MQARIXChNDT01NSVRfS0lORF9TVVNQRU5EEAISEwoPQ09NTUlUX0tJTkRfRU5EEANiBnByb3RvMw", [file_substantial_boundary_v1_boundary, file_substantial_layout_v1_layout]);
+  fileDesc("CiFzdWJzdGFudGlhbC9ib3VuZGFyeS92MS9ydW4ucHJvdG8SF3N1YnN0YW50aWFsLmJvdW5kYXJ5LnYxIvUCCgtSdW5TZXR0aW5ncxIXCg9jb21taXRfZXZlcnlfbXMYASABKAQSJgoeY29udGludWVfYXNfbmV3X2FmdGVyX3NlZ21lbnRzGAIgASgEEiMKG2NvbnRpbnVlX2FzX25ld19hZnRlcl9ieXRlcxgDIAEoBBIXCg9kZWR1cF93aW5kb3dfbXMYBCABKAQSNQoJcmV0ZW50aW9uGAUgASgLMiIuc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuUmV0ZW50aW9uEi8KBnByaWNlcxgGIAEoCzIfLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLlByaWNlcxIZChFtYXhfaGlzdG9yeV9ieXRlcxgHIAEoBBIaChJtYXhfaGlzdG9yeV9ldmVudHMYCCABKAQSGAoQbWF4X3JlcGxheV9pbmJveBgJIAEoBBIQCghtYXhfc2VlbhgKIAEoBBIcChRoaXN0b3J5X3dhcm5fcGVyY2VudBgLIAEoDSJiCgZQcmljZXMSEAoIY3VycmVuY3kYASABKAkSDgoGY3JlYXRlGAIgASgEEgsKA2dldBgDIAEoBBIMCgRsaXN0GAQgASgEEg4KBmRlbGV0ZRgFIAEoBBILCgNjYXMYBiABKAQiMgoJUmV0ZW50aW9uEgwKBGRheXMYAyABKA1KBAgBEAJKBAgCEANSAm1zUgdmb3JldmVyIkkKDEluYm94TWVzc2FnZRILCgNrZXkYASABKAkSLAoEYm9keRgCIAEoCzIeLnN1YnN0YW50aWFsLmxheW91dC52MS5NZXNzYWdlIoMECghSdW5JbnB1dBILCgNydW4YASABKAkSKwoFc3RhcnQYAiABKAsyHC5zdWJzdGFudGlhbC5sYXlvdXQudjEuU3RhcnQSLQoHaGlzdG9yeRgDIAMoCzIcLnN1YnN0YW50aWFsLmxheW91dC52MS5FdmVudBIVCg1oaXN0b3J5X2J5dGVzGAQgASgEEg4KBm5leHRfbhgFIAEoBBI0CgVpbmJveBgGIAMoCzIlLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLkluYm94TWVzc2FnZRIoCgNub3cYByABKAsyGy5zdWJzdGFudGlhbC5sYXlvdXQudjEuVGltZRIMCgRzZWVkGAggASgMEg4KBndvcmtlchgJIAEoCRI2CghzZXR0aW5ncxgKIAEoCzIkLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLlJ1blNldHRpbmdzEg4KBnByZWZpeBgLIAEoCRIpCgRjb3N0GA0gASgLMhsuc3Vic3RhbnRpYWwubGF5b3V0LnYxLkNvc3QSDQoFY2xhaW0YDyABKAgSEAoIY2hpbGRyZW4YECADKAkSDgoGc3RyaWN0GBEgASgIEi0KBXBvbGxzGBIgAygLMh4uc3Vic3RhbnRpYWwubGF5b3V0LnYxLlBvbGxpbmdKBAgMEA1KBAgOEA9SCnBhcnRpdGlvbnMihQEKC1JldHJ5UG9saWN5EhQKDG1heF9hdHRlbXB0cxgBIAEoDRISCgppbml0aWFsX21zGAIgASgEEg4KBm1heF9tcxgDIAEoBBISCgptdWx0aXBsaWVyGAQgASgBEhgKC2RlYWRsaW5lX21zGAUgASgESACIAQFCDgoMX2RlYWRsaW5lX21zIiwKBFBvbGwSEAoIZXZlcnlfbXMYASABKAQSEgoKdGltZW91dF9tcxgCIAEoBCKVAgoLU3RlcE9wdGlvbnMSMwoFcmV0cnkYASABKAsyJC5zdWJzdGFudGlhbC5ib3VuZGFyeS52MS5SZXRyeVBvbGljeRIXCgp0aW1lb3V0X21zGAIgASgESACIAQESDAoEdW5kbxgDIAEoCBIRCgRzYWdhGAQgASgESAGIAQESFwoKb2NjdXJyZW5jZRgFIAEoBEgCiAEBEioKBGFyZ3MYBiABKAsyHC5zdWJzdGFudGlhbC5sYXlvdXQudjEuVmFsdWUSKwoEcG9sbBgHIAEoCzIdLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLlBvbGxCDQoLX3RpbWVvdXRfbXNCBwoFX3NhZ2FCDQoLX29jY3VycmVuY2UihgMKA0VuZBI1Cgljb21wbGV0ZWQYASABKAsyIC5zdWJzdGFudGlhbC5sYXlvdXQudjEuQ29tcGxldGVkSAASLwoGZmFpbGVkGAIgASgLMh0uc3Vic3RhbnRpYWwubGF5b3V0LnYxLkZhaWxlZEgAEjUKCWNhbmNlbGxlZBgDIAEoCzIgLnN1YnN0YW50aWFsLmxheW91dC52MS5DYW5jZWxsZWRIABI7Cgljb250aW51ZWQYBCABKAsyJi5zdWJzdGFudGlhbC5ib3VuZGFyeS52MS5FbmQuQ29udGludWVkSAAamwEKCUNvbnRpbnVlZBIVCgh3b3JrZmxvdxgBIAEoCUgAiAEBEisKBWlucHV0GAIgASgLMhwuc3Vic3RhbnRpYWwubGF5b3V0LnYxLlZhbHVlEisKBXN0YXRlGAMgASgLMhwuc3Vic3RhbnRpYWwubGF5b3V0LnYxLlZhbHVlQgsKCV93b3JrZmxvd0oECAQQBUoECAUQBkoECAYQB0IFCgNlbmQi6Q4KBENhbGwSMgoEc3RlcBgBIAEoCzIiLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLkNhbGwuU3RlcEgAEi0KA25vdxgCIAEoCzIeLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLkVtcHR5SAASMAoGcmFuZG9tGAMgASgLMh4uc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuRW1wdHlIABIuCgR1dWlkGAQgASgLMh4uc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuRW1wdHlIABISCghzbGVlcF9tcxgFIAEoBEgAEjIKC3NsZWVwX3VudGlsGAYgASgLMhsuc3Vic3RhbnRpYWwubGF5b3V0LnYxLlRpbWVIABIyCgR3YWl0GAcgASgLMiIuc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuQ2FsbC5XYWl0SAASEQoHcmVjZWl2ZRgIIAEoCUgAEjIKBGJpbmQYCSABKAsyIi5zdWJzdGFudGlhbC5ib3VuZGFyeS52MS5DYWxsLkJpbmRIABI0CgVzdGFydBgKIAEoCzIjLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLkNhbGwuU3RhcnRIABIWCgxjaGlsZF9yZXN1bHQYCyABKAlIABIyCgRzZW5kGAwgASgLMiIuc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuQ2FsbC5TZW5kSAASMwoHcHVibGlzaBgNIAEoCzIgLnN1YnN0YW50aWFsLmxheW91dC52MS5QdWJsaXNoZWRIABI9CgpzYWdhX2JlZ2luGA4gASgLMicuc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuQ2FsbC5TYWdhQmVnaW5IABI5CghzYWdhX2VuZBgPIAEoCzIlLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLkNhbGwuU2FnYUVuZEgAEjIKCHJvbGxiYWNrGBAgASgLMh4uc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuRW1wdHlIABIvCgdpdGVyYXRlGBEgASgLMhwuc3Vic3RhbnRpYWwubGF5b3V0LnYxLlZhbHVlSAASTgoWc2hvdWxkX2NvbnRpbnVlX2FzX25ldxgSIAEoCzIsLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLkNhbGwuU2hvdWxkQ29udGludWVIABIrCgNlbmQYEyABKAsyHC5zdWJzdGFudGlhbC5ib3VuZGFyeS52MS5FbmRIABIuCgRjb3N0GBQgASgLMh4uc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuRW1wdHlIABI2CgZjYW5jZWwYFSABKAsyJC5zdWJzdGFudGlhbC5ib3VuZGFyeS52MS5DYWxsLkNhbmNlbEgAEkEKDGNoYWluX3Jlc3VsdBgWIAEoCzIpLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLkNhbGwuQ2hhaW5SZXN1bHRIABIRCgdwYXRjaGVkGBcgASgJSAASDwoFY2hpbGQYGCABKAlIABIvCgVibG9jaxgZIAEoCzIeLnN1YnN0YW50aWFsLmxheW91dC52MS5GYWlsdXJlSAASEAoGZm9yZ2V0GBogASgESAAaSwoEU3RlcBIMCgRuYW1lGAEgASgJEjUKB29wdGlvbnMYAiABKAsyJC5zdWJzdGFudGlhbC5ib3VuZGFyeS52MS5TdGVwT3B0aW9ucxouCgRXYWl0EhcKCnRpbWVvdXRfbXMYASABKARIAIgBAUINCgtfdGltZW91dF9tcxolCgRCaW5kEg0KBW5hbWVzGAEgAygJEg4KBmNvdW50cxgCIAEoCBqkAQoFU3RhcnQSEAoId29ya2Zsb3cYASABKAkSKwoFaW5wdXQYAyABKAsyHC5zdWJzdGFudGlhbC5sYXlvdXQudjEuVmFsdWUSDwoCaWQYBCABKAlIAIgBARItCgZidWRnZXQYBSABKAsyHS5zdWJzdGFudGlhbC5sYXlvdXQudjEuQnVkZ2V0Eg8KB2FiYW5kb24YBiABKAhCBQoDX2lkSgQIAhADGmYKBFNlbmQSCwoDcnVuGAEgASgJEgwKBG5hbWUYAiABKAkSKwoFdmFsdWUYAyABKAsyHC5zdWJzdGFudGlhbC5sYXlvdXQudjEuVmFsdWUSDwoCaWQYBCABKAlIAIgBAUIFCgNfaWQaJQoGQ2FuY2VsEgsKA3J1bhgBIAEoCRIOCgZyZWFzb24YAiABKAkaRAoLQ2hhaW5SZXN1bHQSDQoFY2hhaW4YASABKAkSFwoKdGltZW91dF9tcxgCIAEoBEgAiAEBQg0KC190aW1lb3V0X21zGhYKDlNob3VsZENvbnRpbnVlSgQIARACGisKCVNhZ2FCZWdpbhITCgZwYXJlbnQYASABKARIAIgBAUIJCgdfcGFyZW50GkcKB1NhZ2FFbmQSDAoEc2FnYRgBIAEoBBIOCgZmYWlsZWQYAiABKAgSEwoGcGFyZW50GAMgASgESACIAQFCCQoHX3BhcmVudEIGCgRjYWxsIlAKB01lc3NhZ2USCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIrCgV2YWx1ZRgDIAEoCzIcLnN1YnN0YW50aWFsLmxheW91dC52MS5WYWx1ZSJjCgRVbmRvEgwKBGNhbGwYASABKAQSDAoEbmFtZRgCIAEoCRISCgpvY2N1cnJlbmNlGAMgASgEEisKBXZhbHVlGAQgASgLMhwuc3Vic3RhbnRpYWwubGF5b3V0LnYxLlZhbHVlIvgDCgZDYWxsZWQSEQoHcGVuZGluZxgBIAEoBEgAEjwKCG1lc3NhZ2VzGAIgASgLMiguc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuQ2FsbGVkLk1lc3NhZ2VzSAASDQoDcnVuGAMgASgJSAASDgoEc2FnYRgEIAEoBEgAEjYKBXVuZG9zGAUgASgLMiUuc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuQ2FsbGVkLlVuZG9zSAASLQoFdmFsdWUYBiABKAsyHC5zdWJzdGFudGlhbC5sYXlvdXQudjEuVmFsdWVIABIuCgRkb25lGAcgASgLMh4uc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuRW1wdHlIABIwCgZmYWlsZWQYCiABKAsyHi5zdWJzdGFudGlhbC5sYXlvdXQudjEuRmFpbHVyZUgAEhcKCm9jY3VycmVuY2UYCCABKARIAYgBARIMCgRsaXZlGAkgASgIGj4KCE1lc3NhZ2VzEjIKCG1lc3NhZ2VzGAEgAygLMiAuc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuTWVzc2FnZRo1CgVVbmRvcxIsCgV1bmRvcxgBIAMoCzIdLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLlVuZG9CCAoGY2FsbGVkQg0KC19vY2N1cnJlbmNlInQKB091dGNvbWUSLQoFdmFsdWUYASABKAsyHC5zdWJzdGFudGlhbC5sYXlvdXQudjEuVmFsdWVIABIvCgVlcnJvchgCIAEoCzIeLnN1YnN0YW50aWFsLmxheW91dC52MS5GYWlsdXJlSABCCQoHb3V0Y29tZSKPAQoKUmVzb2x1dGlvbhItCgV2YWx1ZRgBIAEoCzIcLnN1YnN0YW50aWFsLmxheW91dC52MS5WYWx1ZUgAEi8KBWVycm9yGAIgASgLMh4uc3Vic3RhbnRpYWwubGF5b3V0LnYxLkZhaWx1cmVIABITCgljYW5jZWxsZWQYAyABKAlIAEIMCgpyZXNvbHV0aW9uIjQKCExpbWl0VXNlEg0KBWxpbWl0GAEgASgJEgwKBHVzZWQYAiABKAQSCwoDbWF4GAMgASgEIrYBCgZDb21taXQSMQoEa2luZBgBIAEoDjIjLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLkNvbW1pdEtpbmQSLwoHc2VnbWVudBgCIAEoCzIeLnN1YnN0YW50aWFsLmxheW91dC52MS5TZWdtZW50EhAKCGNvbnN1bWVkGAMgAygJEjYKC25lYXJfbGltaXRzGAQgAygLMiEuc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuTGltaXRVc2UiNwoJV2FpdFN0ZXBzEioKBXVudGlsGAEgASgLMhsuc3Vic3RhbnRpYWwubGF5b3V0LnYxLlRpbWUiNgoESWRsZRIuCgluZXh0X3dha2UYASABKAsyGy5zdWJzdGFudGlhbC5sYXlvdXQudjEuVGltZSKzBQoETmV4dBI4CgdyZXNvbHZlGAEgASgLMiUuc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuTmV4dC5SZXNvbHZlSAASMwoHZGVsaXZlchgCIAEoCzIgLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLk1lc3NhZ2VIABI4CgdleGVjdXRlGAMgASgLMiUuc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuTmV4dC5FeGVjdXRlSAASMQoGY29tbWl0GAQgASgLMh8uc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuQ29tbWl0SAASOAoKd2FpdF9zdGVwcxgFIAEoCzIiLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLldhaXRTdGVwc0gAEi0KBGlkbGUYBiABKAsyHS5zdWJzdGFudGlhbC5ib3VuZGFyeS52MS5JZGxlSAASFQoLY2hpbGRfZW5kZWQYByABKAlIABIxCgVzdG9yZRgJIAEoCzIgLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLlN0b3JlT3BIABIxCgdibG9ja2VkGAogASgLMh4uc3Vic3RhbnRpYWwubGF5b3V0LnYxLkZhaWx1cmVIABIvCgVjbGFpbRgLIAEoCzIeLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLkVtcHR5SAASDAoEbGl2ZRgIIAEoCBpQCgdSZXNvbHZlEgwKBGNhbGwYASABKAQSNwoKcmVzb2x1dGlvbhgCIAEoCzIjLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLlJlc29sdXRpb24aUAoHRXhlY3V0ZRIMCgRjYWxsGAEgASgEEg8KB2F0dGVtcHQYAiABKA0SFwoKdGltZW91dF9tcxgDIAEoBEgAiAEBQg0KC190aW1lb3V0X21zQgYKBG5leHQipAEKCVJ1blJlc3VtZRIoCgNub3cYASABKAsyGy5zdWJzdGFudGlhbC5sYXlvdXQudjEuVGltZRI0CgVpbmJveBgCIAMoCzIlLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLkluYm94TWVzc2FnZRIpCgRjb3N0GAMgASgLMhsuc3Vic3RhbnRpYWwubGF5b3V0LnYxLkNvc3QSDAoEc2VlZBgEIAEoDCLWBwoKUnVuUmVxdWVzdBI8CgRjYWxsGAEgASgLMiwuc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuUnVuUmVxdWVzdC5NYWtlQ2FsbEgAEkMKCnN0ZXBfZW5kZWQYAiABKAsyLS5zdWJzdGFudGlhbC5ib3VuZGFyeS52MS5SdW5SZXF1ZXN0LlN0ZXBFbmRlZEgAEhMKCXNhdGlzZmllZBgDIAEoBEgAEisKBG5leHQYBCABKAsyGy5zdWJzdGFudGlhbC5sYXlvdXQudjEuVGltZUgAEj4KB2Fycml2ZWQYBSABKAsyKy5zdWJzdGFudGlhbC5ib3VuZGFyeS52MS5SdW5SZXF1ZXN0LkFycml2ZWRIABIzCgZzdG9yZWQYBiABKAsyIS5zdWJzdGFudGlhbC5ib3VuZGFyeS52MS5PcFJlc3VsdEgAEjEKB2NsYWltZWQYByABKAsyHi5zdWJzdGFudGlhbC5ib3VuZGFyeS52MS5FbXB0eUgAEjQKBnJlc3VtZRgIIAEoCzIiLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLlJ1blJlc3VtZUgAEkYKC2ludGVycnVwdGVkGAkgASgLMi8uc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuUnVuUmVxdWVzdC5JbnRlcnJ1cHRlZEgAGmEKCE1ha2VDYWxsEisKBGNhbGwYASABKAsyHS5zdWJzdGFudGlhbC5ib3VuZGFyeS52MS5DYWxsEigKA25vdxgCIAEoCzIbLnN1YnN0YW50aWFsLmxheW91dC52MS5UaW1lGrcBCglTdGVwRW5kZWQSDAoEY2FsbBgBIAEoBBIPCgdhdHRlbXB0GAIgASgNEjEKB291dGNvbWUYAyABKAsyIC5zdWJzdGFudGlhbC5ib3VuZGFyeS52MS5PdXRjb21lEigKA25vdxgEIAEoCzIbLnN1YnN0YW50aWFsLmxheW91dC52MS5UaW1lEi4KB2NoYXJnZXMYBSADKAsyHS5zdWJzdGFudGlhbC5sYXlvdXQudjEuQW1vdW50Gm0KB0Fycml2ZWQSNwoIbWVzc2FnZXMYASADKAsyJS5zdWJzdGFudGlhbC5ib3VuZGFyeS52MS5JbmJveE1lc3NhZ2USKQoEY29zdBgCIAEoCzIbLnN1YnN0YW50aWFsLmxheW91dC52MS5Db3N0GkYKC0ludGVycnVwdGVkEjcKCG1lc3NhZ2VzGAEgAygLMiUuc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuSW5ib3hNZXNzYWdlQgkKB3JlcXVlc3Qi4AEKC1J1blJlc3BvbnNlEjMKBWVycm9yGAEgASgLMiIuc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuQ29yZUVycm9ySAASMQoGY2FsbGVkGAIgASgLMh8uc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuQ2FsbGVkSAASLQoEbmV4dBgDIAEoCzIdLnN1YnN0YW50aWFsLmJvdW5kYXJ5LnYxLk5leHRIABIuCgRkb25lGAQgASgLMh4uc3Vic3RhbnRpYWwuYm91bmRhcnkudjEuRW1wdHlIAEIKCghyZXNwb25zZSpxCgpDb21taXRLaW5kEhsKF0NPTU1JVF9LSU5EX1VOU1BFQ0lGSUVEEAASGAoUQ09NTUlUX0tJTkRfUFJPR1JFU1MQARIXChNDT01NSVRfS0lORF9TVVNQRU5EEAISEwoPQ09NTUlUX0tJTkRfRU5EEANiBnByb3RvMw", [file_substantial_boundary_v1_boundary, file_substantial_layout_v1_layout]);
 
 /**
  * @generated from message substantial.boundary.v1.RunSettings
@@ -289,6 +289,13 @@ export type RunInput = Message$1<"substantial.boundary.v1.RunInput"> & {
    * @generated from field: bool strict = 17;
    */
   strict: boolean;
+
+  /**
+   * When each poll without an answer tries again, as the run's latest commit says.
+   *
+   * @generated from field: repeated substantial.layout.v1.Polling polls = 18;
+   */
+  polls: Polling[];
 };
 
 /**
@@ -339,6 +346,28 @@ export const RetryPolicySchema: GenMessage<RetryPolicy> = /*@__PURE__*/
   messageDesc(file_substantial_boundary_v1_run, 5);
 
 /**
+ * @generated from message substantial.boundary.v1.Poll
+ */
+export type Poll = Message$1<"substantial.boundary.v1.Poll"> & {
+  /**
+   * @generated from field: uint64 every_ms = 1;
+   */
+  everyMs: bigint;
+
+  /**
+   * @generated from field: uint64 timeout_ms = 2;
+   */
+  timeoutMs: bigint;
+};
+
+/**
+ * Describes the message substantial.boundary.v1.Poll.
+ * Use `create(PollSchema)` to create a new message.
+ */
+export const PollSchema: GenMessage<Poll> = /*@__PURE__*/
+  messageDesc(file_substantial_boundary_v1_run, 6);
+
+/**
  * @generated from message substantial.boundary.v1.StepOptions
  */
 export type StepOptions = Message$1<"substantial.boundary.v1.StepOptions"> & {
@@ -375,6 +404,15 @@ export type StepOptions = Message$1<"substantial.boundary.v1.StepOptions"> & {
    * @generated from field: substantial.layout.v1.Value args = 6;
    */
   args?: Value | undefined;
+
+  /**
+   * c.poll: the step is tried again every every_ms while it gives the JSON null, until timeout_ms
+   * after the call, whose last try then gives null. Called.done, and no call made, where the history
+   * was recorded before polls were: the host then loops on steps and sleeps as it was.
+   *
+   * @generated from field: substantial.boundary.v1.Poll poll = 7;
+   */
+  poll?: Poll | undefined;
 };
 
 /**
@@ -382,7 +420,7 @@ export type StepOptions = Message$1<"substantial.boundary.v1.StepOptions"> & {
  * Use `create(StepOptionsSchema)` to create a new message.
  */
 export const StepOptionsSchema: GenMessage<StepOptions> = /*@__PURE__*/
-  messageDesc(file_substantial_boundary_v1_run, 6);
+  messageDesc(file_substantial_boundary_v1_run, 7);
 
 /**
  * @generated from message substantial.boundary.v1.End
@@ -429,7 +467,7 @@ export type End = Message$1<"substantial.boundary.v1.End"> & {
  * Use `create(EndSchema)` to create a new message.
  */
 export const EndSchema: GenMessage<End> = /*@__PURE__*/
-  messageDesc(file_substantial_boundary_v1_run, 7);
+  messageDesc(file_substantial_boundary_v1_run, 8);
 
 /**
  * @generated from message substantial.boundary.v1.End.Continued
@@ -456,7 +494,7 @@ export type End_Continued = Message$1<"substantial.boundary.v1.End.Continued"> &
  * Use `create(End_ContinuedSchema)` to create a new message.
  */
 export const End_ContinuedSchema: GenMessage<End_Continued> = /*@__PURE__*/
-  messageDesc(file_substantial_boundary_v1_run, 7, 0);
+  messageDesc(file_substantial_boundary_v1_run, 8, 0);
 
 /**
  * @generated from message substantial.boundary.v1.Call
@@ -630,7 +668,7 @@ export type Call = Message$1<"substantial.boundary.v1.Call"> & {
   } | {
     /**
      * The code gave up a call before it took its outcome: a receive takes no message anymore, and one
-     * it was given goes to the next. Another call goes on.
+     * it was given goes to the next; a poll tries no more. Another call goes on.
      *
      * @generated from field: uint64 forget = 26;
      */
@@ -644,7 +682,7 @@ export type Call = Message$1<"substantial.boundary.v1.Call"> & {
  * Use `create(CallSchema)` to create a new message.
  */
 export const CallSchema: GenMessage<Call> = /*@__PURE__*/
-  messageDesc(file_substantial_boundary_v1_run, 8);
+  messageDesc(file_substantial_boundary_v1_run, 9);
 
 /**
  * @generated from message substantial.boundary.v1.Call.Step
@@ -666,7 +704,7 @@ export type Call_Step = Message$1<"substantial.boundary.v1.Call.Step"> & {
  * Use `create(Call_StepSchema)` to create a new message.
  */
 export const Call_StepSchema: GenMessage<Call_Step> = /*@__PURE__*/
-  messageDesc(file_substantial_boundary_v1_run, 8, 0);
+  messageDesc(file_substantial_boundary_v1_run, 9, 0);
 
 /**
  * @generated from message substantial.boundary.v1.Call.Wait
@@ -683,7 +721,7 @@ export type Call_Wait = Message$1<"substantial.boundary.v1.Call.Wait"> & {
  * Use `create(Call_WaitSchema)` to create a new message.
  */
 export const Call_WaitSchema: GenMessage<Call_Wait> = /*@__PURE__*/
-  messageDesc(file_substantial_boundary_v1_run, 8, 1);
+  messageDesc(file_substantial_boundary_v1_run, 9, 1);
 
 /**
  * @generated from message substantial.boundary.v1.Call.Bind
@@ -708,7 +746,7 @@ export type Call_Bind = Message$1<"substantial.boundary.v1.Call.Bind"> & {
  * Use `create(Call_BindSchema)` to create a new message.
  */
 export const Call_BindSchema: GenMessage<Call_Bind> = /*@__PURE__*/
-  messageDesc(file_substantial_boundary_v1_run, 8, 2);
+  messageDesc(file_substantial_boundary_v1_run, 9, 2);
 
 /**
  * @generated from message substantial.boundary.v1.Call.Start
@@ -750,7 +788,7 @@ export type Call_Start = Message$1<"substantial.boundary.v1.Call.Start"> & {
  * Use `create(Call_StartSchema)` to create a new message.
  */
 export const Call_StartSchema: GenMessage<Call_Start> = /*@__PURE__*/
-  messageDesc(file_substantial_boundary_v1_run, 8, 3);
+  messageDesc(file_substantial_boundary_v1_run, 9, 3);
 
 /**
  * @generated from message substantial.boundary.v1.Call.Send
@@ -782,7 +820,7 @@ export type Call_Send = Message$1<"substantial.boundary.v1.Call.Send"> & {
  * Use `create(Call_SendSchema)` to create a new message.
  */
 export const Call_SendSchema: GenMessage<Call_Send> = /*@__PURE__*/
-  messageDesc(file_substantial_boundary_v1_run, 8, 4);
+  messageDesc(file_substantial_boundary_v1_run, 9, 4);
 
 /**
  * substantial.cancel holding reason, to a child this run started; answered and recorded as a send.
@@ -806,7 +844,7 @@ export type Call_Cancel = Message$1<"substantial.boundary.v1.Call.Cancel"> & {
  * Use `create(Call_CancelSchema)` to create a new message.
  */
 export const Call_CancelSchema: GenMessage<Call_Cancel> = /*@__PURE__*/
-  messageDesc(file_substantial_boundary_v1_run, 8, 5);
+  messageDesc(file_substantial_boundary_v1_run, 9, 5);
 
 /**
  * The end of the chain `chain`, child or not (c.result): resolved with its value, RunFailed or
@@ -831,7 +869,7 @@ export type Call_ChainResult = Message$1<"substantial.boundary.v1.Call.ChainResu
  * Use `create(Call_ChainResultSchema)` to create a new message.
  */
 export const Call_ChainResultSchema: GenMessage<Call_ChainResult> = /*@__PURE__*/
-  messageDesc(file_substantial_boundary_v1_run, 8, 6);
+  messageDesc(file_substantial_boundary_v1_run, 9, 6);
 
 /**
  * @generated from message substantial.boundary.v1.Call.ShouldContinue
@@ -844,7 +882,7 @@ export type Call_ShouldContinue = Message$1<"substantial.boundary.v1.Call.Should
  * Use `create(Call_ShouldContinueSchema)` to create a new message.
  */
 export const Call_ShouldContinueSchema: GenMessage<Call_ShouldContinue> = /*@__PURE__*/
-  messageDesc(file_substantial_boundary_v1_run, 8, 7);
+  messageDesc(file_substantial_boundary_v1_run, 9, 7);
 
 /**
  * @generated from message substantial.boundary.v1.Call.SagaBegin
@@ -863,7 +901,7 @@ export type Call_SagaBegin = Message$1<"substantial.boundary.v1.Call.SagaBegin">
  * Use `create(Call_SagaBeginSchema)` to create a new message.
  */
 export const Call_SagaBeginSchema: GenMessage<Call_SagaBegin> = /*@__PURE__*/
-  messageDesc(file_substantial_boundary_v1_run, 8, 8);
+  messageDesc(file_substantial_boundary_v1_run, 9, 8);
 
 /**
  * @generated from message substantial.boundary.v1.Call.SagaEnd
@@ -893,7 +931,7 @@ export type Call_SagaEnd = Message$1<"substantial.boundary.v1.Call.SagaEnd"> & {
  * Use `create(Call_SagaEndSchema)` to create a new message.
  */
 export const Call_SagaEndSchema: GenMessage<Call_SagaEnd> = /*@__PURE__*/
-  messageDesc(file_substantial_boundary_v1_run, 8, 9);
+  messageDesc(file_substantial_boundary_v1_run, 9, 9);
 
 /**
  * A message handed to the code's handlers.
@@ -922,7 +960,7 @@ export type Message = Message$1<"substantial.boundary.v1.Message"> & {
  * Use `create(MessageSchema)` to create a new message.
  */
 export const MessageSchema: GenMessage<Message> = /*@__PURE__*/
-  messageDesc(file_substantial_boundary_v1_run, 9);
+  messageDesc(file_substantial_boundary_v1_run, 10);
 
 /**
  * @generated from message substantial.boundary.v1.Undo
@@ -954,7 +992,7 @@ export type Undo = Message$1<"substantial.boundary.v1.Undo"> & {
  * Use `create(UndoSchema)` to create a new message.
  */
 export const UndoSchema: GenMessage<Undo> = /*@__PURE__*/
-  messageDesc(file_substantial_boundary_v1_run, 10);
+  messageDesc(file_substantial_boundary_v1_run, 11);
 
 /**
  * @generated from message substantial.boundary.v1.Called
@@ -1035,7 +1073,7 @@ export type Called = Message$1<"substantial.boundary.v1.Called"> & {
  * Use `create(CalledSchema)` to create a new message.
  */
 export const CalledSchema: GenMessage<Called> = /*@__PURE__*/
-  messageDesc(file_substantial_boundary_v1_run, 11);
+  messageDesc(file_substantial_boundary_v1_run, 12);
 
 /**
  * @generated from message substantial.boundary.v1.Called.Messages
@@ -1052,7 +1090,7 @@ export type Called_Messages = Message$1<"substantial.boundary.v1.Called.Messages
  * Use `create(Called_MessagesSchema)` to create a new message.
  */
 export const Called_MessagesSchema: GenMessage<Called_Messages> = /*@__PURE__*/
-  messageDesc(file_substantial_boundary_v1_run, 11, 0);
+  messageDesc(file_substantial_boundary_v1_run, 12, 0);
 
 /**
  * @generated from message substantial.boundary.v1.Called.Undos
@@ -1069,7 +1107,7 @@ export type Called_Undos = Message$1<"substantial.boundary.v1.Called.Undos"> & {
  * Use `create(Called_UndosSchema)` to create a new message.
  */
 export const Called_UndosSchema: GenMessage<Called_Undos> = /*@__PURE__*/
-  messageDesc(file_substantial_boundary_v1_run, 11, 1);
+  messageDesc(file_substantial_boundary_v1_run, 12, 1);
 
 /**
  * @generated from message substantial.boundary.v1.Outcome
@@ -1098,7 +1136,7 @@ export type Outcome = Message$1<"substantial.boundary.v1.Outcome"> & {
  * Use `create(OutcomeSchema)` to create a new message.
  */
 export const OutcomeSchema: GenMessage<Outcome> = /*@__PURE__*/
-  messageDesc(file_substantial_boundary_v1_run, 12);
+  messageDesc(file_substantial_boundary_v1_run, 13);
 
 /**
  * @generated from message substantial.boundary.v1.Resolution
@@ -1135,7 +1173,7 @@ export type Resolution = Message$1<"substantial.boundary.v1.Resolution"> & {
  * Use `create(ResolutionSchema)` to create a new message.
  */
 export const ResolutionSchema: GenMessage<Resolution> = /*@__PURE__*/
-  messageDesc(file_substantial_boundary_v1_run, 13);
+  messageDesc(file_substantial_boundary_v1_run, 14);
 
 /**
  * A limit of the run (RunSettings) and what the run uses of it.
@@ -1166,7 +1204,7 @@ export type LimitUse = Message$1<"substantial.boundary.v1.LimitUse"> & {
  * Use `create(LimitUseSchema)` to create a new message.
  */
 export const LimitUseSchema: GenMessage<LimitUse> = /*@__PURE__*/
-  messageDesc(file_substantial_boundary_v1_run, 14);
+  messageDesc(file_substantial_boundary_v1_run, 15);
 
 /**
  * @generated from message substantial.boundary.v1.Commit
@@ -1204,7 +1242,7 @@ export type Commit = Message$1<"substantial.boundary.v1.Commit"> & {
  * Use `create(CommitSchema)` to create a new message.
  */
 export const CommitSchema: GenMessage<Commit> = /*@__PURE__*/
-  messageDesc(file_substantial_boundary_v1_run, 15);
+  messageDesc(file_substantial_boundary_v1_run, 16);
 
 /**
  * Steps are in flight; until is the earliest timer or retry, when the host calls next again anyway.
@@ -1223,7 +1261,7 @@ export type WaitSteps = Message$1<"substantial.boundary.v1.WaitSteps"> & {
  * Use `create(WaitStepsSchema)` to create a new message.
  */
 export const WaitStepsSchema: GenMessage<WaitSteps> = /*@__PURE__*/
-  messageDesc(file_substantial_boundary_v1_run, 16);
+  messageDesc(file_substantial_boundary_v1_run, 17);
 
 /**
  * Nothing was recorded: no segment to write.
@@ -1242,7 +1280,7 @@ export type Idle = Message$1<"substantial.boundary.v1.Idle"> & {
  * Use `create(IdleSchema)` to create a new message.
  */
 export const IdleSchema: GenMessage<Idle> = /*@__PURE__*/
-  messageDesc(file_substantial_boundary_v1_run, 17);
+  messageDesc(file_substantial_boundary_v1_run, 18);
 
 /**
  * @generated from message substantial.boundary.v1.Next
@@ -1344,7 +1382,7 @@ export type Next = Message$1<"substantial.boundary.v1.Next"> & {
  * Use `create(NextSchema)` to create a new message.
  */
 export const NextSchema: GenMessage<Next> = /*@__PURE__*/
-  messageDesc(file_substantial_boundary_v1_run, 18);
+  messageDesc(file_substantial_boundary_v1_run, 19);
 
 /**
  * @generated from message substantial.boundary.v1.Next.Resolve
@@ -1366,7 +1404,7 @@ export type Next_Resolve = Message$1<"substantial.boundary.v1.Next.Resolve"> & {
  * Use `create(Next_ResolveSchema)` to create a new message.
  */
 export const Next_ResolveSchema: GenMessage<Next_Resolve> = /*@__PURE__*/
-  messageDesc(file_substantial_boundary_v1_run, 18, 0);
+  messageDesc(file_substantial_boundary_v1_run, 19, 0);
 
 /**
  * @generated from message substantial.boundary.v1.Next.Execute
@@ -1393,7 +1431,7 @@ export type Next_Execute = Message$1<"substantial.boundary.v1.Next.Execute"> & {
  * Use `create(Next_ExecuteSchema)` to create a new message.
  */
 export const Next_ExecuteSchema: GenMessage<Next_Execute> = /*@__PURE__*/
-  messageDesc(file_substantial_boundary_v1_run, 18, 1);
+  messageDesc(file_substantial_boundary_v1_run, 19, 1);
 
 /**
  * A lingering run's wakeup (AgentCommand.resume): the time, the messages that reached the run since
@@ -1428,7 +1466,7 @@ export type RunResume = Message$1<"substantial.boundary.v1.RunResume"> & {
  * Use `create(RunResumeSchema)` to create a new message.
  */
 export const RunResumeSchema: GenMessage<RunResume> = /*@__PURE__*/
-  messageDesc(file_substantial_boundary_v1_run, 19);
+  messageDesc(file_substantial_boundary_v1_run, 20);
 
 /**
  * @generated from message substantial.boundary.v1.RunRequest
@@ -1506,7 +1544,7 @@ export type RunRequest = Message$1<"substantial.boundary.v1.RunRequest"> & {
  * Use `create(RunRequestSchema)` to create a new message.
  */
 export const RunRequestSchema: GenMessage<RunRequest> = /*@__PURE__*/
-  messageDesc(file_substantial_boundary_v1_run, 20);
+  messageDesc(file_substantial_boundary_v1_run, 21);
 
 /**
  * @generated from message substantial.boundary.v1.RunRequest.MakeCall
@@ -1528,7 +1566,7 @@ export type RunRequest_MakeCall = Message$1<"substantial.boundary.v1.RunRequest.
  * Use `create(RunRequest_MakeCallSchema)` to create a new message.
  */
 export const RunRequest_MakeCallSchema: GenMessage<RunRequest_MakeCall> = /*@__PURE__*/
-  messageDesc(file_substantial_boundary_v1_run, 20, 0);
+  messageDesc(file_substantial_boundary_v1_run, 21, 0);
 
 /**
  * @generated from message substantial.boundary.v1.RunRequest.StepEnded
@@ -1567,7 +1605,7 @@ export type RunRequest_StepEnded = Message$1<"substantial.boundary.v1.RunRequest
  * Use `create(RunRequest_StepEndedSchema)` to create a new message.
  */
 export const RunRequest_StepEndedSchema: GenMessage<RunRequest_StepEnded> = /*@__PURE__*/
-  messageDesc(file_substantial_boundary_v1_run, 20, 1);
+  messageDesc(file_substantial_boundary_v1_run, 21, 1);
 
 /**
  * The messages of AgentCommand.Committed.inbox.
@@ -1593,7 +1631,7 @@ export type RunRequest_Arrived = Message$1<"substantial.boundary.v1.RunRequest.A
  * Use `create(RunRequest_ArrivedSchema)` to create a new message.
  */
 export const RunRequest_ArrivedSchema: GenMessage<RunRequest_Arrived> = /*@__PURE__*/
-  messageDesc(file_substantial_boundary_v1_run, 20, 2);
+  messageDesc(file_substantial_boundary_v1_run, 21, 2);
 
 /**
  * The messages of AgentCommand.arrived, a cancel handed while the replay runs: the run machine
@@ -1613,7 +1651,7 @@ export type RunRequest_Interrupted = Message$1<"substantial.boundary.v1.RunReque
  * Use `create(RunRequest_InterruptedSchema)` to create a new message.
  */
 export const RunRequest_InterruptedSchema: GenMessage<RunRequest_Interrupted> = /*@__PURE__*/
-  messageDesc(file_substantial_boundary_v1_run, 20, 3);
+  messageDesc(file_substantial_boundary_v1_run, 21, 3);
 
 /**
  * @generated from message substantial.boundary.v1.RunResponse
@@ -1654,7 +1692,7 @@ export type RunResponse = Message$1<"substantial.boundary.v1.RunResponse"> & {
  * Use `create(RunResponseSchema)` to create a new message.
  */
 export const RunResponseSchema: GenMessage<RunResponse> = /*@__PURE__*/
-  messageDesc(file_substantial_boundary_v1_run, 21);
+  messageDesc(file_substantial_boundary_v1_run, 22);
 
 /**
  * @generated from enum substantial.boundary.v1.CommitKind

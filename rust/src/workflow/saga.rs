@@ -55,7 +55,7 @@ impl Context {
             failed,
             parent: self.saga,
         }))?;
-        // § ctp0q370t@fgyee
+        // § ctp0q370t@88pzr
         match (failed, ended) {
             (true, ended) => self.run_undos(undos(ended)?).await,
             (false, Called::Done(_)) => Ok(()),
@@ -67,7 +67,7 @@ impl Context {
     /// Runs the undos of every step so far, most recent first; return the error it gives to end
     /// the run failed with `RolledBack`: `return Err(c.rollback(..).await)`.
     pub async fn rollback(&self, reason: &str) -> Error {
-        // § zjw5cess8@wdtw6
+        // § zjw5cess8@jhz31
         let undone = async {
             let undos = undos(self.shared.call(Call::Rollback(b::Empty {}))?)?;
             self.run_undos(undos).await
