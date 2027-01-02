@@ -82,7 +82,6 @@ pub fn parse(item: TokenStream) -> syn::Result<Workflow> {
 
 pub fn expand(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
     let mut name: Option<LitStr> = None;
-    let mut version: Option<Expr> = None;
     let mut step_timeout: Option<Expr> = None;
     let mut heartbeat_timeout: Option<Expr> = None;
     let mut retention: Option<Expr> = None;
@@ -91,8 +90,6 @@ pub fn expand(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
     let parser = syn::meta::parser(|meta| {
         if meta.path.is_ident("name") {
             name = Some(meta.value()?.parse()?);
-        } else if meta.path.is_ident("version") {
-            version = Some(meta.value()?.parse()?);
         } else if meta.path.is_ident("step_timeout") {
             step_timeout = Some(meta.value()?.parse()?);
         } else if meta.path.is_ident("heartbeat_timeout") {
@@ -105,7 +102,7 @@ pub fn expand(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
             budget = Some(meta.value()?.parse()?);
         } else {
             return Err(meta.error(
-                "expected `name = \"..\"`, `version = ..`, `step_timeout = ..`, \
+                "expected `name = \"..\"`, `step_timeout = ..`, \
                  `heartbeat_timeout = ..`, `retention = ..`, `linger = ..` or `budget = ..`",
             ));
         }
@@ -127,7 +124,6 @@ pub fn expand(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
         false => quote!(without_input),
     };
     let body = &f.sig.ident;
-    let version = version.map(|v| quote!(.with_version(#v)));
     let step_timeout = step_timeout.map(|t| quote!(.with_step_timeout(#t)));
     let heartbeat_timeout = heartbeat_timeout.map(|t| quote!(.with_heartbeat_timeout(#t)));
     let retention = retention.map(|r| quote!(.with_retention(#r)));
@@ -144,7 +140,7 @@ pub fn expand(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
 
             fn workflow(&self) -> ::substantial::Workflow<Self::Output> {
                 #f
-                ::substantial::Workflow::#constructor(#name, #body)#version #step_timeout #heartbeat_timeout #retention #linger #budget
+                ::substantial::Workflow::#constructor(#name, #body)#step_timeout #heartbeat_timeout #retention #linger #budget
             }
         }
     })

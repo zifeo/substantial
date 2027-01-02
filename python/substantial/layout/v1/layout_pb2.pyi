@@ -60,22 +60,20 @@ class Cancelled(_message.Message):
     def __init__(self, reason: _Optional[str] = ...) -> None: ...
 
 class Child(_message.Message):
-    __slots__ = ["abandon", "budget", "input", "occurrence", "run", "version", "workflow"]
+    __slots__ = ["abandon", "budget", "input", "occurrence", "run", "workflow"]
     ABANDON_FIELD_NUMBER: _ClassVar[int]
     BUDGET_FIELD_NUMBER: _ClassVar[int]
     INPUT_FIELD_NUMBER: _ClassVar[int]
     OCCURRENCE_FIELD_NUMBER: _ClassVar[int]
     RUN_FIELD_NUMBER: _ClassVar[int]
-    VERSION_FIELD_NUMBER: _ClassVar[int]
     WORKFLOW_FIELD_NUMBER: _ClassVar[int]
     abandon: bool
     budget: Budget
     input: Value
     occurrence: int
     run: str
-    version: int
     workflow: str
-    def __init__(self, occurrence: _Optional[int] = ..., run: _Optional[str] = ..., workflow: _Optional[str] = ..., version: _Optional[int] = ..., input: _Optional[_Union[Value, _Mapping]] = ..., budget: _Optional[_Union[Budget, _Mapping]] = ..., abandon: bool = ...) -> None: ...
+    def __init__(self, occurrence: _Optional[int] = ..., run: _Optional[str] = ..., workflow: _Optional[str] = ..., input: _Optional[_Union[Value, _Mapping]] = ..., budget: _Optional[_Union[Budget, _Mapping]] = ..., abandon: bool = ...) -> None: ...
 
 class Completed(_message.Message):
     __slots__ = ["value"]
@@ -84,22 +82,20 @@ class Completed(_message.Message):
     def __init__(self, value: _Optional[_Union[Value, _Mapping]] = ...) -> None: ...
 
 class Continued(_message.Message):
-    __slots__ = ["carried", "input", "run", "seen", "state", "version", "workflow"]
+    __slots__ = ["carried", "input", "run", "seen", "state", "workflow"]
     CARRIED_FIELD_NUMBER: _ClassVar[int]
     INPUT_FIELD_NUMBER: _ClassVar[int]
     RUN_FIELD_NUMBER: _ClassVar[int]
     SEEN_FIELD_NUMBER: _ClassVar[int]
     STATE_FIELD_NUMBER: _ClassVar[int]
-    VERSION_FIELD_NUMBER: _ClassVar[int]
     WORKFLOW_FIELD_NUMBER: _ClassVar[int]
     carried: _containers.RepeatedScalarFieldContainer[str]
     input: Value
     run: str
     seen: _containers.RepeatedCompositeFieldContainer[Seen]
     state: Value
-    version: int
     workflow: str
-    def __init__(self, run: _Optional[str] = ..., workflow: _Optional[str] = ..., input: _Optional[_Union[Value, _Mapping]] = ..., state: _Optional[_Union[Value, _Mapping]] = ..., carried: _Optional[_Iterable[str]] = ..., version: _Optional[int] = ..., seen: _Optional[_Iterable[_Union[Seen, _Mapping]]] = ...) -> None: ...
+    def __init__(self, run: _Optional[str] = ..., workflow: _Optional[str] = ..., input: _Optional[_Union[Value, _Mapping]] = ..., state: _Optional[_Union[Value, _Mapping]] = ..., carried: _Optional[_Iterable[str]] = ..., seen: _Optional[_Iterable[_Union[Seen, _Mapping]]] = ...) -> None: ...
 
 class Cost(_message.Message):
     __slots__ = ["children", "steps", "store"]
@@ -450,7 +446,7 @@ class Sent(_message.Message):
     def __init__(self, occurrence: _Optional[int] = ..., run: _Optional[str] = ..., id: _Optional[str] = ..., name: _Optional[str] = ..., value: _Optional[_Union[Value, _Mapping]] = ..., to: _Optional[_Union[Delivery, _Mapping]] = ..., refused: _Optional[_Union[Failure, _Mapping]] = ...) -> None: ...
 
 class Start(_message.Message):
-    __slots__ = ["budget", "carried", "chain", "children", "cost", "created_at", "input", "keep", "line", "parent", "previous", "resumes", "seen", "seq", "state", "version", "workflow"]
+    __slots__ = ["budget", "carried", "chain", "children", "cost", "created_at", "input", "keep", "line", "parent", "previous", "resumes", "seen", "seq", "state", "workflow"]
     BUDGET_FIELD_NUMBER: _ClassVar[int]
     CARRIED_FIELD_NUMBER: _ClassVar[int]
     CHAIN_FIELD_NUMBER: _ClassVar[int]
@@ -466,7 +462,6 @@ class Start(_message.Message):
     SEEN_FIELD_NUMBER: _ClassVar[int]
     SEQ_FIELD_NUMBER: _ClassVar[int]
     STATE_FIELD_NUMBER: _ClassVar[int]
-    VERSION_FIELD_NUMBER: _ClassVar[int]
     WORKFLOW_FIELD_NUMBER: _ClassVar[int]
     budget: Budget
     carried: _containers.RepeatedScalarFieldContainer[str]
@@ -483,9 +478,8 @@ class Start(_message.Message):
     seen: _containers.RepeatedCompositeFieldContainer[Seen]
     seq: int
     state: Value
-    version: int
     workflow: str
-    def __init__(self, workflow: _Optional[str] = ..., version: _Optional[int] = ..., input: _Optional[_Union[Value, _Mapping]] = ..., chain: _Optional[str] = ..., seq: _Optional[int] = ..., previous: _Optional[str] = ..., resumes: _Optional[str] = ..., parent: _Optional[_Union[Parent, _Mapping]] = ..., state: _Optional[_Union[Value, _Mapping]] = ..., carried: _Optional[_Iterable[str]] = ..., created_at: _Optional[_Union[Time, _Mapping]] = ..., seen: _Optional[_Iterable[_Union[Seen, _Mapping]]] = ..., line: _Optional[str] = ..., budget: _Optional[_Union[Budget, _Mapping]] = ..., cost: _Optional[_Union[Cost, _Mapping]] = ..., keep: _Optional[int] = ..., children: bool = ...) -> None: ...
+    def __init__(self, workflow: _Optional[str] = ..., input: _Optional[_Union[Value, _Mapping]] = ..., chain: _Optional[str] = ..., seq: _Optional[int] = ..., previous: _Optional[str] = ..., resumes: _Optional[str] = ..., parent: _Optional[_Union[Parent, _Mapping]] = ..., state: _Optional[_Union[Value, _Mapping]] = ..., carried: _Optional[_Iterable[str]] = ..., created_at: _Optional[_Union[Time, _Mapping]] = ..., seen: _Optional[_Iterable[_Union[Seen, _Mapping]]] = ..., line: _Optional[str] = ..., budget: _Optional[_Union[Budget, _Mapping]] = ..., cost: _Optional[_Union[Cost, _Mapping]] = ..., keep: _Optional[int] = ..., children: bool = ...) -> None: ...
 
 class Step(_message.Message):
     __slots__ = ["args", "attempt", "charges", "name", "occurrence", "value"]

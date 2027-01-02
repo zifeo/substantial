@@ -100,8 +100,6 @@ export interface Message {
 export interface RunInfo {
   readonly chain: string;
   readonly run: string;
-  /** Absent for a workflow without version. */
-  readonly version?: number;
   /** When it is due next; absent when it waits for a message. For a blocked run, when it is
    * tried again. */
   readonly dueAt?: Date;
@@ -131,7 +129,6 @@ function runInfo(info: plan.RunInfo): RunInfo {
   return {
     chain: info.chain,
     run: info.run,
-    ...(info.version === undefined ? {} : { version: info.version }),
     ...(info.dueAt === undefined ? {} : { dueAt: new Date(Number(info.dueAt.ms)) }),
     waitingOn,
     ...(error === undefined ? {} : { error: failureFrom(error) }),
@@ -345,41 +342,28 @@ export class Substantial {
     input?: I,
     options: StartOptions = {},
   ): Promise<Run<O>> {
-    return (await this.#start(workflow, input, options, false)).run;
-  }
-
-  /** Starts a run; with `upgrade`, finding the same run under an older version answers that
-   * version instead of `RunExists`. */
-  async #start<I, O>(
-    workflow: Workflow<I, O>,
-    input: I | undefined,
-    options: StartOptions,
-    upgrade: boolean,
-  ): Promise<{ run: Run<O>; versioned?: plan.Started_Versioned }> {
-    // § bxb0ygj7m@3nrkg
+    // § s5gtea4zg@n99qx
     if (!(workflow instanceof Workflow)) {
       throw new InvalidArgument(`start takes a workflow, not ${workflow}`);
     }
-    // § one h8wg39cct.a@g2273
+    // § one h8wg39cct.a@tqm5k
     const json = inputObject(input);
     onlyOptions(options, ["id", "budget", "message"], "start");
     checkKey("workflow name", workflow.name);
     const budget = effectiveBudget(options.budget, workflow.budget);
     const at = time(this.#host.now());
-    // § one cq034wpjp@eh817
+    // § one cq034wpjp@4ayym
     const chain =
       options.id === undefined ? this.#host.ulid(Number(at.ms)) : checkKey("run id", options.id);
     const message = options.message === undefined ? undefined : this.#message(options.message, at);
-    const reserved = this.#reserve(chain, workflow.name, workflow.version);
+    const reserved = this.#reserve(chain, workflow.name);
     const value = {
       prefix: "",
       workflow: workflow.name,
-      ...(workflow.version === undefined ? {} : { version: workflow.version }),
       input: jsonValue(json),
       id: chain,
       now: at,
       ...(budget === undefined ? {} : { budget }),
-      upgrade,
       ...(message === undefined ? {} : { message }),
       ...(reserved === undefined ? {} : { lease: reserved.lease }),
     };
@@ -409,7 +393,7 @@ export class Substantial {
       sentOutcome(outcome.sent, chain, (w) => this.#wake(w));
     }
     const run = this.run(workflow, chain);
-    return started.case === "versioned" ? { run, versioned: started.value } : { run };
+    return run;
   }
 
   /** A start's message, its id and order made as `run.send` makes them. */
@@ -417,7 +401,7 @@ export class Substantial {
     onlyOptions(message, ["name", "value", "id"], "message");
     const id = message.id === undefined ? undefined : checkKey("message id", message.id);
     const ord = this.#host.ulid(Number(at.ms));
-    // § h8wg39cct.a@bksrf
+    // § h8wg39cct.a@2cjqm
     return create(plan.StartMessageSchema, {
       name: checkSentName(message.name),
       value: jsonValue(encodeMessage(message.value)),
@@ -426,7 +410,7 @@ export class Substantial {
     });
   }
 
-  /** The live runs of `workflow`, all its versions, each once: the ended ones are not listed. */
+  /** The live runs of `workflow`, each once: the ended ones are not listed. */
   async *runs(workflow: AnyWorkflow): AsyncGenerator<RunInfo, void, undefined> {
     if (!(workflow instanceof Workflow)) {
       throw new InvalidArgument(`runs takes a workflow, not ${workflow}`);
@@ -459,7 +443,7 @@ export class Substantial {
     checkConfig(revision, cron, backfill);
     const wanted = config(revision, cron, backfill);
     const published = await this.run(workflow, id).read<Record<string, unknown>>("schedule");
-    // § ey8zhz0kq.b@jekpz
+    // § ey8zhz0kq.b@0z1sw
     if (published !== undefined) {
       const applied = {
         revision: published.revision ?? null,
@@ -484,16 +468,8 @@ export class Substantial {
       }
     }
     // § end ey8zhz0kq.b
-    // § ey8zhz0kq.a@nmd94
-    const { run, versioned } = await this.#start(workflow, undefined, { id }, true);
-    // § sfzkmddwj@2f5km
-    if (versioned !== undefined) {
-      console.info(
-        `substantial: schedule ${id} runs version ${versioned.version ?? "none"}: it moves to ` +
-          `version ${workflow.version ?? "none"} at its next boundary that upgrades`,
-      );
-    }
-    // § end sfzkmddwj
+    // § ey8zhz0kq.a@sf3xx
+    const run = await this.start(workflow, undefined, { id });
     await run.send(MESSAGE, wanted, { id: await messageId(wanted) });
     // § end ey8zhz0kq.a
     return run;
@@ -539,13 +515,9 @@ export class Substantial {
 
   /** The first worker of this process that takes the run at once, with the lease its head is
    * created with. */
-  #reserve(
-    chain: string,
-    workflow: string,
-    version: number | undefined,
-  ): { worker: Worker; lease: layout.Lease } | undefined {
+  #reserve(chain: string, workflow: string): { worker: Worker; lease: layout.Lease } | undefined {
     for (const worker of this.#workers) {
-      const lease = reserve(worker, chain, workflow, version);
+      const lease = reserve(worker, chain, workflow);
       if (lease !== undefined) return { worker, lease };
     }
     return undefined;
@@ -554,7 +526,7 @@ export class Substantial {
   /** Wakes the workers of this process serving `workflow`, which then list its due entries at
    * once instead of after `maxIdle`. */
   #wake(workflow: string): void {
-    // § c46hgkfse@k55mb
+    // § c46hgkfse@vdzh5
     for (const worker of this.#workers) wakeOn(worker, workflow);
   }
 }

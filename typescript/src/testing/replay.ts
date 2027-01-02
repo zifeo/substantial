@@ -62,28 +62,27 @@ export async function replay(
       await sameLayout(from, target);
       const replayed: Replayed[] = [];
       for (const run of runs) {
-        // § awhhtbr5n.c@v6maa
+        // § awhhtbr5n.e@ca8me
         const head = await headOf(from, run);
         if (head === undefined) throw new RunNotFound(run);
         const start = head.start;
         if (start === undefined) throw new LayoutError(`runs/${run}: a head without start`);
-        const served = code.some((w) => w.name === start.workflow && w.version === start.version);
+        const served = code.some((w) => w.name === start.workflow);
         if (!served) {
           throw new InvalidArgument(
-            `run ${run} is of workflow ${JSON.stringify(start.workflow)} version ` +
-              `${start.version ?? "none"}, which no workflow given serves`,
+            `run ${run} is of workflow ${JSON.stringify(start.workflow)}, which no workflow given serves`,
           );
         }
-        // § end awhhtbr5n.c
+        // § end awhhtbr5n.e
         // A run its chain continued, retried or reset past, or one that ended.
         if (head.run !== run || endedHead(head)) {
           replayed.push({ run, outcome: "ended" });
           continue;
         }
-        // § awhhtbr5n.d@c2ww6
+        // § awhhtbr5n.d@03vpw
         // Without its lease, which would hold it for its worker, and its block, which would hold
         // it until its backoff.
-        // § one bwqm3kjas@3attc
+        // § one bwqm3kjas@vy9mt
         const held = create(layout.HeadSchema, { ...head, lease: undefined, blocked: undefined });
         const bytes = toBinary(
           layout.RunSchema,
@@ -139,7 +138,7 @@ async function stored<T>(op: () => Promise<T>): Promise<T> {
 
 /** Refuses a source of another layout than the environment's. */
 async function sameLayout(source: Store, target: Store): Promise<void> {
-  // § awhhtbr5n.c@ha8f3
+  // § awhhtbr5n.e@2gwc4
   const marker = "substantial.json";
   const theirs = (await stored(() => source.get(marker)))?.data;
   const ours = (await stored(() => target.get(marker)))?.data ?? new Uint8Array();

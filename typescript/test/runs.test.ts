@@ -11,7 +11,6 @@ const nap = async (c: s.Context, input: { days: number }) => {
   return "slept";
 };
 const sleeper = s.workflow("sleeper", nap);
-const sleeperV2 = s.workflow("sleeper", nap, { version: 2 });
 const inbox = s.workflow("inbox", async (c) => await c.receive<string>("go"));
 
 function at(ms: number): Date {
@@ -25,7 +24,7 @@ async function listed(sub: s.Substantial, workflow: Parameters<s.Substantial["ru
 }
 
 test(
-  "runs lists the live runs of a workflow, all its versions, each once",
+  "runs lists the live runs of a workflow, each once",
   withEnv(async (env) => {
     await using _worker = env.worker([sleeper, inbox], service);
     await env.start(sleeper, { days: 1 }, { id: "sleeping" });
@@ -34,13 +33,13 @@ test(
     await env.settle();
     assert.equal(await ended.result(), "slept");
     await env.advance(s.hours(1));
-    await env.start(sleeperV2, { days: 1 }, { id: "pending" });
+    await env.start(sleeper, { days: 1 }, { id: "pending" });
     const sleepers = await listed(env, sleeper);
     for (const info of sleepers) assert.equal(typeof info.run, "string");
     assert.deepEqual(
       sleepers.map(({ run: _, ...info }) => info),
       [
-        { chain: "pending", version: 2, dueAt: at(s.hours(1).ms), waitingOn: "start" },
+        { chain: "pending", dueAt: at(s.hours(1).ms), waitingOn: "start" },
         { chain: "sleeping", dueAt: at(s.days(1).ms), waitingOn: "time" },
       ],
     );

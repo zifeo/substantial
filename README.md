@@ -601,7 +601,7 @@ Each script prints the same two step messages as the native checkout, followed b
 - [Undo and sagas](#undo-and-sagas)
 - [Cancellation](#cancellation)
 - [Live runs, history and retry](#live-runs-history-and-retry)
-- [Versions](#versions)
+- [Deploying workflow changes](#deploying-workflow-changes)
 - [Cost, budgets and observing](#cost-budgets-and-observing)
 - [How it works](#how-it-works)
 - [Reference](#reference)
@@ -613,7 +613,7 @@ Each script prints the same two step messages as the native checkout, followed b
 | What you need | Where it runs |
 | --- | --- |
 | Resume a job on one machine | Embed a worker and keep a local [SQLite file](#stores). |
-| Coordinate several services | Share a namespace. A Python workflow can start a [child](#children) served by a Rust worker. Each worker needs the code for the workflow version it serves. |
+| Coordinate several services | Share a namespace. A Python workflow can start a [child](#children) served by a Rust worker. Each worker needs the code for each workflow name it serves. |
 | Wake up only when work is due | [Start a worker on demand](#serve-from-a-short-program). Your scheduler or application must start it. A store alone cannot run code. |
 | Wait for a person or a webhook | [Send a message](#messages) to a run by ID. Read [published progress](#clients) without waking it. |
 | Keep state across workflows | Use an [entity](#entities) per business key. A command can require the revision you read and return its recorded reply on retry. |
@@ -1098,7 +1098,7 @@ Register a function directly when you ship the workflow with your application. U
 | Its steps are | functions beside it | functions of the module, which reach what the worker gives them | functions the worker gives |
 | It suits | the workflows of your product | large workflows shipped as projects of their own | one procedure written for one task, by a person or an agent |
 
-All have the verbs of the Rust host: steps with their retry and undo, side by side or not, sleeps, messages and handlers, children, `wait_until`, loops, continuations, polls, schedules, sagas, versions and cost. The tests compare them in pairs: a workflow in Lua or JavaScript with the same one in Rust, and one in Python with the same one in JavaScript, each going on from the history the other recorded. A Wasm workflow records the same events as the Rust one built from its source.
+All have the verbs of the Rust host: steps with their retry and undo, side by side or not, sleeps, messages and handlers, children, `wait_until`, loops, continuations, polls, schedules, sagas, patches and cost. The tests compare them in pairs: a workflow in Lua or JavaScript with the same one in Rust, and one in Python with the same one in JavaScript, each going on from the history the other recorded. A Wasm workflow records the same events as the Rust one built from its source.
 
 ### Wasm workflows
 
@@ -1521,14 +1521,7 @@ Once the history passes a threshold, `iterate` continues the run as a new one ca
 
 A child started in one turn is awaited in a later one through its chain id, kept in the state: `c.child(state.job)` gives its handle back.
 
-For a change of workflow, see [the explicit handoff](#versions).
-
-<details>
-<summary>Opting into upgrades for numbered versions</summary>
-
-A loop keeps its version through its continuations. `c.iterate(Walk(), upgrade=True)` (TypeScript `{ upgrade: true }`, Rust `.upgrade()`) moves it at its next iteration to the highest version of its workflow the worker serves. `c.schedule(upgrade=True)` does the same for a schedule, which `sub.schedule` with the new version then moves instead of raising `RunExists`. More in [loops and compression](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-12-loops-and-compression) and [schedules](https://github.com/zifeo/substantial/blob/main/docs/interfaces.md#i-31-schedules).
-
-</details>
+For a change of workflow, see [the explicit handoff](#deploying-workflow-changes).
 
 <p align="right"><a href="#top">back to top ↑</a></p>
 
@@ -1640,8 +1633,8 @@ A cancelled run raises `Cancelled` where it waits, and a step already running is
 ## Live runs, history and retry
 
 ```python
-async for info in sub.runs(checkout):        # pending, waiting on time or messages, blocked, every version
-    print(info.run, info.version, info.waiting_on, info.due_at, info.error)
+async for info in sub.runs(checkout):        # pending, waiting on time or messages, blocked
+    print(info.run, info.waiting_on, info.due_at, info.error)
 
 for event in await run.history():            # the events its replays read
     print(event.segment, event.at, event.kind, event.data)
@@ -1668,7 +1661,7 @@ use futures::TryStreamExt;
 
 let mut runs = sub.runs(&checkout);
 while let Some(info) = runs.try_next().await? {
-    println!("{} {:?} {} {:?}", info.run, info.version, info.waiting_on, info.due_at);
+    println!("{} {} {:?}", info.run, info.waiting_on, info.due_at);
 }
 for event in run.history().await? {
     println!("{} {} {} {}", event.segment, event.at, event.kind, event.data);
@@ -1682,7 +1675,7 @@ return Err(s::Error::fail("NotEligible", format!("order {order} is past its refu
 ```
 
 ```ts
-for await (const info of sub.runs(checkout)) console.log(info.run, info.version, info.waitingOn, info.dueAt);
+for await (const info of sub.runs(checkout)) console.log(info.run, info.waitingOn, info.dueAt);
 for (const event of await run.history()) console.log(event.segment, event.at, event.kind, event.data);
 try {
   await run.result();
@@ -1746,11 +1739,13 @@ await laptop.import(text);
 
 <p align="right"><a href="#top">back to top ↑</a></p>
 
-## Versions
+## Deploying workflow changes
+
+**Upgrading to 0.9.0** requires a fresh namespace. Finish or export business data with the previous release before switching. The new storage layout rejects older namespaces and snapshots. Rebuild Wasm workflows against the new SDK. See the [migration notes](CHANGELOG.md#090---2027-01-02).
 
 When a worker restarts, it runs your code against the calls already recorded. You can change how a step builds an image and keep its contract. Runs that already built one reuse their recorded result. Changing the order of workflow calls can break replay.
 
-**For a replacement**, give the new workflow a different name. Register both functions on a worker and start new work with the new function and a fresh ID. Leave the original in place until its runs finish. No version numbers are required.
+**For a replacement**, give the new workflow a different name. Register both functions on a worker and start new work with the new function and a fresh ID. Leave the original in place until its runs finish. A worker accepts one definition per name. You can also use separate workers for the two names.
 
 **For a long-lived run**, choose a point where the old workflow can hand over. Here the build service sends a digest. The review workflow takes responsibility for the approval. Both workflows return the same type to the client.
 
@@ -1794,7 +1789,7 @@ if ids:
 Use the current `info.run` for replay. The original chain ID remains the client address. Replay checks only the calls already recorded. Test the first message after the handoff too, since the successor may have no history yet.
 
 <details>
-<summary>Small edits and numbered versions</summary>
+<summary>Small edits with patched</summary>
 
 For an extra call within an existing workflow, `c.patched` records the new path when first reached live. Older histories replay past the insertion on the old path. In a loop, the same patch ID can keep returning false on later messages in that run. Keep the old branch while older histories need it and keep the marker call while any history still contains it.
 
@@ -1803,32 +1798,17 @@ if c.patched("fraud-check"):
     await c.step("fraud", check_fraud, order)
 ```
 
-If clients must keep one workflow name, register both numbered definitions on the same worker. Start new orders with `checkout_v2`. Keep each implementation compatible with the histories recorded under its own version. The live listing for one name includes all versions, so give the tester both implementations.
-
-```python
-@s.workflow(name="checkout", version=2)
-async def checkout_v2(c: s.Context, order: str, amount: int) -> dict: ...
-```
-
-In Rust, TypeScript and Luau
-
 ```rust
-#[s::workflow(name = "checkout", version = 2)]
-async fn checkout_v2(c: s::Context, input: Order) -> s::Result<Receipt> { ... }
-
 if c.patched("fraud-check")? {
     check_fraud(order.clone()).await?;
 }
 ```
 
 ```ts
-const checkoutV2 = s.workflow("checkout", async (c, input: Order) => { ... }, { version: 2 });
-
 if (c.patched("fraud-check")) await checkFraud(order);
 ```
 
 ```lua
--- The program gives the version: script.workflow("checkout").with_version(2)
 if c:patched("fraud-check") then c:check_fraud(order) end
 ```
 
@@ -1995,7 +1975,7 @@ What each verb does to the store, its round trips, its failure behaviour and its
 | `ImportRefused` | an `import` over a copy that did something else since; `apart` says where they part |
 | `RunEnded` | a message or a cancel is sent to a run that ended |
 | `RunNotFound` | no run has this id |
-| `RunExists` | `start` uses an id taken by another workflow, version, input or budget, or `sub.schedule` a new version without `upgrade` |
+| `RunExists` | `start` uses an id taken by another workflow, input or budget |
 | `RunFailed` | `result()` of a run that failed or was cancelled |
 | `Cancelled` | a cancelled run waits |
 | `Abandoned` | a step in a thread reaches `s.heartbeat()` after its attempt was abandoned |

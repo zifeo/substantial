@@ -88,7 +88,7 @@ impl Substantial {
 
     /// Starts a run of `workflow`, idempotently under `.id(..)`, a ULID when none is given.
     pub fn start<W: AsWorkflow>(&self, workflow: W, input: impl Serialize) -> StartRun<W::Output> {
-        // § bxb0ygj7m@tgxqt
+        // § s5gtea4zg@nchaw
         let workflow = workflow.workflow();
         StartRun {
             sub: self.clone(),
@@ -98,11 +98,10 @@ impl Substantial {
             input: input_object(input),
             id: None,
             message: None,
-            upgrade: false,
         }
     }
 
-    /// The live runs of `workflow`, all its versions, each once: pending, waiting on a timer or
+    /// The live runs of `workflow`, each once: pending, waiting on a timer or
     /// a retry backoff, overdue, or idle until a message comes. Listed a page at a time as the
     /// stream is polled; dropping the stream stops the listing.
     pub fn runs<W: AsWorkflow>(&self, workflow: W) -> BoxStream<'static, Result<RunInfo>> {
@@ -192,7 +191,6 @@ impl Substantial {
         &self,
         run: &str,
         workflow: &str,
-        version: Option<u32>,
         now: layout::Time,
     ) -> Result<Option<(Arc<dyn Wakes>, layout::Lease)>> {
         let workers: Vec<_> = {
@@ -200,7 +198,7 @@ impl Substantial {
             workers.iter().filter_map(Weak::upgrade).collect()
         };
         for worker in workers {
-            if let Some(lease) = worker.reserve(run, workflow, version, now)? {
+            if let Some(lease) = worker.reserve(run, workflow, now)? {
                 return Ok(Some((worker, lease)));
             }
         }
@@ -210,7 +208,7 @@ impl Substantial {
     /// Wakes the workers of this process serving `workflow`, which then list its due entries at
     /// once instead of after `max_idle`.
     fn wake_workers(&self, workflow: &str) {
-        // § c46hgkfse@504jb
+        // § c46hgkfse@yejwt
         let workers = self.0.workers.lock().expect("never poisoned");
         for worker in workers.iter().filter_map(Weak::upgrade) {
             worker.wake_workflow(workflow);
@@ -231,8 +229,6 @@ pub struct StartRun<O> {
     id: Option<String>,
     budget: Option<Budget>,
     message: Option<Message>,
-    /// `schedule`'s: the id's run under an older version is the run, not `RunExists`.
-    upgrade: bool,
 }
 
 /// A message a start sends to its chain once the run is created or found: signal with start.
@@ -259,7 +255,7 @@ impl Message {
 }
 
 impl<O> StartRun<O> {
-    /// Starts the run under this id: a start with the same workflow, version, input and budget
+    /// Starts the run under this id: a start with the same workflow, input and budget
     /// returns the same run, other ones are `RunExists`.
     pub fn id(mut self, id: &str) -> Self {
         self.id = Some(id.to_owned());
@@ -292,7 +288,7 @@ impl<O: 'static> IntoFuture for StartRun<O> {
                 check_key("run id", id)?;
             }
             let budget = self.budget.as_ref().map(Budget::to_proto).transpose()?;
-            // § cq034wpjp@barn9
+            // § cq034wpjp@yndm5
             let now = self.sub.now();
             let id = self.id.unwrap_or_else(|| self.sub.ulid(now.ms));
             // § end cq034wpjp
@@ -305,7 +301,7 @@ impl<O: 'static> IntoFuture for StartRun<O> {
                     let ord = self.sub.ulid(now.ms);
                     Some(b::StartMessage {
                         name: m.name,
-                        // § one h8wg39cct.a@6qada
+                        // § one h8wg39cct.a@cs96e
                         value: Some(json(m.value?)?),
                         id: m.id.unwrap_or_else(|| ord.clone()),
                         ord,
@@ -314,19 +310,17 @@ impl<O: 'static> IntoFuture for StartRun<O> {
                 None => None,
             };
             // Encoded before the reservation: an input it refuses takes no room under `concurrency`.
-            // § h8wg39cct.a@1e0xn
+            // § h8wg39cct.a@shq42
             let input = json(input)?;
-            let (name, version) = (self.workflow.name(), self.workflow.version());
-            let reserved = self.sub.reserve(&id, name, version, now)?;
+            let name = self.workflow.name();
+            let reserved = self.sub.reserve(&id, name, now)?;
             let start = b::StartPlan {
                 prefix: String::new(),
                 workflow: self.workflow.name().to_owned(),
-                version: self.workflow.version(),
                 input: Some(input),
                 id: id.clone(),
                 now: Some(now),
                 budget,
-                upgrade: self.upgrade,
                 message,
                 lease: reserved.as_ref().map(|(_, lease)| lease.clone()),
             };
@@ -349,19 +343,6 @@ impl<O: 'static> IntoFuture for StartRun<O> {
                     head: _,
                 }) => match outcome {
                     started::Started::Created(_) | started::Started::Existing(_) => sent,
-                    // § sfzkmddwj@w8yyy
-                    started::Started::Versioned(v) => {
-                        let running = v.version.map_or("none".into(), |v| v.to_string());
-                        let new = self
-                            .workflow
-                            .version()
-                            .map_or("none".into(), |v| v.to_string());
-                        tracing::info!(
-                            "schedule {id} runs version {running}: it moves to version {new} at its next boundary that upgrades"
-                        );
-                        sent
-                    }
-                    // § end sfzkmddwj
                     started::Started::RunExists(_) => return Err(Error::RunExists { id }),
                     started::Started::Failed(f) => return Err(Error::StoreError(f.message)),
                 },
@@ -412,7 +393,7 @@ impl<O: 'static> IntoFuture for ScheduleRun<O> {
             schedule::check_config(revision, self.backfill)?;
             let wanted = schedule::config(revision, self.cron.as_ref(), self.backfill);
             let run = self.sub.run(&self.workflow, id);
-            // § ey8zhz0kq.b@7mqs3
+            // § ey8zhz0kq.b@bpmer
             let published: Option<serde_json::Value> = run.read(schedule::MESSAGE).await?;
             if let Some(published) = published {
                 let applied: serde_json::Map<_, _> = ["revision", "cron", "tz", "backfill"]
@@ -439,9 +420,8 @@ impl<O: 'static> IntoFuture for ScheduleRun<O> {
                 }
             }
             // § end ey8zhz0kq.b
-            // § ey8zhz0kq.a@b2p72
-            let mut start = self.sub.start(&self.workflow, ()).id(id);
-            start.upgrade = true;
+            // § ey8zhz0kq.a@2p4jt
+            let start = self.sub.start(&self.workflow, ()).id(id);
             let run = start.await?;
             let message = schedule::message_id(&wanted)?;
             run.send(schedule::MESSAGE, wanted).id(&message).await?;

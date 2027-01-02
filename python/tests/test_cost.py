@@ -258,8 +258,8 @@ async def test_a_function_given_directly_keeps_its_step_and_workflow_options() -
             await c.rollback("cancelled")
         await book()
 
-    flow = s.workflow(booking, name="checkout", budget={"USD": 10}, version=1)
-    assert (flow.name, flow.version) == ("checkout", 1)
+    flow = s.workflow(booking, name="checkout", budget={"USD": 10})
+    assert flow.name == "checkout"
     async with (
         s.testing.Env.open(now=T0) as env,
         env.worker([flow], preset="script"),
@@ -277,8 +277,6 @@ async def test_a_function_given_directly_keeps_its_step_and_workflow_options() -
 
     with pytest.raises(s.InvalidArgument):
         s.step(reserve, heartbeat_timeout=s.seconds(0))
-    with pytest.raises(s.InvalidArgument):
-        s.workflow(booking, version=-1)
 
 
 async def test_a_budget_in_a_currency_is_passed_by_charges() -> None:

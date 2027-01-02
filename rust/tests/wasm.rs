@@ -1493,14 +1493,14 @@ fn a_module_of_another_minor_version_of_the_world_is_refused() {
                 (instance (export "chain" (func (result string))))))"#
         ))
     };
-    // § j67tqxstm.a@01hc8
-    let Err(Error::ConfigError(message)) = Module::new(&importing("0.2.0"), BOUNDS, |_| Ok(()))
+    // § j67tqxstm.a@m94wa
+    let Err(Error::ConfigError(message)) = Module::new(&importing("0.1.1"), BOUNDS, |_| Ok(()))
     else {
-        panic!("a module of the world 0.2.0 loaded");
+        panic!("a module of the world 0.1.1 loaded");
     };
     assert!(message.contains("imports what neither"), "{message}");
     // A patch version links: what refuses these is their missing export.
-    for version in ["0.1.0", "0.1.1", "0.1.99"] {
+    for version in ["0.2.0", "0.2.1", "0.2.99"] {
         let Err(Error::ConfigError(message)) = Module::new(&importing(version), BOUNDS, |_| Ok(()))
         else {
             panic!("a module with no export loaded");
@@ -1512,7 +1512,7 @@ fn a_module_of_another_minor_version_of_the_world_is_refused() {
 
 /// `component`, naming the version `version` of the world wherever it named its own.
 fn of_version(mut component: Vec<u8>, version: &str) -> Vec<u8> {
-    let own = b"@0.1.1";
+    let own = b"@0.2.0";
     assert_eq!(version.len(), own.len());
     let named: Vec<usize> = (0..component.len() - own.len())
         .filter(|&i| component[i..].starts_with(own))
@@ -1527,8 +1527,8 @@ fn of_version(mut component: Vec<u8>, version: &str) -> Vec<u8> {
 /// A module compiled before the world had its last verbs, or after it gains others.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_module_of_another_patch_of_the_world_runs() {
-    // § j67tqxstm.a@r38mk
-    for version in ["@0.1.0", "@0.1.9"] {
+    // § j67tqxstm.a@e8v4c
+    for version in ["@0.2.1", "@0.2.9"] {
         let bytes = of_version(component("same_source"), version);
         let module = Module::new(&bytes, BOUNDS, |_| Ok(())).unwrap();
         let ns = on_memory();
@@ -1552,8 +1552,8 @@ async fn a_module_whose_workflow_has_other_types_loads_then_blocks_its_runs() {
             (core instance $i (instantiate $m))
             (func $f (canon lift (core func $i "f")))
             (instance $w (export "run" (func $f)) (export "step" (func $f)))
-            (export "substantial:wasm/workflow@0.1.0" (instance $w)))"#);
-    // § jf9zy7nf7.a@20c3h
+            (export "substantial:wasm/workflow@0.2.0" (instance $w)))"#);
+    // § jf9zy7nf7.a@07t65
     let module = Module::new(&other, BOUNDS, |_| Ok(())).unwrap();
     let ns = on_memory();
     let sub = internal::create(ns.store).await.unwrap();

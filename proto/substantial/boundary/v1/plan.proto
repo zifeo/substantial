@@ -61,11 +61,12 @@ message OpenPlan {
 }
 
 message StartPlan {
+  reserved 9;
   reserved 2;
   reserved "partitions";
   string prefix = 1;
   string workflow = 3;
-  optional uint32 version = 4;
+  reserved 4;
   // A JSON object.
   layout.v1.Value input = 5;
   // The caller's id, or a ULID from the host.
@@ -73,9 +74,6 @@ message StartPlan {
   layout.v1.Time now = 7;
   // The run's limits, part of its identity; absent, none.
   layout.v1.Budget budget = 8;
-  // sub.schedule: an id whose run has an older version than this start, and is the same otherwise,
-  // answers versioned instead of run_exists.
-  bool upgrade = 9;
   // Signal with start: sent to the chain once the start is created or found, as a send.
   StartMessage message = 10;
   // AgentResponse.reserved.lease of the process's agent: the head is created with it. Absent, the
@@ -133,7 +131,7 @@ message ReadPlan {
   string key = 4;
 }
 
-// The live runs of a workflow, all versions, read from its queue: its blocked markers, then its due
+// The live runs of a workflow, read from its queue: its blocked markers, then its due
 // entries, its messages among them, then its rest markers. Answered in pages: each next that
 // answers a page goes on, so each page comes once, then end.
 message RunsPlan {
@@ -246,21 +244,18 @@ message Opened {
 }
 
 message Started {
+  reserved 6;
   oneof started {
     // The run is created: its head, then its due entry.
     Empty created = 1;
-    // The id was started with the same workflow, version and input: that run, whose due entry is
+    // The id was started with the same workflow and input: that run, whose due entry is
     // created again in case its first start stopped before it.
     Empty existing = 2;
-    // The id is taken by another workflow, version or input, or by a run the core created, until
+    // The id is taken by another workflow or input, or by a run the core created, until
     // its run's retention passed.
     RunExists run_exists = 3;
     // Starting again with the same id creates the run once.
     StoreFailure failed = 4;
-    // StartPlan.upgrade: the id's run has an older version than this start and is the same
-    // otherwise. The chain's last run and its version, absent for one without; a live run moves at
-    // its next continuation that asks for the highest version served.
-    Versioned versioned = 6;
   }
   // With StartPlan.lease, once the start created the run: the head's bytes and the etag the create
   // answered, for AgentRequest.started.
@@ -269,11 +264,7 @@ message Started {
     string etag = 2;
   }
   Head head = 7;
-  message Versioned {
-    string run = 1;
-    optional uint32 version = 2;
-  }
-  // With StartPlan.message, once the start is created, existing or versioned: the message's
+  // With StartPlan.message, once the start is created or existing: the message's
   // outcome, as a send's to the chain. Absent otherwise.
   Sent sent = 5;
 }
@@ -365,7 +356,7 @@ enum Waiting {
 message RunInfo {
   string chain = 1;
   string run = 2;
-  optional uint32 version = 3;
+  reserved 3;
   // Its earliest due entry's time; absent when it waits on messages alone.
   layout.v1.Time due_at = 4;
   Waiting waiting = 5;

@@ -230,7 +230,7 @@ def same_input(cmds: dict[str, list[str]], url: str) -> str | None:
             got = json.loads(ran.stdout.strip().splitlines()[-1])
         except (IndexError, json.JSONDecodeError):
             got = None
-        # § jbkv4v0we.d@as2kp
+        # § jbkv4v0we.g@9q178
         if ran.returncode != 0 or got != expected:
             return f"{host}: expected {json.dumps(expected)}\n     got {ran.stdout}{ran.stderr}"
     return None

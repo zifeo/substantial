@@ -19,7 +19,7 @@ from substantial.context import Context
 from substantial.core import Core
 from substantial.durations import millis
 from substantial.errors import (
-    NEW_VERSION,
+    REPLAY_HINT,
     BudgetExceeded,
     Cancelled,
     ContinuedAsNew,
@@ -374,10 +374,10 @@ def _fail_code(shared: Shared, blocked: Failure | None) -> Failure | None:
 def _block(r: Replay, workflow: Workflow, shared: Shared, f: Failure) -> agent.ReplayEnd:
     """Reports the replay blocked with `f`, its code and attempts stopped: nothing more is
     recorded, and the run is tried again after a backoff."""
-    # § esrj9sk56.e@n9dkw
-    if f.type == "NonDeterminism" and not f.message.endswith(NEW_VERSION):
-        f = dataclasses.replace(f, message=f"{f.message}; {NEW_VERSION}")
-    # § yp7fv5sa7.c@914rk
+    # § esrj9sk56.e@nwdrz
+    if f.type == "NonDeterminism" and not f.message.endswith(REPLAY_HINT):
+        f = dataclasses.replace(f, message=f"{f.message}; {REPLAY_HINT}")
+    # § yp7fv5sa7.c@qfb8r
     log.warning("run %s blocked: %s", shared.run, f)
     r.tell(observe.Blocked(workflow=workflow.name, run=shared.run, error=f))
     # § end yp7fv5sa7.c
@@ -508,7 +508,7 @@ def _ends(e: BaseException) -> bool:
 def _end_run(shared: Shared, code: asyncio.Task) -> Failure | None:
     """Records the end of the code, its value, its failure, its cancellation or its
     continuation; or returns the failure that blocks the run."""
-    # § esrj9sk56@m04x6
+    # § esrj9sk56@3k0ba
     if code.cancelled():
         # § esrj9sk56.b@21kjt
         return Failure("CancelledError", "")
@@ -521,11 +521,8 @@ def _end_run(shared: Shared, code: asyncio.Task) -> Failure | None:
         continued = run.End.Continued(input=json_value(e.input))
         if e.workflow is not None:
             continued.workflow = e.workflow
-            if e.version is not None:
-                continued.version = e.version
         if e.state is not None:
             continued.state.CopyFrom(json_value(e.state))
-        continued.highest = e.highest
         end = run.End(continued=continued)
     elif not _ends(e):
         return failure_of(e)
@@ -534,7 +531,7 @@ def _end_run(shared: Shared, code: asyncio.Task) -> Failure | None:
         failure = layout.Failure(
             type=unicode(f.type), message=unicode(f.message), retryable=f.retryable
         )
-        # § one r3sd261h4.b@azrxv
+        # § one r3sd261h4.b@hyjn4
         if isinstance(e, StepFailed) and e._details is not None:
             failure.details.CopyFrom(e._details)
         elif isinstance(e, StepFailed):

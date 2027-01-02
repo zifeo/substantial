@@ -128,14 +128,11 @@ impl Attached {
 fn serves(world: &World, start: &layout::Start) -> bool {
     lock(&world.workers)
         .iter()
-        .any(|w| w.serves(&start.workflow, start.version))
+        .any(|w| w.serves(&start.workflow))
 }
 
 fn named(start: &layout::Start) -> String {
-    match start.version {
-        Some(v) => format!("{} version {v}", start.workflow),
-        None => start.workflow.clone(),
-    }
+    start.workflow.clone()
 }
 
 fn waits_on(world: &World, run: &str) -> Result<String> {

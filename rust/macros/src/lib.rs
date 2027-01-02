@@ -11,7 +11,7 @@ use proc_macro::TokenStream;
 /// Declares a workflow: `async fn name(c: Context[, input: I]) -> Result<O>` becomes a value
 /// named like the function, passed where a workflow is (`sub.worker(name)`, `sub.start(name, ..)`,
 /// `c.start(&name, ..)`). Options: `name = ".."`, the function's name unless given,
-/// `version = n`, `step_timeout = duration`, `heartbeat_timeout = duration`, `retention = days`,
+/// `step_timeout = duration`, `heartbeat_timeout = duration`, `retention = days`,
 /// `linger = duration` and `budget = b`, anything `Into<Budget>` (`[("requests", 1000)]`).
 #[proc_macro_attribute]
 pub fn workflow(args: TokenStream, item: TokenStream) -> TokenStream {
@@ -46,7 +46,7 @@ pub fn export(item: TokenStream) -> TokenStream {
 #[doc(hidden)]
 #[proc_macro_attribute]
 pub fn wasm_workflow(args: TokenStream, item: TokenStream) -> TokenStream {
-    // § c7aw13gws@gdjq8
+    // § c7aw13gws@wtybq
     wasm::workflow(args.into(), item.into())
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()

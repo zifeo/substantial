@@ -61,7 +61,7 @@ async fn repeat(text: String, times: usize) -> anyhow::Result<String> {
     Ok(text.repeat(times))
 }
 
-#[workflow(name = "cross", version = 1)]
+#[workflow(name = "cross")]
 async fn cross(c: Context, input: Input) -> Result<Output> {
     let greeting = greet(input.name).await?;
     c.sleep(Duration::from_millis(input.delay_ms)).await?;
@@ -83,7 +83,7 @@ struct Over {
 }
 
 /// Charges more than a budget of USD 1000000 allows, so its next step is refused.
-#[workflow(name = "over", version = 1)]
+#[workflow(name = "over")]
 async fn over(_c: Context, input: Over) -> Result<String> {
     let repeated = repeat(input.text, 1).await?;
     greet(repeated).await
@@ -118,7 +118,7 @@ async fn overrun(sub: &Substantial) -> anyhow::Result<serde_json::Value> {
     }))
 }
 
-#[workflow(name = "ticks", version = 1)]
+#[workflow(name = "ticks")]
 async fn ticks(c: Context) -> Result<()> {
     c.schedule(|_c, _at| async { Ok(ControlFlow::Continue(())) })
         .await
@@ -160,7 +160,7 @@ async fn scheduled(sub: &Substantial) -> anyhow::Result<serde_json::Value> {
     Ok(line)
 }
 
-#[workflow(name = "awaited", version = 1)]
+#[workflow(name = "awaited")]
 async fn awaited(c: Context) -> Result<serde_json::Value> {
     let go: String = c.receive("go").await?;
     Ok(serde_json::json!({ "worker": LANGUAGE, "go": go }))
@@ -181,7 +181,6 @@ fn watcher(language: &str) -> Workflow<serde_json::Value> {
             Ok(serde_json::json!({ "watcher": LANGUAGE, "result": result }))
         },
     )
-    .with_version(1)
 }
 
 const CROSS: &str = r#"
@@ -231,7 +230,7 @@ fn scripted(name: &str, source: &str) -> Result<Workflow<serde_json::Value>> {
             Ok::<_, anyhow::Error>(text.repeat(times))
         });
     let script = kit.script(&format!("{name}.luau"), source)?;
-    Ok(script.workflow(name).with_version(1))
+    Ok(script.workflow(name))
 }
 
 /// Starts `cross-awaited`, served by the worker, and `cross-watch`, served by the watcher of

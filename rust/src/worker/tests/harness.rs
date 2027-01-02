@@ -122,7 +122,6 @@ impl Harness {
                 history_warn_percent: 80,
             }),
             cost: Some(layout::Cost::default()),
-            highest_version: None,
             children: Vec::new(),
             strict: false,
         }

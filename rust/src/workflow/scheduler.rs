@@ -13,7 +13,7 @@ use futures::future::BoxFuture;
 
 use crate::clock::Clock;
 use crate::core::RunMachine;
-use crate::error::{Error, Failure, NEW_VERSION, Result};
+use crate::error::{Error, Failure, REPLAY_HINT, Result};
 use crate::proto::boundary::v1::{self as b, ErrorKind, called::Called, next::Next, resolution};
 use crate::proto::layout::v1::{self as layout, Time};
 use crate::shared::LONGEST_MS;
@@ -313,7 +313,7 @@ impl Shared {
             }
             Err(e @ Error::ValueTooLarge { .. }) if named => Err(e),
             Err(Error::NonDeterminism(message)) => {
-                let message = format!("{message}; {NEW_VERSION}");
+                let message = format!("{message}; {REPLAY_HINT}");
                 state.diverged = Some(message.clone());
                 let waits = std::mem::take(&mut state.waits);
                 // Dropped unlocked, as in `release`.
@@ -632,7 +632,7 @@ pub(crate) enum Answer {
 /// `InvalidArgument` for a call carrying a duration past `LONGEST_MS`.
 fn check_durations(call: &b::call::Call) -> Result<()> {
     use b::call::Call;
-    // § b60bm4szk@m9s24
+    // § b60bm4szk@5rfz1
     let durations: Vec<u64> = match call {
         Call::SleepMs(ms) => vec![*ms],
         Call::Wait(w) => w.timeout_ms.into_iter().collect(),

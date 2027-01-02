@@ -71,7 +71,6 @@ test("workers refuse invalid configuration", async () => {
     (e) => e instanceof ConfigError && e.message === 'unknown settings ["duePages"]',
   );
   await sub.worker([example], { preset: "script", maxIdle: milliseconds(50) }).shutdown();
-  assert.throws(() => workflow("v", async () => 1, { version: -1 }), InvalidArgument);
   assert.throws(() => workflow("v", async () => 1, { verison: 1 } as never), InvalidArgument);
 });
 
@@ -95,7 +94,7 @@ eachAdapter("create and open check the layout", async (store) => {
   await createOn(store);
   await openOn(store);
   const marker = new TextDecoder().decode((await store.get("substantial.json"))?.data);
-  assert.equal(marker, '{"layout":3,"encoding":"protobuf"}');
+  assert.equal(marker, '{"layout":4,"encoding":"protobuf"}');
 });
 
 test("a namespace of the layout before is refused", async () => {
@@ -177,7 +176,7 @@ test("a worker checks the rule of the probe keys at start", async () => {
   const run = await sub.start(example);
   assert.equal(await run.result({ timeout: LONG }), 1);
   await worker.shutdown();
-  // § cfdckf61n.c@wdx9f
+  // § cfdckf61n.c@87d0h
   assert.equal(store.checked.length, 1, JSON.stringify(store.checked));
   const [days] = store.checked;
   assert.ok(days?.includes(30) && days.includes(1), JSON.stringify(days));
@@ -492,7 +491,7 @@ test("result cuts its wait at the timeout", async () => {
   const run = await sub.start(example);
   store.slow = true;
   const began = performance.now();
-  // § hnjtggsx7@fxx4z
+  // § hnjtggsx7@2c6bj
   await assert.rejects(run.result({ timeout: milliseconds(50) }), WaitTimeout);
   const deadline = began + 50;
   assert.ok(performance.now() - began < 200, `${performance.now() - began} ms`);
@@ -527,7 +526,7 @@ test("result stops the retries of its read at the timeout", async () => {
   const run = await sub.start(example);
   store.transient = true;
   const began = performance.now();
-  // § hnjtggsx7@90e40
+  // § hnjtggsx7@f84zg
   await assert.rejects(run.result({ timeout: milliseconds(50) }), WaitTimeout);
   const deadline = began + 50;
   assert.ok(

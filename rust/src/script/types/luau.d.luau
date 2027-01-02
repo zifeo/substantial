@@ -15,7 +15,7 @@ export type Context = {
   saga: (self: Context, steps: () -> ...any) -> any,
   rollback: (self: Context, reason: string) -> never,
   poll: (self: Context, try: () -> ...any, options: { every: number, timeout: number }) -> any,
-  schedule: (self: Context, turn: (at: number) -> ...any, options: { upgrade: boolean? }?) -> (),
+  schedule: (self: Context, turn: (at: number) -> ...any) -> (),
   log: (
     self: Context,
     level: "trace" | "debug" | "info" | "warn" | "error",
@@ -28,14 +28,14 @@ export type Context = {
     self: Context,
     workflow: string,
     input: any,
-    options: { id: string?, version: number?, budget: { [string]: number }?, abandon: boolean? }?
+    options: { id: string?, budget: { [string]: number }?, abandon: boolean? }?
   ) -> any,
   child: (self: Context, chain: string) -> any,
   result: (self: Context, chain: string, options: { timeout: number? }?) -> any,
   wait_until: (self: Context, holds: () -> ...any, options: { timeout: number? }?) -> boolean,
-  iterate: (self: Context, first: any, options: { upgrade: boolean? }?) -> () -> any,
+  iterate: (self: Context, first: any) -> () -> any,
   continue_as_new: (self: Context, input: any) -> never,
-  continue_as_new_to: (self: Context, workflow: string, input: any, options: { version: number? }?) -> never,
+  continue_as_new_to: (self: Context, workflow: string, input: any) -> never,
   cancel: (self: Context, reason: string) -> never,
   now: (self: Context) -> number,
   sleep: (self: Context, seconds: number) -> (),

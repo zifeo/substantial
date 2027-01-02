@@ -14,14 +14,14 @@ use crate::step::{self, Step};
 use crate::workflow::{self, Workflow};
 
 pub fn workflow(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
-    // § c7aw13gws.d@96zr1
+    // § c7aw13gws.e@7caky
     if !args.is_empty() {
         return Err(syn::Error::new(
             args.span(),
-            "a Wasm workflow takes its name, version and settings from the worker serving it",
+            "a Wasm workflow takes its name and settings from the worker serving it",
         ));
     }
-    // § end c7aw13gws.d
+    // § end c7aw13gws.e
     let Workflow {
         docs,
         vis,

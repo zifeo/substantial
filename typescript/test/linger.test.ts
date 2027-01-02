@@ -33,14 +33,14 @@ const pipeline = workflow(
   { linger: minutes(1) },
 );
 
-function waiter(linger: Duration, version?: number): AnyWorkflow {
+function waiter(linger: Duration): AnyWorkflow {
   return workflow(
     "waiter",
     async (c: Context) => {
       started("waiter");
       return await c.receive<string>("go");
     },
-    version === undefined ? { linger } : { linger, version },
+    { linger },
   );
 }
 
@@ -61,7 +61,7 @@ eachAdapter(
       const run = await sub.start(pipeline, undefined, { id: "p1" });
       assert.equal(await run.result({ timeout: LONG }), 1);
     }
-    // § one nq3jsk76s@22a63
+    // § one nq3jsk76s@2g3qa
     assert.equal(starts.get("pipeline"), 1, "the parent resumed on its child's end");
   },
   ["memory"],
@@ -137,14 +137,14 @@ eachAdapter(
 eachAdapter(
   "linger settings are checked",
   async (store) => {
-    // § q6qn4p3r6@tcrhf
+    // § q6qn4p3r6@5w98g
     const sub = await createOn(store);
     assert.throws(() => script(sub, [waiter(seconds(1))], { lingering: 0 }), ConfigError);
     assert.throws(() => script(sub, [kid], { linger: seconds(1), lingering: 0 }), ConfigError);
     assert.throws(() => script(sub, [kid], { lingering: -1 }), ConfigError);
     assert.throws(
-      () => script(sub, [waiter(seconds(1), 1), waiter(seconds(2), 2)]),
-      (e) => e instanceof ConfigError && e.message.includes("different lingers"),
+      () => script(sub, [waiter(seconds(1)), waiter(seconds(2))]),
+      (e) => e instanceof ConfigError && e.message.includes("given twice"),
     );
   },
   ["memory"],

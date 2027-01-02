@@ -225,9 +225,9 @@ return function(host, tools)
     gave("the input", pcall(host.continue_as_new, host, as_object(input, "the input")))
   end)
   verb("continue_as_new_to", function(workflow, input, given)
-    local version = options(given, { version = "number" }).version
+    options(given, {})
     input = as_object(input, "the input")
-    gave("the input", pcall(host.continue_as_new_to, host, workflow, input, version))
+    gave("the input", pcall(host.continue_as_new_to, host, workflow, input))
   end)
 
   -- Children
@@ -266,7 +266,7 @@ return function(host, tools)
     return handle(host:child(chain))
   end)
   verb("start", function(workflow, input, given)
-    given = table.clone(options(given, { abandon = "boolean", budget = "table", id = "string", version = "number" }))
+    given = table.clone(options(given, { abandon = "boolean", budget = "table", id = "string" }))
     given.budget = given.budget and as_object(given.budget, "the budget")
     input = as_object(input, "the input")
     return handle(gave("the input", pcall(host.start, host, workflow, input, setmetatable(given, getmetatable(object())))))
@@ -393,12 +393,12 @@ return function(host, tools)
   -- Loops
 
   verb("iterate", function(first, given)
-    local upgrade = options(given, { upgrade = "boolean" }).upgrade == true
+    options(given, {})
     first = as_object(first, "the state of iterate")
     local state = gave("the state of iterate", pcall(host.iterate, host, first))
     local function boundary()
       local left = as_object(state, "the state of iterate")
-      return gave("the state of iterate", pcall(host.boundary, host, left, upgrade))
+      return gave("the state of iterate", pcall(host.boundary, host, left))
     end
     local turning = false
     return function()
@@ -419,14 +419,14 @@ return function(host, tools)
 
   local scheduled = false
   verb("schedule", function(turn, given)
+    options(given, {})
     is_function(turn, "schedule")
-    local upgrade = options(given, { upgrade = "boolean" }).upgrade == true
     if scheduled then
       refuse("c:schedule is called once: it is the workflow's one loop")
     end
     scheduled = true
     repeat
-    until turn(host:fire(upgrade)) == false
+    until turn(host:fire()) == false
   end)
 
   verb("poll", function(try, given)

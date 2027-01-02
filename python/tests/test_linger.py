@@ -130,7 +130,7 @@ async def test_a_drain_lets_lingering_runs_go(memory: Store) -> None:
 
 
 async def test_linger_settings_are_checked(memory: Store) -> None:
-    # § q6qn4p3r6@r3tsq
+    # § q6qn4p3r6@06hkz
     sub = await Substantial._create(memory)
     lingers = waiter(timedelta(seconds=1))
     with pytest.raises(ConfigError):
@@ -144,15 +144,15 @@ async def test_linger_settings_are_checked(memory: Store) -> None:
     with pytest.raises(ConfigError):
         sub.worker([kid], preset="script", lingering=-1)
 
-    @workflow(name="waiter", version=2, linger=timedelta(seconds=2))
+    @workflow(name="waiter", linger=timedelta(seconds=2))
     async def other(c: Context) -> str:
         return await c.receive("go")
 
-    @workflow(name="waiter", version=1, linger=timedelta(seconds=1))
+    @workflow(name="waiter", linger=timedelta(seconds=1))
     async def first(c: Context) -> str:
         return await c.receive("go")
 
-    with pytest.raises(ConfigError, match="different lingers"):
+    with pytest.raises(ConfigError, match="given twice"):
         sub.worker([first, other], preset="script")
     negative = waiter(timedelta(seconds=-1))
     with pytest.raises(ConfigError, match="negative"):

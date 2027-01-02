@@ -515,30 +515,26 @@ async function apply(c: Context, st: State, configs: unknown[]): Promise<void> {
 
 /** The loop of `c.schedule()`: its state is the loop's, its config the last `schedule` message
  * of a higher revision. */
-export async function* schedule(
-  c: Context,
-  shared: Shared,
-  upgrade: boolean,
-): AsyncGenerator<Date, void, undefined> {
+export async function* schedule(c: Context, shared: Shared): AsyncGenerator<Date, void, undefined> {
   const configs: unknown[] = [];
   c.handle(MESSAGE, (v) => {
     configs.push(v);
   });
-  for await (const st of c.iterate(initial(), { upgrade })) {
+  for await (const st of c.iterate(initial())) {
     while (st.pending.length === 0) {
       if (configs.length > 0) {
         await apply(c, st, configs);
         continue;
       }
       if (st.cron === null) {
-        // § vnykycs34.c@syx34
+        // § vnykycs34.c@hawbf
         await c.waitUntil(() => configs.length > 0);
         continue;
       }
       const now = (await c.now()).getTime();
       const args = [st.cron, st.tz, st.after, iso(now), st.backfill];
       const before = st.next;
-      // § vnykycs34.a@wpvsf
+      // § vnykycs34.a@whnf0
       const fires = await callStep<Plan>(
         shared,
         NEXT,
@@ -562,16 +558,16 @@ export async function* schedule(
       }
       st.next = fires.next;
       if (st.pending.length === 0) {
-        // § one ey8zhz0kq.d@b3wew
+        // § one ey8zhz0kq.d@ef857
         if (st.next !== before) c.publish(MESSAGE, published(st));
         const wait = new Duration(parse(st.next) - now);
         await c.waitUntil(() => configs.length > 0, { timeout: wait });
       }
     }
-    // § vnykycs34@hffwb
+    // § vnykycs34@x0s2c
     const at = st.pending.shift() as string;
     st.last = at;
-    // § ey8zhz0kq.d@n5hzw
+    // § ey8zhz0kq.d@92hs1
     st.recent = [...st.recent, at].slice(-RECENT);
     c.publish(MESSAGE, published(st));
     // § end ey8zhz0kq.d

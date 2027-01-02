@@ -56,7 +56,6 @@ impl TryFrom<b::Waiting> for WaitingOn {
 pub struct RunInfo {
     pub chain: String,
     pub run: String,
-    pub version: Option<u32>,
     /// When it is due next; `None` when it waits on messages alone.
     pub due_at: Option<chrono::DateTime<chrono::Utc>>,
     pub waiting_on: WaitingOn,
@@ -78,7 +77,6 @@ impl TryFrom<b::RunInfo> for RunInfo {
             error,
             chain: info.chain,
             run: info.run,
-            version: info.version,
             due_at: info.due_at.map(|t| datetime(&t)),
         })
     }

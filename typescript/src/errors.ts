@@ -22,7 +22,7 @@ export function makeFailure(
   return { type, message, retryable, details: details as Record<string, unknown> };
 }
 
-// § rabbgjpb2@ct8jp
+// § rabbgjpb2@xkncs
 /** The base of every error Substantial raises, control flow excepted. */
 export class SubstantialError extends Error {
   constructor(message: string) {
@@ -31,7 +31,7 @@ export class SubstantialError extends Error {
   }
 }
 
-// § b7wsejcvb.b@my45v
+// § b7wsejcvb.b@j009d
 /** Control flow of Substantial: workflow code rethrows it, `isControl(e)`. */
 export class Control extends Error {
   constructor(message: string) {
@@ -66,25 +66,14 @@ export class RolledBack extends Control {
 /** The run ends and the next of its chain starts: `continueAsNew`, or `iterate`. */
 export class ContinuedAsNew extends Control {
   readonly workflow: string | undefined;
-  readonly version: number | undefined;
   /** JSON bytes. */
   readonly input: Uint8Array;
   readonly state: Uint8Array | undefined;
-  /** Into the highest version of its workflow the worker serves: a loop with `upgrade`. */
-  readonly highest: boolean;
-  constructor(
-    workflow: string | undefined,
-    version: number | undefined,
-    input: Uint8Array,
-    state?: Uint8Array,
-    highest = false,
-  ) {
+  constructor(workflow: string | undefined, input: Uint8Array, state?: Uint8Array) {
     super("continued as new");
     this.workflow = workflow;
-    this.version = version;
     this.input = input;
     this.state = state;
-    this.highest = highest;
   }
 }
 // § end b7wsejcvb.b
@@ -147,7 +136,7 @@ export class ValueTooLarge extends SubstantialError {}
 export type EndedStatus = "failed" | "cancelled";
 
 /** The hint a divergence from the history carries; the core records the failure without it. */
-export const NEW_VERSION = "an incompatible change needs a new version (version=)";
+export const REPLAY_HINT = "restore replay-compatible code, then hand off to a named workflow";
 
 /** The run ended failed or cancelled. */
 export class RunFailed extends SubstantialError {
@@ -157,7 +146,7 @@ export class RunFailed extends SubstantialError {
   /** The `StepFailed.cause` of the step that failed the run, else `undefined`. */
   override readonly cause: Failure | undefined;
   constructor(run: string, status: EndedStatus, error: Failure, cause: Failure | undefined) {
-    const hint = error.type === "NonDeterminism" ? `; ${NEW_VERSION}` : "";
+    const hint = error.type === "NonDeterminism" ? `; ${REPLAY_HINT}` : "";
     super(`run ${run} ${status}: ${error.type}: ${error.message}${hint}`);
     this.run = run;
     this.status = status;
@@ -213,7 +202,7 @@ export class Abandoned extends Control {
 }
 export class RunExists extends SubstantialError {
   constructor(id: string) {
-    super(`id ${id} is taken by another workflow, version or input`);
+    super(`id ${id} is taken by another workflow or input`);
   }
 }
 /** `Run.snapshot` of a chain that a worker runs, or `Substantial.import` onto one that a worker

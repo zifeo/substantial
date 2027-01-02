@@ -44,16 +44,15 @@ impl Context {
         workflow: &W,
         input: impl Serialize,
     ) -> StartChild<W::Output> {
-        // § bxb0ygj7m@h9725
+        // § s5gtea4zg@qhv77
         let workflow = workflow.workflow();
         StartChild {
             ctx: self.clone(),
             workflow: workflow.name().to_owned(),
-            version: workflow.version(),
-            // § one aaev3rs1q.b@nt3gm
+            // § one aaev3rs1q.b@jscdq
             input: input_object(input),
             id: None,
-            // § one evdz71nzb@qjnm7
+            // § one evdz71nzb@s0r6g
             budget: workflow.budget().cloned(),
             abandon: false,
             output: PhantomData,
@@ -75,17 +74,15 @@ impl Context {
     pub(crate) fn start_named(
         &self,
         workflow: String,
-        version: Option<u32>,
         input: impl Serialize,
     ) -> StartChild<serde_json::Value> {
         StartChild {
             ctx: self.clone(),
             workflow,
-            version,
-            // § one aaev3rs1q.b@7jkd2
+            // § one aaev3rs1q.b@sdb06
             input: input_object(input),
             id: None,
-            // § one evdz71nzb.b@hzx7d
+            // § one evdz71nzb.b@gx03p
             budget: None,
             abandon: false,
             output: PhantomData,
@@ -180,7 +177,6 @@ fn failure_read<T>(ctx: &Context, chain: &str, resolved: &Result<T>) {
 pub struct StartChild<O> {
     ctx: Context,
     workflow: String,
-    version: Option<u32>,
     input: Result<Vec<u8>>,
     id: Option<String>,
     budget: Option<Budget>,
@@ -221,8 +217,7 @@ impl<O: 'static> IntoFuture for StartChild<O> {
             }
             let start = b::call::Start {
                 workflow: self.workflow,
-                version: self.version,
-                // § one h8wg39cct.c@5h7rz
+                // § one h8wg39cct.c@rc6at
                 input: Some(json(self.input?)?),
                 id: self.id,
                 budget: self.budget.as_ref().map(Budget::to_proto).transpose()?,

@@ -293,7 +293,7 @@ async def countdown(c: Context, n: int) -> str:
     return "liftoff"
 
 
-@workflow(name="landing", version=2)
+@workflow(name="landing")
 async def landing(c: Context, n: int) -> str:
     return f"landed v2 after {n}"
 

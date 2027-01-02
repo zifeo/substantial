@@ -168,8 +168,8 @@ fn a_native_workflow_takes_its_name_and_settings_from_its_options() {
              and not start with substantial.",
         ),
         (
-            quote!(versions = 2),
-            "expected `name = \"..\"`, `version = ..`",
+            quote!(version = 2),
+            "expected `name = \"..\"`, `step_timeout = ..`",
         ),
     ] {
         let item = quote!(
@@ -180,7 +180,7 @@ fn a_native_workflow_takes_its_name_and_settings_from_its_options() {
         refused(&[workflow::expand], args, item, message);
     }
     let expanded = workflow::expand(
-        quote!(name = "backup", version = 2),
+        quote!(name = "backup"),
         quote!(
             async fn backup_v2(c: Context) -> R {
                 x
@@ -190,7 +190,6 @@ fn a_native_workflow_takes_its_name_and_settings_from_its_options() {
     .unwrap()
     .to_string();
     assert!(expanded.contains("struct backup_v2"), "{expanded}");
-    assert!(expanded.contains("with_version (2)"), "{expanded}");
 }
 
 #[test]
@@ -203,7 +202,7 @@ fn a_wasm_workflow_takes_no_option() {
                 x
             }
         ),
-        "a Wasm workflow takes its name, version and settings from the worker serving it",
+        "a Wasm workflow takes its name and settings from the worker serving it",
     );
 }
 

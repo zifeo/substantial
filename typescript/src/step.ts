@@ -66,7 +66,7 @@ export function charge(currency: string, nano: bigint): void {
     const shown = typeof nano === "bigint" ? `${nano}n` : String(nano);
     throw new InvalidArgument(`a charge is a bigint from 0n to ${MAX}n, not ${shown}`);
   }
-  // § one cvnf47vy8@mz3v9
+  // § one cvnf47vy8@1nzy2
   running.charges.push(create(layout.AmountSchema, { currency, nano }));
 }
 
@@ -147,27 +147,27 @@ export function callStep<T>(
     ...(policy === undefined ? {} : { retry: policy }),
   });
   const call = makeCall({ case: "step", value: { name, options: stepOptions } });
-  // § vjy5p3exq@6s90d
+  // § vjy5p3exq@j3z8x
   const fromJson = (json: unknown) => (decode === undefined ? json : decode(json));
   const decoded = (value: Parameters<typeof decodeValue>[0]) => fromJson(decodeValue(value));
   // § end vjy5p3exq
   const body: StepBody = () => fn(...args);
-  // § vvp37rp40@4k28b
+  // § vvp37rp40@mxxgs
   const heartbeatMs = (heartbeatTimeout ?? shared.heartbeatTimeout)?.ms;
   // § end vvp37rp40
   const undoSpec =
     undo === undefined
       ? undefined
       : {
-          // § one a5c1mfs8d@gt1sq, vjy5p3exq@58jg4
+          // § one a5c1mfs8d@40mxx, vjy5p3exq@t9smy
           body: (value: unknown) => async () => undo(await fromJson(value), ...args),
-          // § a5c1mfs8d.a@eghb6
+          // § a5c1mfs8d.a@0w03j
           retry: policy,
           timeoutMs,
-          // § one vvp37rp40.b@5cgfj
+          // § one vvp37rp40.b@1xt20
           heartbeatMs,
         };
-  // § one wv67rmrjm@wzpn3, vjy5p3exq@h257j
+  // § one wv67rmrjm@tsvse, vjy5p3exq@nm1qv
   return shared.future<T>(call, decoded, {
     body,
     heartbeatMs,
@@ -238,16 +238,16 @@ export async function attempt(
     heartbeat,
   );
   // A copy: an attempt left running charges on, past its end.
-  // § cvnf47vy8@rgey5
+  // § cvnf47vy8@mkz6a
   const charged = [...charges];
   if (outcome === "silent") {
-    // § vvp37rp40@zp0dp
+    // § vvp37rp40@v1de8
     const silent = failure("StepTimeout", `no heartbeat within ${heartbeatMs} ms`, true);
     return { outcome: silent, charges: charged, abandoned: false };
   }
   // § v4n6ja42e@khfty
   if (outcome !== undefined) return { outcome, charges: charged, abandoned: false };
-  // § one aym52h8ch@pgsbc, epxcjcz4s@2srt3
+  // § one aym52h8ch@b7kez, epxcjcz4s@ah2ge
   return {
     outcome: failure("StepTimeout", `attempt past ${timeoutMs} ms`, true),
     charges: charged,
@@ -265,7 +265,7 @@ async function outcomeOf(
   try {
     value = await current.exit(() => attempts.run(running, async () => await body()));
   } catch (e) {
-    // § epxcjcz4s.a@19yn1
+    // § epxcjcz4s.a@zz40t
     return failure(typeName(e), messageOf(e), !(e instanceof Permanent));
   }
   // § end epxcjcz4s
@@ -274,7 +274,7 @@ async function outcomeOf(
   try {
     text = jsonText(value);
   } catch (e) {
-    // § one epxcjcz4s@63dhr
+    // § one epxcjcz4s@70ysj
     return failure("Json", messageOf(e), false);
   }
   // § end vjy5p3exq
@@ -282,9 +282,9 @@ async function outcomeOf(
   try {
     json = capped(new TextEncoder().encode(text), "the step's value");
   } catch (e) {
-    // § one h8wg39cct.b@ke505, epxcjcz4s@asn0b
+    // § one h8wg39cct.b@anxna, epxcjcz4s@t9rqj
     return failure(typeName(e), messageOf(e), false);
   }
-  // § one vjy5p3exq@kpt1c
+  // § one vjy5p3exq@tqf6k
   return create(run.OutcomeSchema, { outcome: { case: "value", value: jsonValue(json) } });
 }

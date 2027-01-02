@@ -21,10 +21,10 @@ pub use self::step::StepState;
 use crate::error::{Error, Failure, Result};
 use crate::workflow::{Context, Workflow};
 
-const CONTEXT: &str = "substantial:wasm/context@0.1.1";
-const ATTEMPT: &str = "substantial:wasm/attempt@0.1.1";
-const PANICS: &str = "substantial:wasm/panics@0.1.1";
-const WORKFLOW: &str = "substantial:wasm/workflow@0.1.1";
+const CONTEXT: &str = "substantial:wasm/context@0.2.0";
+const ATTEMPT: &str = "substantial:wasm/attempt@0.2.0";
+const PANICS: &str = "substantial:wasm/panics@0.2.0";
+const WORKFLOW: &str = "substantial:wasm/workflow@0.2.0";
 
 /// The period of the epoch clock that interrupts Wasm workflows, the grain of their time bound. A
 /// store of the engine that runs a module's code needs an epoch deadline in these ticks.
@@ -139,7 +139,7 @@ impl Module {
             ))
         })?;
         // § end de970qkh4
-        // § jf9zy7nf7@w9ahc
+        // § jf9zy7nf7@bt1gf
         let export = |instance: Option<&ComponentExportIndex>, name: &str| {
             component
                 .get_export_index(instance, name)
@@ -161,7 +161,7 @@ impl Module {
                 .unwrap_or_else(|| own.to_owned())
         };
         let mut code = code::linker(&engine, patch_of).map_err(linking)?;
-        // § mry4d64zv.a@av525
+        // § mry4d64zv.a@k5dya
         // What is left are the embedder's interfaces, the step linker having refused any other.
         code.define_unknown_imports_as_traps(&component)
             .map_err(linking)?;
@@ -180,7 +180,7 @@ impl Module {
     }
 
     /// The module's workflow, served under `name`: give it to a worker as any workflow, and set its
-    /// version, step timeout, retention or budget on it.
+    /// step timeout, retention or budget on it.
     ///
     /// # Panics
     ///

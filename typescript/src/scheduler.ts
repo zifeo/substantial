@@ -16,9 +16,9 @@ import {
   InvalidArgument,
   makeFailure,
   messageOf,
-  NEW_VERSION,
   NonDeterminism,
   ProtocolError,
+  REPLAY_HINT,
   RunEnded,
   RunFailed,
   RunNotFound,
@@ -275,14 +275,14 @@ export class Shared {
       called = this.machine.call(call, time(this.clock.now()));
     } catch (e) {
       if (e instanceof NonDeterminism) {
-        this.diverged = `${e.message}; ${NEW_VERSION}`;
+        this.diverged = `${e.message}; ${REPLAY_HINT}`;
         this.abandoned = true;
         this.waits = [];
         throw new NonDeterminism(this.diverged);
       }
       // Only a history limit passed live ends the run while its code still runs: the core
       // recorded the end, which the next `next` commits.
-      // § vkpvtd54g.a@6q9ak
+      // § vkpvtd54g.a@fpfnh
       if (e instanceof CoreError && e.kind === "ENDED") {
         this.tooLarge = true;
         this.abandoned = true;
@@ -378,7 +378,7 @@ export class Shared {
    * `counts`, they stay unread: a compression carries those no `receive` took. */
   bind(names: string[], handler: Handler, counts = false): void {
     const past = this.expect(makeCall({ case: "bind", value: { names, counts } }), "messages");
-    // § aeby9bgqd@zss8t
+    // § aeby9bgqd@t6g8h
     try {
       for (const m of past.messages) handler(m);
     } catch (e) {

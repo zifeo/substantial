@@ -108,7 +108,7 @@ async def remind(c: s.Context, account: str) -> str:
     return f"reminded {account}"
 
 
-@s.workflow(name="remind", version=2)
+@s.workflow(name="remind-next")
 async def remind_v2(c: s.Context, account: str) -> str:
     await c.sleep(s.days(30))
     return f"reminded {account}, v2"

@@ -268,7 +268,7 @@ export class Run<O = unknown> {
       prefix: "",
       chain,
       name: checkSentName(name),
-      // § one h8wg39cct.a@k3d95
+      // § one h8wg39cct.a@rqvkd
       value: jsonValue(encodeMessage(value)),
       // § one wtwx1e769.a@0hx4r
       id: id ?? ord,
@@ -388,7 +388,7 @@ export class Run<O = unknown> {
     cursor?: string,
     options: { interval?: Duration; signal?: AbortSignal } = {},
   ): AsyncGenerator<Changes> {
-    // § cbry7zn19@n94dz
+    // § cbry7zn19@t3mx7
     const { interval, signal } = options;
     const ms = interval === undefined ? 1000 : interval.ms;
     if (!Number.isSafeInteger(ms) || ms < 1 || ms > MAX_TIMER_MS)
@@ -500,7 +500,7 @@ export class Run<O = unknown> {
     const timedOut = () => this.#timedOut(timeout, blocked);
     // Cuts the whole wait at the deadline: the read or listing in flight is abandoned, and no
     // other starts.
-    // § hnjtggsx7@1004c
+    // § hnjtggsx7@g4d72
     const cut = new AbortController();
     const expired = new Promise<never>((_, reject) => {
       cut.signal.addEventListener("abort", () => reject(cut.signal.reason), { once: true });
@@ -564,9 +564,9 @@ export class Run<O = unknown> {
     let unwatch: (() => void) | undefined;
     try {
       for (;;) {
-        // § y025f8qen@23aqd
+        // § y025f8qen@k92gw
         if (!same || ended === undefined) {
-          // § y025f8qen.b@ztcw8
+          // § y025f8qen.b@kj8gr
           const read = await this.#ended(last, head, signal);
           head = undefined;
           if (read.done) return read.value as O;
@@ -646,7 +646,7 @@ export class Run<O = unknown> {
     switch (result.case) {
       case "notEnded":
         return { done: false, ...result.value };
-      // § one hnjtggsx7.a@et9gz
+      // § one hnjtggsx7.a@1vb60
       case "noChain":
         throw this.#notFound();
       case "failed":

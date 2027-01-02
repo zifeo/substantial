@@ -41,7 +41,6 @@ fn waits() -> Workflow<()> {
         }
         Ok(())
     })
-    .with_version(3)
 }
 
 async fn listed(env: &Env) -> Vec<RunInfo> {
@@ -76,7 +75,6 @@ async fn runs_lists_the_live_runs_of_a_workflow_with_what_each_waits_on() {
     let info = |chain: &str, due_at, waiting_on| RunInfo {
         chain: chain.into(),
         run: chain.into(),
-        version: Some(3),
         due_at,
         waiting_on,
         error: None,
@@ -221,9 +219,9 @@ async fn retry_resumes_a_failed_run_keeping_its_recorded_steps_and_step_keys() {
     done(env).await;
 }
 
-/// Fails at its step while `refuse` is set, else ends with its version.
-fn flaky(version: u32, refuse: Arc<AtomicBool>) -> Workflow<String> {
-    Workflow::without_input("flaky", move |c| {
+/// Fails at its step while `refuse` is set, else reports which workflow ran.
+fn flaky(name: &'static str, refuse: Arc<AtomicBool>) -> Workflow<String> {
+    Workflow::without_input(name, move |c| {
         let refuse = refuse.clone();
         async move {
             c.step("try", move || {
@@ -236,18 +234,18 @@ fn flaky(version: u32, refuse: Arc<AtomicBool>) -> Workflow<String> {
                 }
             })
             .await?;
-            Ok(format!("v{version}"))
+            Ok(name.to_owned())
         }
     })
-    .with_version(version)
 }
 
 #[tokio::test]
-async fn a_retry_runs_the_failed_runs_version_and_has_no_parent() {
+async fn a_retry_runs_the_failed_runs_workflow_and_has_no_parent() {
     let env = Env::open(t0()).await.unwrap();
     let refuse = Arc::new(AtomicBool::new(true));
-    let (one, two) = (flaky(1, refuse.clone()), flaky(2, refuse.clone()));
-    let kid = two.clone();
+    let other = flaky("other", refuse.clone());
+    let original = flaky("flaky", refuse.clone());
+    let kid = original.clone();
     let parent = Workflow::without_input("parent", move |c| {
         let kid = kid.clone();
         async move {
@@ -256,18 +254,18 @@ async fn a_retry_runs_the_failed_runs_version_and_has_no_parent() {
         }
     });
     let worker = env
-        .worker((parent.clone(), one.clone(), two.clone()))
+        .worker((parent.clone(), other.clone(), original))
         .preset(Preset::Service)
         .start()
         .unwrap();
     let run = env.start(&parent, ()).id("p").await.unwrap();
     assert!(run.result().await.unwrap(), "the child failed");
     refuse.store(false, Ordering::SeqCst);
-    // A handle of version 1: the retry takes the failed run's version, not the handle's.
-    let child = env.run(&one, "kid");
+    // A handle for another name still retries the original workflow.
+    let child = env.run(&other, "kid");
     child.retry().await.unwrap();
-    // § vb6krfmej.c@6j7sr
-    assert_eq!(child.result().await.unwrap(), "v2");
+    // § vb6krfmej.e@w2vra
+    assert_eq!(child.result().await.unwrap(), "flaky");
     let history = child.history().await.unwrap();
     let retry = &history.last().unwrap().run;
     assert_ne!(retry, "kid", "{history:?}");
@@ -283,9 +281,9 @@ async fn a_retry_runs_the_failed_runs_version_and_has_no_parent() {
     assert_eq!(start("archives/kid", "kid").parent.unwrap().run, "p");
     let start = start("runs/kid", retry);
     assert_eq!(start.resumes.as_deref(), Some("kid"));
-    assert_eq!(start.version, Some(2));
+    assert_eq!(start.workflow, "flaky");
     assert_eq!(start.parent, None, "{start:?}");
-    // § end vb6krfmej.c
+    // § end vb6krfmej.e
     worker.shutdown().await.unwrap();
     done(env).await;
 }

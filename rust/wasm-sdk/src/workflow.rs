@@ -10,11 +10,10 @@ use crate::context::Context;
 use crate::error::Result;
 use crate::shared::cost::Budget;
 
-/// A workflow to start or to continue as: its name, its version and its budget. Its code never runs
+/// A workflow to start or to continue as: its name and its budget. Its code never runs
 /// here, as the worker that serves it runs its own.
 pub struct Workflow<O> {
     name: String,
-    version: Option<u32>,
     budget: Option<Budget>,
     output: PhantomData<fn() -> O>,
 }
@@ -23,7 +22,6 @@ impl<O> Clone for Workflow<O> {
     fn clone(&self) -> Self {
         Self {
             name: self.name.clone(),
-            version: self.version,
             budget: self.budget.clone(),
             output: PhantomData,
         }
@@ -55,15 +53,9 @@ impl<O> Workflow<O> {
     pub fn named(name: &str) -> Self {
         Self {
             name: name.to_owned(),
-            version: None,
             budget: None,
             output: PhantomData,
         }
-    }
-
-    pub fn with_version(mut self, version: u32) -> Self {
-        self.version = Some(version);
-        self
     }
 
     /// The budget of its runs started without one of their own.
@@ -74,10 +66,6 @@ impl<O> Workflow<O> {
 
     pub fn name(&self) -> &str {
         &self.name
-    }
-
-    pub fn version(&self) -> Option<u32> {
-        self.version
     }
 
     pub fn budget(&self) -> Option<&Budget> {

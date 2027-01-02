@@ -61,25 +61,21 @@ class Call(_message.Message):
         value: _layout_pb2.Value
         def __init__(self, run: _Optional[str] = ..., name: _Optional[str] = ..., value: _Optional[_Union[_layout_pb2.Value, _Mapping]] = ..., id: _Optional[str] = ...) -> None: ...
     class ShouldContinue(_message.Message):
-        __slots__ = ["highest"]
-        HIGHEST_FIELD_NUMBER: _ClassVar[int]
-        highest: bool
-        def __init__(self, highest: bool = ...) -> None: ...
+        __slots__ = []
+        def __init__(self) -> None: ...
     class Start(_message.Message):
-        __slots__ = ["abandon", "budget", "id", "input", "version", "workflow"]
+        __slots__ = ["abandon", "budget", "id", "input", "workflow"]
         ABANDON_FIELD_NUMBER: _ClassVar[int]
         BUDGET_FIELD_NUMBER: _ClassVar[int]
         ID_FIELD_NUMBER: _ClassVar[int]
         INPUT_FIELD_NUMBER: _ClassVar[int]
-        VERSION_FIELD_NUMBER: _ClassVar[int]
         WORKFLOW_FIELD_NUMBER: _ClassVar[int]
         abandon: bool
         budget: _layout_pb2.Budget
         id: str
         input: _layout_pb2.Value
-        version: int
         workflow: str
-        def __init__(self, workflow: _Optional[str] = ..., version: _Optional[int] = ..., input: _Optional[_Union[_layout_pb2.Value, _Mapping]] = ..., id: _Optional[str] = ..., budget: _Optional[_Union[_layout_pb2.Budget, _Mapping]] = ..., abandon: bool = ...) -> None: ...
+        def __init__(self, workflow: _Optional[str] = ..., input: _Optional[_Union[_layout_pb2.Value, _Mapping]] = ..., id: _Optional[str] = ..., budget: _Optional[_Union[_layout_pb2.Budget, _Mapping]] = ..., abandon: bool = ...) -> None: ...
     class Step(_message.Message):
         __slots__ = ["name", "options"]
         NAME_FIELD_NUMBER: _ClassVar[int]
@@ -195,18 +191,14 @@ class Commit(_message.Message):
 class End(_message.Message):
     __slots__ = ["cancelled", "completed", "continued", "failed"]
     class Continued(_message.Message):
-        __slots__ = ["highest", "input", "state", "version", "workflow"]
-        HIGHEST_FIELD_NUMBER: _ClassVar[int]
+        __slots__ = ["input", "state", "workflow"]
         INPUT_FIELD_NUMBER: _ClassVar[int]
         STATE_FIELD_NUMBER: _ClassVar[int]
-        VERSION_FIELD_NUMBER: _ClassVar[int]
         WORKFLOW_FIELD_NUMBER: _ClassVar[int]
-        highest: bool
         input: _layout_pb2.Value
         state: _layout_pb2.Value
-        version: int
         workflow: str
-        def __init__(self, workflow: _Optional[str] = ..., input: _Optional[_Union[_layout_pb2.Value, _Mapping]] = ..., state: _Optional[_Union[_layout_pb2.Value, _Mapping]] = ..., version: _Optional[int] = ..., highest: bool = ...) -> None: ...
+        def __init__(self, workflow: _Optional[str] = ..., input: _Optional[_Union[_layout_pb2.Value, _Mapping]] = ..., state: _Optional[_Union[_layout_pb2.Value, _Mapping]] = ...) -> None: ...
     CANCELLED_FIELD_NUMBER: _ClassVar[int]
     COMPLETED_FIELD_NUMBER: _ClassVar[int]
     CONTINUED_FIELD_NUMBER: _ClassVar[int]
@@ -348,11 +340,10 @@ class RetryPolicy(_message.Message):
     def __init__(self, max_attempts: _Optional[int] = ..., initial_ms: _Optional[int] = ..., max_ms: _Optional[int] = ..., multiplier: _Optional[float] = ..., deadline_ms: _Optional[int] = ...) -> None: ...
 
 class RunInput(_message.Message):
-    __slots__ = ["children", "claim", "cost", "highest_version", "history", "history_bytes", "inbox", "next_n", "now", "prefix", "run", "seed", "settings", "start", "strict", "worker"]
+    __slots__ = ["children", "claim", "cost", "history", "history_bytes", "inbox", "next_n", "now", "prefix", "run", "seed", "settings", "start", "strict", "worker"]
     CHILDREN_FIELD_NUMBER: _ClassVar[int]
     CLAIM_FIELD_NUMBER: _ClassVar[int]
     COST_FIELD_NUMBER: _ClassVar[int]
-    HIGHEST_VERSION_FIELD_NUMBER: _ClassVar[int]
     HISTORY_BYTES_FIELD_NUMBER: _ClassVar[int]
     HISTORY_FIELD_NUMBER: _ClassVar[int]
     INBOX_FIELD_NUMBER: _ClassVar[int]
@@ -368,7 +359,6 @@ class RunInput(_message.Message):
     children: _containers.RepeatedScalarFieldContainer[str]
     claim: bool
     cost: _layout_pb2.Cost
-    highest_version: int
     history: _containers.RepeatedCompositeFieldContainer[_layout_pb2.Event]
     history_bytes: int
     inbox: _containers.RepeatedCompositeFieldContainer[InboxMessage]
@@ -381,7 +371,7 @@ class RunInput(_message.Message):
     start: _layout_pb2.Start
     strict: bool
     worker: str
-    def __init__(self, run: _Optional[str] = ..., start: _Optional[_Union[_layout_pb2.Start, _Mapping]] = ..., history: _Optional[_Iterable[_Union[_layout_pb2.Event, _Mapping]]] = ..., history_bytes: _Optional[int] = ..., next_n: _Optional[int] = ..., inbox: _Optional[_Iterable[_Union[InboxMessage, _Mapping]]] = ..., now: _Optional[_Union[_layout_pb2.Time, _Mapping]] = ..., seed: _Optional[bytes] = ..., worker: _Optional[str] = ..., settings: _Optional[_Union[RunSettings, _Mapping]] = ..., prefix: _Optional[str] = ..., cost: _Optional[_Union[_layout_pb2.Cost, _Mapping]] = ..., highest_version: _Optional[int] = ..., claim: bool = ..., children: _Optional[_Iterable[str]] = ..., strict: bool = ...) -> None: ...
+    def __init__(self, run: _Optional[str] = ..., start: _Optional[_Union[_layout_pb2.Start, _Mapping]] = ..., history: _Optional[_Iterable[_Union[_layout_pb2.Event, _Mapping]]] = ..., history_bytes: _Optional[int] = ..., next_n: _Optional[int] = ..., inbox: _Optional[_Iterable[_Union[InboxMessage, _Mapping]]] = ..., now: _Optional[_Union[_layout_pb2.Time, _Mapping]] = ..., seed: _Optional[bytes] = ..., worker: _Optional[str] = ..., settings: _Optional[_Union[RunSettings, _Mapping]] = ..., prefix: _Optional[str] = ..., cost: _Optional[_Union[_layout_pb2.Cost, _Mapping]] = ..., claim: bool = ..., children: _Optional[_Iterable[str]] = ..., strict: bool = ...) -> None: ...
 
 class RunRequest(_message.Message):
     __slots__ = ["arrived", "call", "claimed", "interrupted", "next", "resume", "satisfied", "step_ended", "stored"]

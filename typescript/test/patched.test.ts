@@ -1,4 +1,4 @@
-// `c.patched(id)`: new code branches on a patch without a new version, its answer recorded. The
+// `c.patched(id)` keeps the first answer for that ID across messages in the same run. The
 // ports of `python/tests/test_patched.py` under the same names.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -7,7 +7,7 @@ import { withEnv } from "./testing_helpers.ts";
 
 const script = { preset: "script" } as const;
 
-/** Waits for `a`, steps, waits for `b`; patched, it asks for a patch after each wait. */
+/** Ask again after the wait, alongside an ID the run has never seen. */
 function patching(patched: boolean) {
   return s.workflow("patching", async (c) => {
     const seen: boolean[] = [];
@@ -15,7 +15,7 @@ function patching(patched: boolean) {
     if (patched) seen.push(c.patched("fix-1"));
     await c.step("x", () => 1);
     await c.receive("b");
-    if (patched) seen.push(c.patched("fix-2"));
+    if (patched) seen.push(c.patched("fix-1"), c.patched("fix-2"));
     return seen;
   });
 }
@@ -35,9 +35,17 @@ test(
     await newer.send("a");
     await env.settle();
     for (const run of [older, newer]) await run.send("b");
-    // § hbsrjm0w2@s42z6
-    assert.deepEqual(await older.result(), [false, true], "past its point, then live");
-    assert.deepEqual(await newer.result(), [true, true], "recorded, then live");
+    // § hbsrjm0w2@3cm07
+    assert.deepEqual(
+      await older.result(),
+      [false, false, true],
+      "old branch twice, then a fresh ID",
+    );
+    assert.deepEqual(
+      await newer.result(),
+      [true, true, true],
+      "recorded branch twice, then a fresh ID",
+    );
     const patches = (await newer.history()).filter((e) => e.kind === "patched").map((e) => e.data);
     assert.deepEqual(patches, [{ id: "fix-1" }, { id: "fix-2" }]);
     // § end hbsrjm0w2
@@ -62,7 +70,7 @@ test(
   withEnv(async (env) => {
     await using _worker = env.worker([misnamed], script);
     const run = await env.start(misnamed);
-    // § hbsrjm0w2.a@xm89a
+    // § hbsrjm0w2.a@yx6s5
     const refused = await run.result();
     assert.match(refused, /patch id "Not a label" is invalid/);
     // § end hbsrjm0w2.a

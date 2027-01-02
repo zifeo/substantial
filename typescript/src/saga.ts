@@ -10,7 +10,7 @@ async function runUndos(shared: Shared, undos: run.Called_Undos): Promise<void> 
   for (const u of undos.undos) {
     const found = shared.undos.get(u.call);
     if (found === undefined) throw shared.protocol(`undo of call ${u.call} without an undo`);
-    // § a5c1mfs8d.a@28drb
+    // § a5c1mfs8d.a@29bqe
     const options = create(run.StepOptionsSchema, {
       occurrence: u.occurrence,
       timeoutMs: found.timeoutMs,
@@ -18,7 +18,7 @@ async function runUndos(shared: Shared, undos: run.Called_Undos): Promise<void> 
     });
     // § end a5c1mfs8d.a
     const call = makeCall({ case: "step", value: { name: u.name, options } });
-    // § one j5gf2r47g@4h9fh
+    // § one j5gf2r47g@7m1w8
     try {
       const body = found.body(decodeValue(u.value));
       await shared.future(call, decodeValue, { body, heartbeatMs: found.heartbeatMs });
@@ -30,7 +30,7 @@ async function runUndos(shared: Shared, undos: run.Called_Undos): Promise<void> 
 }
 
 export async function rollback(shared: Shared, reason: string): Promise<never> {
-  // § zjw5cess8@3z5hd
+  // § zjw5cess8@9k395
   const undos = shared.expect(makeCall({ case: "rollback", value: {} }), "undos");
   await runUndos(shared, undos);
   // § one esrj9sk56.c@x19mj
@@ -53,7 +53,7 @@ export async function saga<T>(shared: Shared, fn: () => T | PromiseLike<T>): Pro
   // § one ctp0q370t.a@ww3fs, ctp0q370t.b@j4tp0
   const failed = !settled.ok && !(settled.error instanceof ContinuedAsNew);
   const end = makeCall({ case: "sagaEnd", value: { saga: id, failed, parent } });
-  // § ctp0q370t@shnyp
+  // § ctp0q370t@crnc4
   if (failed) await runUndos(shared, shared.expect(end, "undos"));
   else shared.expect(end, "done");
   if (!settled.ok) throw settled.error;

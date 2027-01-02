@@ -41,7 +41,7 @@ def repeat(text: str, times: int) -> str:
     return text * times
 
 
-@workflow(name="cross", version=1)
+@workflow(name="cross")
 async def cross(c: Context, name: str, delay_ms: int) -> dict:
     greeting = await greet(name)
     await c.sleep(timedelta(milliseconds=delay_ms))
@@ -57,7 +57,7 @@ async def cross(c: Context, name: str, delay_ms: int) -> dict:
     }
 
 
-@workflow(name="over", version=1)
+@workflow(name="over")
 async def over(c: Context, text: str) -> str:
     """Charges more than a budget of USD 1000000 allows, so its next step is refused."""
     repeated = await repeat(text, 1)
@@ -83,7 +83,7 @@ async def overrun(sub: Substantial) -> dict:
     return {"type": failure.type, **fields}
 
 
-@workflow(name="ticks", version=1)
+@workflow(name="ticks")
 async def ticks(c: Context) -> None:
     async for _ in c.schedule():
         pass
@@ -109,7 +109,7 @@ async def scheduled(sub: Substantial) -> dict:
     return {**{k: published[k] for k in keys}, "stale": stale}
 
 
-@workflow(name="awaited", version=1)
+@workflow(name="awaited")
 async def awaited(c: Context) -> dict:
     return {"worker": LANGUAGE, "go": await c.receive("go")}
 
@@ -118,7 +118,7 @@ def watcher(language: str) -> Workflow:
     """`watch-<language>`, which awaits the end of a chain it did not start: served by that
     language's worker, a stub elsewhere."""
 
-    @workflow(name=f"watch-{language}", version=1)
+    @workflow(name=f"watch-{language}")
     async def watch(c: Context, chain: str) -> dict:
         return {"watcher": LANGUAGE, "result": await c.result(chain)}
 

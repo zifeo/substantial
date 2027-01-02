@@ -166,7 +166,7 @@ async def test_create_and_open_check_the_layout(store: Store) -> None:
     await Substantial._create(store)
     await Substantial._create(store)
     await Substantial._open(store)
-    assert await value(store, "substantial.json") == b'{"layout":3,"encoding":"protobuf"}'
+    assert await value(store, "substantial.json") == b'{"layout":4,"encoding":"protobuf"}'
     # A namespace of the layout before, with its partitions: drained by the version that wrote
     # it, never opened by this one.
     old = MemoryStore("worker-layout-1")

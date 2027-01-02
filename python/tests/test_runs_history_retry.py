@@ -29,7 +29,7 @@ async def waiter(c: s.Context, mode: str) -> str:
     return mode
 
 
-@s.workflow(name="tagged", version=2)
+@s.workflow(name="tagged")
 async def tagged(c: s.Context) -> None:
     await c.receive("go")
 
@@ -56,14 +56,13 @@ async def test_runs_lists_the_live_runs_and_what_they_wait_on(env: s.testing.Env
         assert runs["pending"] == s.RunInfo(
             chain="pending",
             run="pending",
-            version=None,
             due_at=T0 + s.minutes(1),
             waiting_on="start",
         )
         assert (runs["sleep"].waiting_on, runs["sleep"].due_at) == ("time", T0 + s.days(1))
         assert (runs["receive"].waiting_on, runs["receive"].due_at) == ("message", None)
         assert (runs["nudged"].waiting_on, runs["nudged"].due_at) == ("inbox", T0 + s.minutes(1))
-        assert (await listed(env, tagged))["tagged"].version == 2
+        assert set(await listed(env, tagged)) == {"tagged"}
 
 
 async def test_runs_can_be_left_early(env: s.testing.Env, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -50,7 +50,7 @@ def test_invalid_machines_answer_every_call_with_their_error() -> None:
 def config() -> agent.AgentConfig:
     return agent.AgentConfig(
         worker="w",
-        workflows=[agent.Served(name="w", unversioned=True, linger_ms=0)],
+        workflows=[agent.Served(name="w", linger_ms=0)],
         concurrency=1,
         lingering=0,
         claim_ttl_ms=30_000,

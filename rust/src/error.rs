@@ -4,11 +4,12 @@ use crate::proto::layout::v1 as layout;
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 /// The hint a divergence from the history carries; the core records the failure without it.
-pub(crate) const NEW_VERSION: &str = "an incompatible change needs a new version (version=)";
+pub(crate) const REPLAY_HINT: &str =
+    "restore replay-compatible code, then hand off to a named workflow";
 
-fn version_hint(error: &Failure) -> String {
+fn replay_hint(error: &Failure) -> String {
     if error.kind == "NonDeterminism" {
-        format!("; {NEW_VERSION}")
+        format!("; {REPLAY_HINT}")
     } else {
         String::new()
     }
@@ -65,7 +66,7 @@ impl From<Failure> for layout::Failure {
     }
 }
 
-// § rabbgjpb2@vpqwf
+// § rabbgjpb2@5h9tp
 /// The errors of I-20 the host raises so far, and the host's own failures around the core.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -133,7 +134,7 @@ pub enum Error {
     /// No such chain: it never existed, or it ended and its retention passed.
     #[error("no chain {chain}")]
     RunNotFound { chain: String },
-    #[error("id {id} is taken by another workflow, version or input")]
+    #[error("id {id} is taken by another workflow or input")]
     RunExists { id: String },
     /// `Run::snapshot` of a chain that a worker runs, or `Substantial::import` onto one that a worker
     /// holds, `chain` or a child it waits on.
@@ -145,7 +146,7 @@ pub enum Error {
     ImportRefused(Box<crate::client::Apart>),
     /// The run ended failed or cancelled. `cause` is the `StepFailed` cause of the step that
     /// failed it, else `None`; both boxed, so that every `Result` stays small.
-    #[error("run {run} {status}: {error}{}", version_hint(.error))]
+    #[error("run {run} {status}: {error}{}", replay_hint(.error))]
     RunFailed {
         run: String,
         status: crate::client::RunStatus,
@@ -236,10 +237,8 @@ impl Error {
             },
             Error::ContinuedAsNew(c) => Error::ContinuedAsNew(Continuation {
                 workflow: c.workflow.clone(),
-                version: c.version,
                 input: c.input.clone(),
                 state: c.state.clone(),
-                highest: c.highest,
             }),
             Error::NonDeterminism(m) => Error::NonDeterminism(m.clone()),
             Error::RunEnded { run, status } => Error::RunEnded {
@@ -368,12 +367,8 @@ fn block_hint(blocked: &Option<Box<Failure>>) -> String {
 #[derive(Debug)]
 pub struct Continuation {
     pub(crate) workflow: Option<String>,
-    /// The version of `workflow`, given only with it.
-    pub(crate) version: Option<u32>,
     pub(crate) input: Vec<u8>,
     pub(crate) state: Option<Vec<u8>>,
-    /// Without `workflow`: into the highest version of the run's workflow the worker serves.
-    pub(crate) highest: bool,
 }
 
 /// `<what> is <size> bytes, over the limit of <limit> bytes`, as the core refuses a value.

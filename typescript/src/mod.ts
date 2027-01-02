@@ -25,7 +25,6 @@ export {
 export type {
   Context,
   ContinueOptions,
-  LoopOptions,
   PollOptions,
   ReceiveOptions,
   WaitOptions,

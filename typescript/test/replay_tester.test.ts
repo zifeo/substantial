@@ -85,7 +85,7 @@ test("new code replays recorded runs and writes nothing to them", async () => {
   const attempts = replayedRan.n;
   assert.equal(attempts, 0, "no step ran");
   // § end awhhtbr5n.b
-  // § awhhtbr5n.d@g4b2x
+  // § awhhtbr5n.d@70rjf
   assert.deepEqual(await keys(source), before, "the source is as it was");
   await sub.close();
 });
@@ -94,7 +94,7 @@ test("a replay names runs its workflows serve", async () => {
   const url = `memory://replay-${token()}`;
   const sub = await Substantial.create(url);
   await sub.start(quick(), undefined, { id: "c" });
-  // § awhhtbr5n.c@sc8ex
+  // § awhhtbr5n.e@4589t
   const refused = async (runs: string[], code: s.Workflow[], url_ = url) => {
     try {
       await s.testing.replay(url_, code, { runs });
@@ -106,8 +106,6 @@ test("a replay names runs its workflows serve", async () => {
   assert.ok((await refused([], [quick()])) instanceof InvalidArgument);
   assert.ok((await refused(["nope"], [quick()])) instanceof RunNotFound);
   assert.ok((await refused(["c"], [actor()])) instanceof InvalidArgument);
-  const v2 = workflow("quick", async () => 1, { version: 2 });
-  assert.ok((await refused(["c"], [v2])) instanceof InvalidArgument);
   const missing = `memory://replay-${token()}`;
   assert.ok((await refused(["c"], [quick()], missing)) instanceof LayoutError);
   const replayed = await s.testing.replay(url, [quick()], { runs: ["c"] });

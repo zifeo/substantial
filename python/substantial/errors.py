@@ -48,7 +48,7 @@ def _object(type_: str, details: Any) -> dict[str, Any] | None:
     raise ProtocolError(f"{type_} with details {details!r}, not an object")
 
 
-# § rabbgjpb2@n65ez
+# § rabbgjpb2@crcjy
 class SubstantialError(Exception):
     """The base of every error Substantial raises, control flow excepted."""
 
@@ -101,7 +101,7 @@ class Blocking(Exception):
         self.failure = failure
 
 
-# § b7wsejcvb.a@q00zf
+# § b7wsejcvb.a@212e1
 class Control(BaseException):
     """Control flow of Substantial: catch it by name only, never with a bare `except:`."""
 
@@ -128,18 +128,13 @@ class ContinuedAsNew(Control):
     def __init__(
         self,
         workflow: str | None,
-        version: int | None,
         input: bytes,
         state: bytes | None = None,
-        highest: bool = False,
     ) -> None:
         super().__init__("continued as new")
         self.workflow = workflow
-        self.version = version
         self.input = input
         self.state = state
-        # Into the highest version of its workflow the worker serves, for a loop that upgrades.
-        self.highest = highest
         # § end b7wsejcvb.a
 
 
@@ -168,7 +163,7 @@ class ValueTooLarge(SubstantialError):
 
 
 # The hint a divergence from the history carries; the core records the failure without it.
-NEW_VERSION = "an incompatible change needs a new version (version=)"
+REPLAY_HINT = "restore replay-compatible code, then hand off to a named workflow"
 
 
 class RunFailed(SubstantialError):
@@ -176,7 +171,7 @@ class RunFailed(SubstantialError):
     `StepFailed.cause` of the step that failed it, else None."""
 
     def __init__(self, run: str, status: str, error: Failure, cause: Failure | None) -> None:
-        hint = f"; {NEW_VERSION}" if error.type == "NonDeterminism" else ""
+        hint = f"; {REPLAY_HINT}" if error.type == "NonDeterminism" else ""
         super().__init__(f"run {run} {status}: {error}{hint}")
         self.run = run
         self.status = status
@@ -206,7 +201,7 @@ class NotInWorkflow(SubstantialError):
 
 class RunExists(SubstantialError):
     def __init__(self, id: str) -> None:
-        super().__init__(f"id {id} is taken by another workflow, version or input")
+        super().__init__(f"id {id} is taken by another workflow or input")
         self.id = id
 
 

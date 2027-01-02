@@ -112,7 +112,7 @@ async def test_a_start_while_the_run_is_kept_raises_run_exists(env: s.testing.En
         with pytest.raises(s.RunExists) as e:
             await env.start(quick, {"other": True}, id="q")
         assert e.value.id == "q"
-        assert str(e.value) == "id q is taken by another workflow, version or input"
+        assert str(e.value) == "id q is taken by another workflow or input"
 
 
 async def test_the_id_starts_a_new_run_once_its_retention_passed(env: s.testing.Env) -> None:
@@ -315,10 +315,10 @@ async def test_a_run_that_took_its_parent_s_id_adopting_its_ended_child_gets_its
             await parent.status()
         assert await env.run(late, "k4").result() == 4
     async with env.worker([returning(True), late], preset="script"):
-        # § svx76xx41@4gs1m
+        # § bb200vtkr@3dfj6
         again = await env.start(returning(True), id="p4")
         assert await again.result() == 4
-        # § end svx76xx41
+        # § end bb200vtkr
 
 
 @s.workflow
@@ -412,23 +412,22 @@ async def test_a_retry_of_a_removed_chain_raises_run_not_found(env: s.testing.En
         assert e.value.chain == "f"
 
 
-def retried(version: int, steps: list[int], refuse: list[bool]) -> s.Workflow[..., int]:
-    """Version 1 counts the runs of its step, then fails while `refuse` is set; version 2
-    ends."""
+def retried(name: str, steps: list[int], refuse: list[bool]) -> s.Workflow[..., int]:
+    """Only the retried workflow counts steps and can fail."""
 
     async def count() -> int:
         steps[0] += 1
         return steps[0]
 
     async def run(c: s.Context) -> int:
-        if version == 2:
+        if name == "other":
             return 0
         n = await c.step("count", count)
         if refuse[0]:
             raise s.Fail("Refused", "not today")
         return n
 
-    return s.Workflow(run, name="retried", version=version, retention=1)
+    return s.Workflow(run, name=name, retention=1)
 
 
 async def test_a_failed_run_is_kept_until_its_retry_holds_its_history(
@@ -438,22 +437,22 @@ async def test_a_failed_run_is_kept_until_its_retry_holds_its_history(
 
     # The retry's entry, due while no worker takes it, keeps the environment from skipping
     # scans: the service preset and a long `max_idle` keep them few.
-    def worker(version: int) -> s.Worker:
-        return env.worker([retried(version, steps, refuse)], preset="service", max_idle=s.hours(1))
+    def worker(name: str) -> s.Worker:
+        return env.worker([retried(name, steps, refuse)], preset="service", max_idle=s.hours(1))
 
-    run = await env.start(retried(1, steps, refuse), id="f")
-    async with worker(1):
+    run = await env.start(retried("retried", steps, refuse), id="f")
+    async with worker("retried"):
         with pytest.raises(s.RunFailed):
             await run.result()
     refuse[0] = False
     await run.retry()
-    # Serves the name, but not the retry's version, which waits.
-    async with worker(2):
+    # Only the unrelated worker is running. The retry waits.
+    async with worker("other"):
         # The failed run's retention passed: its archive expired, its history is in the retry's
         # head.
         await env.advance(s.days(2))
         assert keys(env, "archives/") == []
-        async with worker(1):
+        async with worker("retried"):
             assert await run.result() == 1, "the recorded step, from the retry's head"
     assert steps[0] == 1
 

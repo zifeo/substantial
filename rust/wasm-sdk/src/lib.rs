@@ -69,10 +69,8 @@ pub use context::{
     Context, Log, Receive, SendFromWorkflow, Step, WaitUntil, charge, heartbeat, step_key,
 };
 pub use error::{Error, Failure, Raised, Result, RunStatus};
-pub use iterate::Iterate;
 pub use messages::Handlers;
 pub use poll::Poll;
-pub use schedule::Schedule;
 pub use var::Var;
 pub use workflow::{AsWorkflow, Workflow};
 // § one .:c7aw13gws@sjxkd

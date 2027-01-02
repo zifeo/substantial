@@ -31,13 +31,12 @@ pub use child::{ChainResult, Child, SendFromWorkflow, StartChild};
 #[cfg(feature = "wasm-runner")]
 pub(crate) use context::Receipt;
 pub use context::{Context, Receive, WaitUntil};
-pub use iterate::Iterate;
 pub use log::Log;
 pub use messages::Handlers;
 #[cfg(feature = "wasm-runner")]
 pub(crate) use messages::message_decode;
 pub use poll::Poll;
-pub use schedule::{Cron, Schedule};
+pub use schedule::Cron;
 pub(crate) use step::{LiveAttempt, with_attempt};
 pub use step::{Step, charge, heartbeat, step_key};
 #[cfg(feature = "script-runner")]
@@ -74,7 +73,6 @@ pub(crate) fn with_context<F: Future>(c: Context, future: F) -> impl Future<Outp
 /// A workflow: a name and an async function of a context and a JSON input, whose result is an `O`.
 pub struct Workflow<O> {
     name: String,
-    version: Option<u32>,
     step_timeout: Option<Duration>,
     heartbeat_timeout: Option<Duration>,
     retention: Option<u32>,
@@ -88,7 +86,6 @@ impl<O> Clone for Workflow<O> {
     fn clone(&self) -> Self {
         Self {
             name: self.name.clone(),
-            version: self.version,
             step_timeout: self.step_timeout,
             heartbeat_timeout: self.heartbeat_timeout,
             retention: self.retention,
@@ -113,7 +110,7 @@ impl<O: Serialize + Send + 'static> Workflow<O> {
         F: Fn(Context, I) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<O>> + Send + 'static,
     {
-        // § px8dv58y7.a@x603a
+        // § px8dv58y7.a@rqmp6
         if let Err(e) = crate::names::check_key("workflow name", name) {
             panic!("{e}");
         }
@@ -128,7 +125,6 @@ impl<O: Serialize + Send + 'static> Workflow<O> {
         };
         Self {
             name: name.to_owned(),
-            version: None,
             step_timeout: None,
             heartbeat_timeout: None,
             retention: None,
@@ -154,12 +150,6 @@ impl<O: Serialize + Send + 'static> Workflow<O> {
 }
 
 impl<O> Workflow<O> {
-    /// Serves only the runs started with this version, beside other versions of the same name.
-    pub fn with_version(mut self, version: u32) -> Self {
-        self.version = Some(version);
-        self
-    }
-
     fn timeout(&self, setting: &str, timeout: Duration) -> Duration {
         // § b60bm4szk.a@vpt6j
         let ms = crate::shared::call_millis(timeout)
@@ -219,10 +209,6 @@ impl<O> Workflow<O> {
         &self.name
     }
 
-    pub fn version(&self) -> Option<u32> {
-        self.version
-    }
-
     pub fn step_timeout(&self) -> Option<Duration> {
         self.step_timeout
     }
@@ -247,7 +233,6 @@ impl<O> Workflow<O> {
     pub fn untyped(&self) -> Untyped {
         Workflow {
             name: self.name.clone(),
-            version: self.version,
             step_timeout: self.step_timeout,
             heartbeat_timeout: self.heartbeat_timeout,
             retention: self.retention,
@@ -263,68 +248,41 @@ impl<O> Workflow<O> {
     }
 }
 
-/// The workflows a worker serves, by name and version.
+/// The workflows a worker serves, by name.
 #[derive(Clone, Default)]
-pub(crate) struct Workflows(Arc<HashMap<(String, Option<u32>), Untyped>>);
+pub(crate) struct Workflows(Arc<HashMap<String, Untyped>>);
 
 impl Workflows {
     pub(crate) fn new(workflows: Vec<Untyped>) -> Result<Self> {
         let mut map = HashMap::new();
         for w in workflows {
+            // § e4japq2nk@3h0zd
             let name = w.name.clone();
             crate::names::check_key("workflow name", &name)?;
-            let version = w.version;
-            if map.insert((name.clone(), version), w).is_some() {
-                return Err(Error::ConfigError(format!(
-                    "workflow {name:?} version {version:?} given twice"
-                )));
+            if map.insert(name.clone(), w).is_some() {
+                return Err(Error::ConfigError(format!("workflow {name:?} given twice")));
             }
+            // § end e4japq2nk
         }
         if map.is_empty() {
             return Err(Error::ConfigError(
                 "a worker needs at least one workflow".into(),
             ));
         }
-        // The core keeps one retention per name.
-        let mut retentions: HashMap<&str, Option<u32>> = HashMap::new();
-        for ((name, _), w) in &map {
+        for (name, w) in &map {
             if let Some(r) = w.retention {
                 check_retention(r, &format!("the retention of workflow {name:?}"))?;
-            }
-            // § one pnctq6tx8.a@e0ek6
-            if *retentions.entry(name).or_insert(w.retention) != w.retention {
-                return Err(Error::ConfigError(format!(
-                    "the versions of workflow {name:?} give different retentions"
-                )));
-            }
-        }
-        // The core keeps one linger per name.
-        let mut lingers: HashMap<&str, Option<Duration>> = HashMap::new();
-        for ((name, _), w) in &map {
-            // § one q6qn4p3r6.a@svge5
-            if *lingers.entry(name).or_insert(w.linger) != w.linger {
-                return Err(Error::ConfigError(format!(
-                    "the versions of workflow {name:?} give different lingers"
-                )));
             }
         }
         Ok(Self(Arc::new(map)))
     }
 
-    /// The retention the workflows of `name` give, the same for all its versions.
     pub(crate) fn retention(&self, name: &str) -> Option<u32> {
-        self.0
-            .iter()
-            .find(|((n, _), _)| n == name)
-            .and_then(|(_, w)| w.retention)
+        self.0.get(name).and_then(|w| w.retention)
     }
 
-    /// The linger the workflows of `name` give, the same for all its versions.
     pub(crate) fn linger(&self, name: &str) -> Option<Duration> {
-        self.0
-            .iter()
-            .find(|((n, _), _)| n == name)
-            .and_then(|(_, w)| w.linger)
+        self.0.get(name).and_then(|w| w.linger)
     }
 
     /// The retentions the workflows give, those that give one.
@@ -332,15 +290,13 @@ impl Workflows {
         self.0.values().filter_map(|w| w.retention)
     }
 
-    // § one pjrbw31h4@re2tt
-    pub(crate) fn get(&self, name: &str, version: Option<u32>) -> Option<&Untyped> {
-        self.0.get(&(name.to_owned(), version))
+    // § one e4japq2nk@85yrt
+    pub(crate) fn get(&self, name: &str) -> Option<&Untyped> {
+        self.0.get(name)
     }
 
-    pub(crate) fn keys(&self) -> impl Iterator<Item = (&str, Option<u32>)> {
-        self.0
-            .keys()
-            .map(|(name, version)| (name.as_str(), *version))
+    pub(crate) fn keys(&self) -> impl Iterator<Item = &str> {
+        self.0.keys().map(String::as_str)
     }
 }
 

@@ -95,7 +95,7 @@ async fn a_job_started_beside_its_worker_reads_no_head_and_resumes_its_parent() 
         .map(|op| op.key.clone())
         .collect();
     // The client's result reads the parent's head once it ends.
-    // § one zt6k8eyhy.a@kbb5m, zt6k8eyhy.b@z68te
+    // § one zt6k8eyhy.c@m3qpn, zt6k8eyhy.b@z68te
     assert!(
         heads_read.iter().all(|k| k == "runs/p1"),
         "heads read: {heads_read:?}"
@@ -414,7 +414,7 @@ async fn a_lingering_run_whose_head_another_writer_changed_is_read_again() {
 
 #[tokio::test]
 async fn linger_settings_are_checked_where_the_worker_starts() {
-    // § q6qn4p3r6@897eg
+    // § q6qn4p3r6@mr4g4
     let sub = internal::create(counted()).await.unwrap();
     let starts = starts();
     let lingers = waiter(starts.clone(), Duration::from_secs(1));
@@ -435,10 +435,10 @@ async fn linger_settings_are_checked_where_the_worker_starts() {
         matches!(refused, Some(Error::ConfigError(_))),
         "{refused:?}"
     );
-    let other = waiter(starts.clone(), Duration::from_secs(2)).with_version(2);
-    let refused = script(&sub, (lingers.with_version(1), other)).start().err();
+    let other = waiter(starts.clone(), Duration::from_secs(2));
+    let refused = script(&sub, (lingers, other)).start().err();
     assert!(
-        matches!(&refused, Some(Error::ConfigError(m)) if m.contains("different lingers")),
+        matches!(&refused, Some(Error::ConfigError(m)) if m.contains("given twice")),
         "{refused:?}"
     );
     let refused = script(&sub, kid()).set("linger", "-1s").start().err();

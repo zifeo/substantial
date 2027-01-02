@@ -15,7 +15,7 @@ from typing import Any
 from substantial._proto import layout, run, unicode
 from substantial.clock import Clock
 from substantial.errors import (
-    NEW_VERSION,
+    REPLAY_HINT,
     Blocking,
     Cancelled,
     CoreError,
@@ -167,7 +167,7 @@ class Shared:
         try:
             called = self.machine.call(call, self.clock.now())
         except NonDeterminism as e:
-            self.diverged = f"{e}; {NEW_VERSION}"
+            self.diverged = f"{e}; {REPLAY_HINT}"
             self.waits = []
             raise NonDeterminism(self.diverged) from None
         except CoreError as e:
@@ -175,7 +175,7 @@ class Shared:
                 if call.WhichOneof("call") not in _NAMED:
                     self.fail_code(Failure("InvalidArgument", e.message))
                 raise InvalidArgument(e.message) from None
-            # § vkpvtd54g.a@4v41c
+            # § vkpvtd54g.a@myy52
             if e.kind == "ENDED":
                 self.ended_by_core = True
                 self.waits = []
@@ -210,7 +210,7 @@ class Shared:
     ) -> asyncio.Future:
         """Makes a call and returns the future of its value: at once, or by a later `resolve`.
         A pending wait is satisfied once `predicate` holds."""
-        # § wv67rmrjm@wyv8m
+        # § wv67rmrjm@gpegx
         called = self.call(call)
         which = called.WhichOneof("called")
         if spec is not None:
@@ -279,7 +279,7 @@ class Shared:
         """Binds `handler` to `names`: the messages consumed so far first, then each new one. With
         `counts`, they stay unread: a compression carries those no `receive` took."""
         past = self.expect(run.Call(bind=run.Call.Bind(names=names, counts=counts)), "messages")
-        # § aeby9bgqd@zsa55
+        # § aeby9bgqd@8h3t8
         try:
             for m in past.messages:
                 handler(m)

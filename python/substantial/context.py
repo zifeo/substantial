@@ -75,12 +75,6 @@ def _decode_none(_: layout.Value | None) -> None:
     return None
 
 
-def _upgrade(upgrade: object) -> bool:
-    if not isinstance(upgrade, bool):
-        raise InvalidArgument(f"upgrade is a bool, not {upgrade!r}")
-    return upgrade
-
-
 class Context:
     """The context a workflow's code calls, its first argument."""
 
@@ -191,12 +185,11 @@ class Context:
                 return None
             await self.sleep(min(every, left))
 
-    def schedule(self, *, upgrade: bool = False) -> AsyncIterator[datetime]:
+    def schedule(self) -> AsyncIterator[datetime]:
         """`async for at in c.schedule()`: each fire time of the schedule `sub.schedule`
         configures, the workflow's one `iterate`; fires missed while no worker ran come oldest
-        first, at most `backfill` of them. With `upgrade`, the loop continues into the highest
-        version of its workflow the worker serves, as `iterate` does."""
-        return schedule.schedule(self, _upgrade(upgrade))
+        first, at most `backfill` of them."""
+        return schedule.schedule(self)
 
     def now(self) -> asyncio.Future[datetime]:
         """The time, UTC, recorded."""
@@ -387,11 +380,9 @@ class Context:
         passed first."""
         return child.chain_result(self._shared, chain, timeout)
 
-    def iterate[S](self, init: S, *, upgrade: bool = False) -> iterate.Iteration:
-        """`async for s in c.iterate(State())`: compresses at each boundary past the threshold.
-        With `upgrade`, it also continues at a boundary into the highest version of its workflow
-        the worker serves once that is higher than the run's."""
-        return iterate.Iteration(self._shared, init, _upgrade(upgrade))
+    def iterate[S](self, init: S) -> iterate.Iteration:
+        """`async for s in c.iterate(State())`: compresses at each boundary past the threshold."""
+        return iterate.Iteration(self._shared, init)
 
     async def continue_as_new(
         self, input: dict[str, Any] | None, *, workflow: Workflow[..., Any] | None = None
@@ -401,12 +392,12 @@ class Context:
         # § aaev3rs1q.b@x1vcp
         data = child.input_object(input)
         # § end aaev3rs1q.b
-        # § gjnefe4w6@rpqjh
+        # § w5516her5@a5cy0
         if workflow is None:
-            raise ContinuedAsNew(None, None, data)
+            raise ContinuedAsNew(None, data)
         if not isinstance(workflow, Workflow):
             raise InvalidArgument(f"continue_as_new takes a workflow, not {workflow!r}")
-        raise ContinuedAsNew(workflow.name, workflow.version, data)
+        raise ContinuedAsNew(workflow.name, data)
 
     async def cancel(self, reason: str) -> None:
         """Ends the run cancelled; it does not return."""

@@ -129,7 +129,7 @@ async fn a_replay_names_runs_its_workflows_serve() {
     let url = format!("memory://replay-{}", hex::encode(rand::random::<[u8; 8]>()));
     let sub = Substantial::create(url.as_str()).await.unwrap();
     sub.start(quick(), ()).id("c").await.unwrap();
-    // § awhhtbr5n.c@e3fq7
+    // § awhhtbr5n.e@2a5nq
     let none: [&str; 0] = [];
     assert!(matches!(
         replay(&url, quick()).runs(none).await,
@@ -141,10 +141,6 @@ async fn a_replay_names_runs_its_workflows_serve() {
     ));
     assert!(matches!(
         replay(&url, actor()).runs(["c"]).await,
-        Err(Error::InvalidArgument(_))
-    ));
-    assert!(matches!(
-        replay(&url, quick().with_version(2)).runs(["c"]).await,
         Err(Error::InvalidArgument(_))
     ));
     let missing = format!("memory://replay-{}", hex::encode(rand::random::<[u8; 8]>()));
