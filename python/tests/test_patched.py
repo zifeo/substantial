@@ -1,4 +1,4 @@
-"""`c.patched(id)`: new code branches on a patch without a new version, its answer recorded. The
+"""`c.patched(id)` keeps the first answer for that ID across messages in the same run. The
 TypeScript and Rust hosts port these tests under the same names."""
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ T0 = datetime(2030, 1, 7, 9, 0, tzinfo=UTC)
 
 
 def patching(patched: bool) -> s.Workflow[..., list[bool]]:
-    """Waits for `a`, steps, waits for `b`; patched, it asks for a patch after each wait."""
+    """Ask again after the wait, alongside an ID the run has never seen."""
 
     @s.workflow(name="patching")
     async def code(c: s.Context) -> list[bool]:
@@ -24,6 +24,7 @@ def patching(patched: bool) -> s.Workflow[..., list[bool]]:
         await c.step("x", lambda: 1)
         await c.receive("b")
         if patched:
+            seen.append(c.patched("fix-1"))
             seen.append(c.patched("fix-2"))
         return seen
 
@@ -42,9 +43,11 @@ async def test_a_patch_is_true_live_and_on_replay_and_false_in_an_older_history(
             await env.settle()
             for run in (older, newer):
                 await run.send("b")
-            # § hbsrjm0w2@9jq9g
-            assert await older.result() == [False, True], "past its point, then live"
-            assert await newer.result() == [True, True], "recorded, then live"
+            # § hbsrjm0w2@nepeb
+            assert await older.result() == [False, False, True], "old branch twice, then a fresh ID"
+            assert await newer.result() == [True, True, True], (
+                "recorded branch twice, then a fresh ID"
+            )
             patches = [e.data for e in await newer.history() if e.kind == "patched"]
             assert patches == [{"id": "fix-1"}, {"id": "fix-2"}]
             # § end hbsrjm0w2

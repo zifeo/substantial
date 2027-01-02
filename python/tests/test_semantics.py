@@ -1,4 +1,4 @@
-"""Time, step keys, handlers, waits, sends, cancellation from inside, publishing and versions, end
+"""Time, step keys, handlers, waits, sends, cancellation from inside, publishing and routing, end
 to end."""
 
 from __future__ import annotations
@@ -355,38 +355,39 @@ async def test_a_published_value_is_read_while_its_run_waits(store: Store) -> No
         assert await run.result(timeout=LONG) == 2
 
 
-def versioned(version: int | None):
-    @workflow(name="versioned", version=version)
+def named(name: str):
+    @workflow(name=name)
     async def code(c: Context) -> str:
-        return "none" if version is None else f"v{version}"
+        return name
 
     return code
 
 
-async def test_runs_are_replayed_by_the_code_of_their_version(store: Store) -> None:
+async def test_runs_are_replayed_by_the_code_of_their_name(store: Store) -> None:
     from substantial import ConfigError
 
     sub = await Substantial._create(store)
     with pytest.raises(ConfigError):
-        script(sub, [versioned(None), versioned(2), versioned(2)])
-    none = await sub.start(versioned(None))
-    async with script(sub, [versioned(1)]):
-        one = await sub.start(versioned(1))
-        assert await one.result(timeout=LONG) == "v1"
+        script(sub, [named("shipments"), named("returns"), named("returns")])
+    shipments = await sub.start(named("shipments"))
+    async with script(sub, [named("orders")]):
+        orders = await sub.start(named("orders"))
+        assert await orders.result(timeout=LONG) == "orders"
         await asyncio.sleep(0.3)
-        assert await none.status() == RunStatus.PENDING, "a version-only worker leaves it"
-    async with script(sub, [versioned(None), versioned(1)]):
-        two = await sub.start(versioned(2))
-        assert await none.result(timeout=LONG) == "none"
+        assert await shipments.status() == RunStatus.PENDING, (
+            "a worker serving another name leaves it"
+        )
+    async with script(sub, [named("shipments"), named("orders")]):
+        returns = await sub.start(named("returns"))
+        assert await shipments.result(timeout=LONG) == "shipments"
         await asyncio.sleep(0.3)
-        assert await two.status() == RunStatus.PENDING
-        async with script(sub, [versioned(None), versioned(1), versioned(2)]):
-            assert await two.result(timeout=LONG) == "v2"
+        assert await returns.status() == RunStatus.PENDING
+        async with script(sub, [named("shipments"), named("orders"), named("returns")]):
+            assert await returns.result(timeout=LONG) == "returns"
 
 
 def changed(first: bool):
-    """Version 1 steps then waits for `go`, version 2 waits for `go` then steps: the same name, no
-    version. Waiting on a message keeps the run suspended until the test sends it."""
+    """Swap the step and the wait under one name to force a replay mismatch."""
 
     async def one() -> int:
         return 1
@@ -420,7 +421,7 @@ async def test_an_incompatible_change_blocks_the_run_until_the_code_is_rolled_ba
     backoff = {"blocked_initial": timedelta(milliseconds=50), "blocked_max": timedelta(seconds=0.2)}
     async with script(sub, [changed(False)], **backoff):
         await run.send("go", "now")
-        # § rbwstdetg@0s9e5
+        # § rbwstdetg@z807y
         error = await blocked_with(sub, run)
     assert error.type == "NonDeterminism", error
     async with script(sub, [changed(True)]):

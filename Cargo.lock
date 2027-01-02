@@ -1413,7 +1413,7 @@ dependencies = [
 
 [[package]]
 name = "guestbox"
-version = "0.8.2"
+version = "0.9.0"
 dependencies = [
  "cpu-time",
  "guestbox-javascript",
@@ -1429,7 +1429,7 @@ dependencies = [
 
 [[package]]
 name = "guestbox-fs"
-version = "0.8.2"
+version = "0.9.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1446,19 +1446,19 @@ dependencies = [
 
 [[package]]
 name = "guestbox-javascript"
-version = "0.8.2"
+version = "0.9.0"
 
 [[package]]
 name = "guestbox-luau"
-version = "0.8.2"
+version = "0.9.0"
 
 [[package]]
 name = "guestbox-python"
-version = "0.8.2"
+version = "0.9.0"
 
 [[package]]
 name = "guestbox-shell"
-version = "0.8.2"
+version = "0.9.0"
 
 [[package]]
 name = "h2"
@@ -2989,7 +2989,7 @@ dependencies = [
 
 [[package]]
 name = "substantial"
-version = "0.8.2"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "aws-credential-types",
@@ -3036,7 +3036,7 @@ dependencies = [
 
 [[package]]
 name = "substantial-macros"
-version = "0.8.2"
+version = "0.9.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3045,7 +3045,7 @@ dependencies = [
 
 [[package]]
 name = "substantial-wasm-sdk"
-version = "0.8.2"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "chrono",

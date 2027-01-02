@@ -8,7 +8,9 @@ Release notes are also published on [GitHub Releases](https://github.com/zifeo/s
 
 ## [Unreleased]
 
-## [0.8.2] - 2027-01-01
+## [0.9.0] - 2027-01-02
+
+Substantial 0.9.0 routes workflows by name and adds durable entities. Guestbox gains a shared filesystem for its interpreters. Upgrading requires a fresh namespace and rebuilt WebAssembly workflow components. See [Deploying workflow changes](https://github.com/zifeo/substantial/blob/v0.9.0/README.md#deploying-workflow-changes) before switching workers.
 
 ### Added
 
@@ -22,7 +24,10 @@ Release notes are also published on [GitHub Releases](https://github.com/zifeo/s
 
 ### Changed
 
-- Step names ending in `.undo` are reserved for compensation. For example, a saga that rolls back `charge` records its compensation as `charge.undo`. A user step with that name could collide with the compensation. Check existing workflows before upgrading. Use a distinct name such as `refund` for an independent step and check replay compatibility for open runs. Existing compensation callbacks keep their names.
+- **Breaking change for every namespace.** Workflow names now select the code to run. Storage layout 4 and snapshot format 2 omit the old routing fields. Drain old runs with the previous release or transfer business state explicitly to a fresh namespace. Both `create` and `open` refuse layout 3. Editing the marker alone can route old runs to incompatible code.
+- Remove `version`, `with_version`, `RunInfo.version` and loop or schedule `upgrade` options. Give incompatible workflows different names and use `continue_as_new` for an explicit handoff. Schedule revisions still order configuration changes.
+- Recompile Wasm workflow components for `substantial:wasm@0.2.0`. Child starts, continuations, compression and scheduling use the new signatures. Rust `iterate` and `schedule` now return futures directly. Calls with `.await` stay the same.
+- Step names ending in `.undo` are reserved for compensation. For example, a saga that rolls back `charge` records its compensation as `charge.undo`. A user step with that name could collide with the compensation. Check existing workflows before upgrading. Use a distinct name such as `refund` for an independent step before starting new runs. Existing compensation callbacks keep their names.
 
 ### Fixed
 
@@ -30,7 +35,7 @@ Release notes are also published on [GitHub Releases](https://github.com/zifeo/s
 - The hosts validate patch identifiers separately from step names and reject invalid values before storing them.
 - Fixed edge cases in heartbeat timeouts, compensation arguments and concurrent file store updates.
 
-[0.8.2]: https://github.com/zifeo/substantial/compare/v0.8.1...v0.8.2
+[0.9.0]: https://github.com/zifeo/substantial/compare/v0.8.1...v0.9.0
 
 ## [0.8.1] - 2026-12-30
 

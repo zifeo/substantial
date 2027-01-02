@@ -1,8 +1,8 @@
-// The objects of layout 3, the head layout (docs/interfaces.md). Every object of a namespace but its
+// The objects of layout 4, the head layout (docs/interfaces.md). Every object of a namespace but its
 // marker, substantial.json, and its empty markers is one of these messages in protobuf binary
 // encoding: runs/<id> a Run, a message's due entry a Message. The core alone encodes them, for every
 // host, so the bytes are the same everywhere: no map fields, whose order would vary.
-// § sqbjc1adw@a8q90
+// § sqbjc1adw@rpdbk
 syntax = "proto3";
 
 package substantial.layout.v1;
@@ -51,7 +51,7 @@ message Seen {
 // What a run is: in its head, and in its archive.
 message Start {
   string workflow = 1;
-  optional uint32 version = 2;
+  reserved 2;
   Value input = 3;
   string chain = 4;
   uint64 seq = 5;
@@ -186,7 +186,7 @@ message Child {
   uint64 occurrence = 1;
   string run = 2;
   string workflow = 3;
-  optional uint32 version = 4;
+  reserved 4;
   Value input = 5;
   // The child's budget, given to its start.
   Budget budget = 6;
@@ -282,8 +282,7 @@ message Continued {
   repeated string carried = 6;
   // Ids without their consume time, before layout 1 was released.
   reserved 7;
-  // The next run's version: the run's own when it continues as itself.
-  optional uint32 version = 8;
+  reserved 8;
   repeated Seen seen = 9;
 }
 

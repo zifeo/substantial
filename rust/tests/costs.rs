@@ -439,11 +439,11 @@ async fn client_verbs() {
     again.unwrap();
     // The head exists: read to compare its start, then the due entry again.
     check("start, same id and input again", t, ops(2, 0, 1, 0, 0, 3));
-    // § jbkv4v0we.b@saexm
+    // § jbkv4v0we.f@bjw2r
     let (taken, t) = b.client(b.sub.start(&wf, K { k: 1 }).id("r")).await;
     assert!(matches!(taken, Err(Error::RunExists { .. })), "{taken:?}");
     check("start, id taken: RunExists", t, ops(1, 0, 1, 0, 0, 2));
-    // § end jbkv4v0we.b
+    // § end jbkv4v0we.f
 
     let (status, t) = b.client(run.status()).await;
     assert_eq!(status.unwrap(), RunStatus::Pending);

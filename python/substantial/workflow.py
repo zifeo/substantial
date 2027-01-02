@@ -80,7 +80,7 @@ class Permanent(Exception):
 
 
 class Workflow[**P, R]:
-    """A workflow: a name, an optional version, and an async function of a context and the
+    """A workflow: a name and an async function of a context and the
     fields of a JSON object input."""
 
     def __init__(
@@ -88,7 +88,6 @@ class Workflow[**P, R]:
         fn: Callable[Concatenate[Context, P], Awaitable[R]],
         *,
         name: str | None = None,
-        version: int | None = None,
         step_timeout: timedelta | None = None,
         heartbeat_timeout: timedelta | None = None,
         retention: int | None = None,
@@ -97,8 +96,6 @@ class Workflow[**P, R]:
     ):
         if not inspect.iscoroutinefunction(fn):
             raise InvalidArgument(f"a workflow is an async function, not {fn!r}")
-        if version is not None and (not _is_int(version) or not 0 <= version < _U32):
-            raise InvalidArgument(f"a workflow version is an int in [0, 2**32), not {version!r}")
         if step_timeout is not None and millis(step_timeout) == 0:
             raise InvalidArgument(f"a workflow step_timeout is positive, not {step_timeout}")
         if heartbeat_timeout is not None and millis(heartbeat_timeout) == 0:
@@ -115,7 +112,6 @@ class Workflow[**P, R]:
         self.name: str = check_key(
             "workflow name", getattr(fn, "__name__", None) if name is None else name
         )
-        self.version = version
         # The timeout of its steps without their own, over the worker's `step_timeout`.
         self.step_timeout = step_timeout
         # The heartbeat timeout of its steps without their own; none unless set.
@@ -130,8 +126,7 @@ class Workflow[**P, R]:
         self.__wrapped__ = fn
 
     def __repr__(self) -> str:
-        version = "" if self.version is None else f" version {self.version}"
-        return f"<workflow {self.name}{version}>"
+        return f"<workflow {self.name}>"
 
     async def run(self, c: Context, input_json: bytes) -> bytes:
         """Runs the code on a JSON object input, and encodes its value."""
@@ -160,7 +155,6 @@ class _WorkflowDecorator(Protocol):
 
 class _WorkflowOptions(TypedDict, total=False):
     name: str | None
-    version: int | None
     step_timeout: timedelta | None
     heartbeat_timeout: timedelta | None
     retention: int | None
@@ -179,7 +173,6 @@ def workflow(
     /,
     *,
     name: str | None = None,
-    version: int | None = None,
     step_timeout: timedelta | None = None,
     heartbeat_timeout: timedelta | None = None,
     retention: int | None = None,
@@ -188,12 +181,11 @@ def workflow(
 ) -> Workflow[..., Any] | _WorkflowDecorator:
     """`@workflow`, `@workflow(...)` or `workflow(fn, ...)`."""
 
-    # § cdcy5jsgf@ybr6k
+    # § cdcy5jsgf@brzht
     def declare(f: Callable[..., Awaitable[Any]]) -> Workflow[..., Any]:
         return Workflow(
             f,
             name=name,
-            version=version,
             step_timeout=step_timeout,
             heartbeat_timeout=heartbeat_timeout,
             retention=retention,
@@ -205,52 +197,38 @@ def workflow(
 
 
 class Workflows:
-    """The workflows a worker serves, by name and version."""
+    """The workflows a worker serves, by name."""
 
     def __init__(self, workflows: Iterable[Workflow[..., Any]]) -> None:
-        self.by_key: dict[tuple[str, int | None], Workflow[..., Any]] = {}
+        self.by_name: dict[str, Workflow[..., Any]] = {}
         if isinstance(workflows, str | Workflow) or not isinstance(workflows, Iterable):
             raise ConfigError(f"a worker serves a list of workflows, not {workflows!r}")
         for w in workflows:
             if not isinstance(w, Workflow):
                 raise ConfigError(f"a worker serves workflows, not {w!r}")
             check_key("workflow name", w.name)
-            key = (w.name, w.version)
-            if key in self.by_key:
-                raise ConfigError(f"workflow {w.name!r} version {w.version!r} given twice")
-            self.by_key[key] = w
-        if not self.by_key:
+            # § e4japq2nk@cmn35
+            key = w.name
+            if key in self.by_name:
+                raise ConfigError(f"workflow {w.name!r} given twice")
+            self.by_name[key] = w
+            # § end e4japq2nk
+        if not self.by_name:
             raise ConfigError("a worker needs at least one workflow")
-        # The core keeps one retention per name.
+        self.lingers: dict[str, timedelta | None] = {}
         self.retentions: dict[str, int | None] = {}
-        for (name, _), w in self.by_key.items():
+        for name, w in self.by_name.items():
             if w.retention is not None:
                 check_retention(w.retention, f"the retention of workflow {name!r}")
-            # § one pnctq6tx8.a@dekpz
-            if self.retentions.setdefault(name, w.retention) != w.retention:
-                raise ConfigError(f"the versions of workflow {name!r} give different retentions")
-        # The core keeps one linger per name.
-        self.lingers: dict[str, timedelta | None] = {}
-        for (name, _), w in self.by_key.items():
-            # § one q6qn4p3r6@yne9z
+            self.retentions[name] = w.retention
+            # § one q6qn4p3r6@n6074
             if w.linger is not None and w.linger < timedelta(0):
                 raise ConfigError(f"the linger of workflow {name!r} is negative: {w.linger!r}")
-            # § one q6qn4p3r6.a@f7y06
-            if self.lingers.setdefault(name, w.linger) != w.linger:
-                raise ConfigError(f"the versions of workflow {name!r} give different lingers")
+            self.lingers[name] = w.linger
 
-    # § one pjrbw31h4@zsvz4
-    def get(self, name: str, version: int | None) -> Workflow[..., Any] | None:
-        return self.by_key.get((name, version))
+    # § one e4japq2nk@6ywv2
+    def get(self, name: str) -> Workflow[..., Any] | None:
+        return self.by_name.get(name)
 
-    def served(self) -> list[tuple[str, list[int], bool]]:
-        """Each name served: its versions, and whether its runs without a version are."""
-        names = sorted({name for name, _ in self.by_key})
-        return [
-            (
-                name,
-                sorted(v for n, v in self.by_key if n == name and v is not None),
-                (name, None) in self.by_key,
-            )
-            for name in names
-        ]
+    def served(self) -> list[str]:
+        return sorted(self.by_name)

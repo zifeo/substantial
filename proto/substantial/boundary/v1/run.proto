@@ -77,9 +77,7 @@ message RunInput {
   // The chain's cost as the agent knows it at the open: the last segment's, or the start's, and the
   // requests of this wakeup so far.
   layout.v1.Cost cost = 13;
-  // The highest version of the run's workflow the worker serves, absent if it serves none: where a
-  // continuation with highest goes.
-  optional uint32 highest_version = 14;
+  reserved 14;
   // The agent holds no lease of the run: the machine answers Next.claim before the first step
   // attempt it starts, and a replay that starts none runs without one.
   bool claim = 15;
@@ -118,14 +116,7 @@ message End {
     layout.v1.Value input = 2;
     layout.v1.Value state = 3;
     // The workflow's locals, which no host captures.
-    reserved 4;
-    // The version of workflow, given only with it; absent, its runs without a version. Naming the
-    // run's own workflow with a version continues into that version; with neither, the run
-    // continues as itself, its version kept.
-    optional uint32 version = 5;
-    // Without workflow: continue as itself into the highest version of its workflow the worker
-    // serves (RunInput.highest_version), its own version if the worker serves none.
-    bool highest = 6;
+    reserved 4, 5, 6;
   }
   oneof end {
     layout.v1.Completed completed = 1;
@@ -156,7 +147,7 @@ message Call {
   }
   message Start {
     string workflow = 1;
-    optional uint32 version = 2;
+    reserved 2;
     layout.v1.Value input = 3;
     optional string id = 4;
     // The child's budget: the one c.start was given, else the child workflow's; absent, none.
@@ -182,10 +173,8 @@ message Call {
     string chain = 1;
     optional uint64 timeout_ms = 2;
   }
-  // With highest, also true when the worker serves a version of the run's workflow higher than the
-  // run's (RunInput.highest_version).
   message ShouldContinue {
-    bool highest = 1;
+    reserved 1;
   }
   message SagaBegin {
     // The saga open around this one, if any, whose failure undoes the steps this one ended too.

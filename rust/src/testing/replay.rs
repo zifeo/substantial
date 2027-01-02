@@ -98,7 +98,7 @@ impl Replay {
         same_layout(&*source, target).await?;
         let mut replayed = Vec::new();
         for run in self.runs {
-            // § awhhtbr5n.c@13c3k
+            // § awhhtbr5n.e@2sszh
             let head = head_of(&*source, &run)
                 .await?
                 .ok_or_else(|| Error::RunNotFound { chain: run.clone() })?;
@@ -106,17 +106,14 @@ impl Replay {
                 .start
                 .clone()
                 .ok_or_else(|| Error::LayoutError(format!("runs/{run}: a head without start")))?;
-            let served = self
-                .workflows
-                .iter()
-                .any(|w| w.name() == start.workflow && w.version() == start.version);
+            let served = self.workflows.iter().any(|w| w.name() == start.workflow);
             if !served {
                 return Err(Error::InvalidArgument(format!(
-                    "run {run} is of workflow {:?} version {:?}, which no workflow given serves",
-                    start.workflow, start.version
+                    "run {run} is of workflow {:?}, which no workflow given serves",
+                    start.workflow
                 )));
             }
-            // § end awhhtbr5n.c
+            // § end awhhtbr5n.e
             // A run its chain continued, retried or reset past, or one that ended.
             if head.run != run || ended(&head) {
                 replayed.push(Replayed {
@@ -125,11 +122,11 @@ impl Replay {
                 });
                 continue;
             }
-            // § awhhtbr5n.d@bd7yz
+            // § awhhtbr5n.d@k353m
             // Without its lease, which would hold it for its worker, and its block, which would
             // hold it until its backoff.
             let held = layout::Head {
-                // § one bwqm3kjas@j73gw
+                // § one bwqm3kjas@w64mf
                 lease: None,
                 blocked: None,
                 ..head
@@ -179,7 +176,7 @@ impl Replay {
 
 /// Refuses a source of another layout than the environment's.
 async fn same_layout(source: &dyn Store, target: &dyn Store) -> Result<()> {
-    // § awhhtbr5n.c@za0d1
+    // § awhhtbr5n.e@kgzvr
     let marker = "substantial.json";
     let (theirs, ours) = (get(source, marker).await?, get(target, marker).await?);
     match theirs {

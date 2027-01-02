@@ -78,7 +78,7 @@ impl Tally {
 }
 
 /// Steps with and without arguments, in parallel, a retry, a permanent error, a child, handlers.
-#[workflow(name = "everything", version = 2)]
+#[workflow(name = "everything")]
 async fn everything_v2(c: Context) -> Result<(u32, u32, u32, Vec<String>, String)> {
     let attempt = flaky(2).await?;
     let (x, y) = tokio::try_join!(add(1, 2), add(3, 4))?;
@@ -100,7 +100,7 @@ async fn everything_v2(c: Context) -> Result<(u32, u32, u32, Vec<String>, String
     Ok((attempt, child.result().await?, up, names, refused))
 }
 
-#[workflow(name = "everything", step_timeout = substantial::minutes(1))]
+#[workflow(name = "timed", step_timeout = substantial::minutes(1))]
 async fn everything(c: Context) -> Result<()> {
     Ok(())
 }
@@ -120,7 +120,6 @@ fn a_declared_budget() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn declared_workflows_steps_and_handlers() {
     assert_eq!(everything_v2.workflow().name(), "everything");
-    assert_eq!(everything_v2.workflow().version(), Some(2));
     assert_eq!(everything_v2.workflow().step_timeout(), None);
     let timeout = everything.workflow().step_timeout();
     assert_eq!(timeout, Some(substantial::minutes(1)));
@@ -134,10 +133,10 @@ async fn declared_workflows_steps_and_handlers() {
     run.send("name", "ada").await.unwrap();
     run.send("up", 2).await.unwrap();
     let (attempt, total, up, names, refused) = run.result().timeout(LONG).await.unwrap();
-    // § one a03w2yqkz@h9dhw
+    // § one a03w2yqkz@syg3w
     assert_eq!((attempt, total, up), (2, 10, 3));
     assert_eq!(names, ["ada"]);
-    // § a03w2yqkz.a@8k2mt
+    // § a03w2yqkz.a@14f9n
     assert!(refused.contains("never"), "{refused}");
     assert_eq!(
         ATTEMPTS.load(Ordering::SeqCst),

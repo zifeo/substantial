@@ -109,7 +109,7 @@ pub(super) fn linker(engine: &Engine) -> wasmtime::Result<Linker<StepState>> {
     // Neither resource of the context is ever made in a step.
     context.resource("call", ResourceType::host::<()>(), |_, _| Ok(()))?;
     context.resource("fires", ResourceType::host::<()>(), |_, _| Ok(()))?;
-    // § mry4d64zv.a@r6jkr
+    // § mry4d64zv.a@8g7yx
     for verb in VERBS {
         context.func_new(verb, move |_, _, _, _| {
             wasmtime::bail!("a step called {verb}, a verb of the workflow code")

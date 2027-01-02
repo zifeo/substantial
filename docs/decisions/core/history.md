@@ -4,7 +4,7 @@ A namespace can be shared by workers and clients in all three languages, as ever
 
 ## Replay
 
-A divergence is a change of the code that its runs' histories do not match: failing those runs would end them for good, when rolling the change back or giving it a new version lets them finish, so a divergence blocks the run until then.
+A divergence is a change of the code that its runs' histories do not match: failing those runs would end them for good, when rolling the change back lets them finish, so a divergence blocks the run until then.
 
 **§ <a id="rbwstdetg">rbwstdetg</a> Every call of the code the history already answers returns its recorded outcome, in the order the code makes it, and a call the history does not answer blocks the run with `NonDeterminism`: nothing is recorded, and the run is tried again after a backoff.**
 
@@ -32,7 +32,9 @@ Code that catches every error, as an `except Exception` around a whole workflow 
 
 - (b) ~~The marker holds the layout and the encoding, `{"layout":2,"encoding":"protobuf"}`.~~
 
-- (c) The marker holds the layout and the encoding, `{"layout":3,"encoding":"protobuf"}`.
+- (c) ~~The marker holds the layout and the encoding, `{"layout":3,"encoding":"protobuf"}`.~~
+
+- (d) The namespace marker identifies layout 4 and its encoding as `{"layout":4,"encoding":"protobuf"}`.
 
 **§ <a id="mgfgmd25p">mgfgmd25p</a> `open` refuses a namespace with no marker, and `create` and `open` refuse one of another layout, naming its layout and this one, so nothing migrates a namespace: the version that created it drains it.**
 

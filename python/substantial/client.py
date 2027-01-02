@@ -102,7 +102,6 @@ class RunInfo:
 
     chain: str
     run: str
-    version: int | None
     # Its earliest due time; `None` when it waits on messages alone.
     due_at: datetime | None
     # "start", "time" (a timer or a step's retry backoff), "inbox" (a message arrived, consumed
@@ -139,7 +138,6 @@ def _run_info(info: plan.RunInfo) -> RunInfo:
     return RunInfo(
         chain=info.chain,
         run=info.run,
-        version=info.version if info.HasField("version") else None,
         due_at=_datetime(info.due_at) if info.HasField("due_at") else None,
         waiting_on=waiting_on,
         error=Failure.from_proto(info.blocked.error) if info.HasField("blocked") else None,
@@ -302,42 +300,28 @@ class Substantial:
         `budget`, else its workflow's (I-28): the same id with another budget is `RunExists`.
         With `message`, sends it to the chain once the run is created or found, as `run.send`
         does, and raises as `send` does when it is refused."""
-        return await self._start(workflow, input, id, budget, message, upgrade=False)
-
-    async def _start[R](
-        self,
-        workflow: Workflow[..., R],
-        input: dict[str, Any] | None,
-        id: str | None,
-        budget: Mapping[str, int] | None,
-        message: Message | None,
-        *,
-        upgrade: bool,
-    ) -> Run[R]:
         if not isinstance(workflow, Workflow):
-            # § bxb0ygj7m@va48c
+            # § s5gtea4zg@vvk19
             raise InvalidArgument(f"start takes a workflow, not {workflow!r}")
-        # § h8wg39cct.a@bnfvr
+        # § h8wg39cct.a@3a5se
         data_input = input_object(input)
         # § end h8wg39cct.a
         check_key("workflow name", workflow.name)
         at = self._clock.now()
-        # § cq034wpjp@r84m1
+        # § cq034wpjp@ajgre
         chain = self._ulid(at.ms) if id is None else check_key("run id", id)
         # § end cq034wpjp
         data = plan.StartPlan(
             prefix="",
             workflow=workflow.name,
-            version=workflow.version,
             input=json_value(data_input),
             id=chain,
             now=at,
             budget=effective_budget(budget, workflow),
-            upgrade=upgrade,
         )
         if message is not None:
             data.message.CopyFrom(_start_message(message, self._ulid(at.ms)))
-        reserved = self._reserve(chain, workflow.name, workflow.version)
+        reserved = self._reserve(chain, workflow.name)
         if reserved is not None:
             data.lease.CopyFrom(reserved[1])
         try:
@@ -358,17 +342,6 @@ class Substantial:
             raise RunExists(chain)
         if case == "failed":
             raise StoreError(value.message)
-        if case == "versioned":
-            # § sfzkmddwj@j405v
-            was = value.version if value.HasField("version") else None
-            log.info(
-                "schedule %s runs version %s: it moves to version %s at its next boundary that "
-                "upgrades",
-                chain,
-                was,
-                workflow.version,
-            )
-            # § end sfzkmddwj
         # The worker that took the run replays it from its head, with no scan; a message's due
         # entry is another's, which a scan finds.
         if reserved is None or message is not None:
@@ -382,7 +355,7 @@ class Substantial:
         return handle
 
     async def runs(self, workflow: Workflow[..., Any]) -> AsyncGenerator[RunInfo]:
-        """The live runs of `workflow`, all its versions: pending, waiting on a timer or a retry
+        """The live runs of `workflow`: pending, waiting on a timer or a retry
         backoff, overdue, or waiting on messages. Ended runs are not listed."""
         if not isinstance(workflow, Workflow):
             raise InvalidArgument(f"runs takes a workflow, not {workflow!r}")
@@ -435,8 +408,8 @@ class Substantial:
                     f"{applied}, not {wanted}"
                 )
         # § end ey8zhz0kq.b
-        # § ey8zhz0kq.a@s930w
-        run = await self._start(workflow, None, id, None, None, upgrade=True)
+        # § ey8zhz0kq.a@zxv80
+        run = await self.start(workflow, id=id)
         await run.send("schedule", wanted, id=message_id(wanted))
         # § end ey8zhz0kq.a
         return run
@@ -453,13 +426,11 @@ class Substantial:
     ) -> tuple[str, object]:
         return await run_plan(self._core, self._store, data, read)
 
-    def _reserve(
-        self, chain: str, workflow: str, version: int | None
-    ) -> tuple[Worker, layout.Lease] | None:
+    def _reserve(self, chain: str, workflow: str) -> tuple[Worker, layout.Lease] | None:
         """The first worker of this process that takes the run at once, with the lease its head
         is created with."""
         for worker in list(self._workers):
-            lease = worker._reserve(chain, workflow, version)
+            lease = worker._reserve(chain, workflow)
             if lease is not None:
                 return worker, lease
         return None
@@ -953,7 +924,7 @@ class Run[R]:
         )
         if case == "not_ended":
             return False, value
-        # § hnjtggsx7.a@x47z3
+        # § hnjtggsx7.a@3hqvn
         if case == "no_chain":
             raise self._not_found()
         if case == "failed":

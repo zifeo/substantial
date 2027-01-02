@@ -102,13 +102,13 @@ async def test_checkout_still_replays() -> None:
     runs = [info.run async for info in sub.runs(checkout)]
     replayed = await s.testing.replay(PROD_URL, [checkout], runs=runs, credentials="env")
     diverged = [(r.run, str(r.error)) for r in replayed if r.outcome == "diverged"]
-    assert diverged == [], "give the change a new version (version=)"
+    assert diverged == [], "restore replay-compatible code before handing off"
 ```
 
 - `s.testing.replay(url, workflows, runs=, credentials=)` opens the store at `url` without the probes of `open`, and reads it with gets alone: it writes nothing there. Each run of `runs` is read by its id, a later run's through its pointer to its chain, and its chain's head is copied, without its lease and its block, with a wakeup due now, into an environment of its own, on a clock at the real time.
 - A worker of the environment serving `workflows` replays each run against its history, up to its end: steps the history recorded return their values, and the replay stops at the first thing past the history, a step to run, a timer or a message to record, the end. No step runs, so the code under test may name steps whose effects must never happen twice.
 - Each run gives an `s.testing.Replayed`: `"matched"`, `"diverged"` with `error`, the `NonDeterminism` a worker of this code would meet, or any other error of the code that would block the run, or `"ended"` for a run that had ended, which no worker replays again.
-- Give the chain's live run, `RunInfo.run`: for a chain that continued, its first run's id names a run that ended. A run the store does not hold raises `RunNotFound`; a run of a workflow and version that none of `workflows` serves raises `InvalidArgument`, as a worker would leave it to others; a namespace of another layout raises `LayoutError`.
+- Give the chain's live run, `RunInfo.run`: for a chain that continued, its first run's id names a run that ended. A run the store does not hold raises `RunNotFound`; a run of a workflow that none of `workflows` serves raises `InvalidArgument`, as a worker would leave it to others; a namespace of another layout raises `LayoutError`.
 - A replay checks the history the run has now: a step the new code adds after the last recorded event is never run, so its effect is checked by the other tests.
 
 ## In TypeScript and Rust

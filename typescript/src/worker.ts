@@ -72,8 +72,9 @@ export function agentConfig(
     worker,
     workflows: workflows.served().map(({ retention, linger, ...served }) => ({
       ...served,
+      // § one pnctq6tx8.b@a2g3h
       ...(retention === undefined ? {} : { retention: retentionOf(retention) }),
-      // § one q6qn4p3r6.a@efapm
+      // § one q6qn4p3r6.c@z1p5b
       lingerMs: BigInt((linger ?? s.linger).ms),
     })),
     concurrency: s.concurrency,
@@ -147,25 +148,15 @@ let leaveWorker: (worker: Worker, graceMs: number) => void;
 let workerPending: (worker: Worker) => boolean;
 let drainWorker: (worker: Worker, within: Duration) => void;
 let endedWorker: (worker: Worker) => Promise<void>;
-let reserveOn: (
-  worker: Worker,
-  run: string,
-  workflow: string,
-  version: number | undefined,
-) => layout.Lease | undefined;
+let reserveOn: (worker: Worker, run: string, workflow: string) => layout.Lease | undefined;
 let startedOn: (worker: Worker, run: string, head: Uint8Array, etag: string) => void;
 let unreserveOn: (worker: Worker, run: string) => void;
 
 /** The lease a start of this process creates the run's head with, `undefined` when `worker` does
  * not take the run at once or its loop does not run. It asks the loop's machine at once: in a
  * test environment, the loop runs only while the environment settles. */
-export function reserve(
-  worker: Worker,
-  run: string,
-  workflow: string,
-  version: number | undefined,
-): layout.Lease | undefined {
-  return reserveOn(worker, run, workflow, version);
+export function reserve(worker: Worker, run: string, workflow: string): layout.Lease | undefined {
+  return reserveOn(worker, run, workflow);
 }
 
 /** The head a reserved start created, and the etag its create answered. */
@@ -256,16 +247,16 @@ export class Worker {
 
   static {
     wakeWorker = (worker) => worker.#wake();
-    // § one c46hgkfse@kbxmq
+    // § one c46hgkfse@e1tf6
     wakeWorkerOn = (worker, workflow) => worker.#events.push({ kind: "wakeWorkflow", workflow });
     restartWorker = (worker, incarnation) => worker.#start(incarnation, true);
     leaveWorker = (worker, graceMs) => worker.#leave(graceMs);
     workerPending = (worker) => !worker.#events.empty;
     drainWorker = (worker, within) => worker.#drain(within);
     endedWorker = (worker) => worker.#ended();
-    reserveOn = (worker, run, workflow, version) => {
+    reserveOn = (worker, run, workflow) => {
       const machine = worker.#machine;
-      return machine?.reserve(run, workflow, version, time(worker.#clock.now()));
+      return machine?.reserve(run, workflow, time(worker.#clock.now()));
     };
     startedOn = (worker, run, head, etag) =>
       worker.#events.push({ kind: "started", run, head, etag });

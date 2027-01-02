@@ -369,8 +369,6 @@ mod tests {
             worker: "w".into(),
             workflows: vec![b::Served {
                 name: "w".into(),
-                versions: vec![],
-                unversioned: Some(true),
                 retention: None,
                 linger_ms: Some(0),
             }],

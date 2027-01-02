@@ -45,15 +45,19 @@ The store removes an ended run by the expiry its end writes, in whole days, as S
 
 **§ <a id="pnctq6tx8">pnctq6tx8</a> A `retention`, a worker's or a workflow's, is a whole number of days from 1 to 36,500, and any other raises `ConfigError`.**
 
-- (a) A workflow's `retention` overrides the worker's, and versions of one name that give one worker different retentions raise `ConfigError`.
+- (a) ~~A workflow's `retention` overrides the worker's, and versions of one name that give one worker different retentions raise `ConfigError`.~~
 
 A run that lingers keeps its worker's lease between its wakeups ([nq3jsk76s](core/lifecycle/leases.md#nq3jsk76s)): a wakeup that reaches another worker waits for that lease, so linger pays only where a deployment routes each chain's wakeups to one process. Both presets give `linger` 0 s, today's behaviour, and a `lingering` of 1,000 runs (I-18).
 
+- (b) A workflow's `retention` takes precedence over its worker's.
+
 **§ <a id="q6qn4p3r6">q6qn4p3r6</a> A `linger`, a worker's or a workflow's, is a duration of 0 or more, and `lingering` a whole number of runs of 0 or more; anything else raises `ConfigError`.**
 
-- (a) A workflow's `linger` overrides the worker's, and versions of one name that give one worker different lingers raise `ConfigError`.
+- (a) ~~A workflow's `linger` overrides the worker's, and versions of one name that give one worker different lingers raise `ConfigError`.~~
 
 - (b) A worker given a workflow whose `linger` is positive and a `lingering` of 0 raises `ConfigError`.
+
+- (c) A workflow's `linger` takes precedence over its worker's.
 
 ## Leaving and dying
 

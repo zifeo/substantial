@@ -1,6 +1,6 @@
-// § j67tqxstm@vh340
-// § j67tqxstm.a@8bkr6
-package substantial:wasm@0.1.1;
+// § j67tqxstm@c7jkf
+// § j67tqxstm.a@8gnp3
+package substantial:wasm@0.2.0;
 // § end j67tqxstm.a
 
 /// The verbs a Wasm workflow's code calls, each recorded in its run's history. Every value is
@@ -138,7 +138,6 @@ interface context {
     record start-options {
         /// Else one derived from the run's.
         id: option<string>,
-        version: option<u32>,
         budget: option<list<limit>>,
         /// The child goes on when this run ends.
         abandon: bool,
@@ -162,10 +161,10 @@ interface context {
     /// The state a loop starts from: `first`, or the one an earlier run of the chain carried.
     iteration: func(first: string) -> result<string, raised>;
     /// Whether a loop between two turns is to continue as a new run: once the history passed the
-    /// worker's threshold, or with `upgrade`, once the worker serves a higher version of the workflow.
-    compresses: func(upgrade: bool) -> result<bool, raised>;
+    /// worker's threshold.
+    compresses: func() -> result<bool, raised>;
     /// The end of a run whose loop continues as a new one with `state`, which the code returns.
-    compress: func(state: string, upgrade: bool) -> raised;
+    compress: func(state: string) -> raised;
 
     /// The fires of a schedule.
     resource fires {
@@ -174,19 +173,13 @@ interface context {
         next: func() -> call;
     }
 
-    /// The fires of the schedule that a client configures, the workflow's one loop; with `upgrade`, as
-    /// `compresses`.
-    schedule: func(upgrade: bool) -> result<fires, raised>;
+    /// The fires of the schedule that a client configures, the workflow's one loop.
+    schedule: func() -> result<fires, raised>;
 
-    /// The workflow a run continues as, and its version if its runs have one.
-    record target {
-        workflow: string,
-        version: option<u32>,
-    }
 
     /// The error that, returned as the code's end, continues the run as a new one of its chain
     /// with `input`, of another workflow with `to`.
-    continue-as-new: func(input: string, to: option<target>) -> raised;
+    continue-as-new: func(input: string, to: option<string>) -> raised;
 
     enum level {
         trace,

@@ -103,14 +103,13 @@ impl Agent {
         &self,
         run: &str,
         workflow: &str,
-        version: Option<u32>,
         now: layout::Time,
     ) -> Result<Option<layout::Lease>> {
         if !self.looping.load(Ordering::SeqCst) {
             return Ok(None);
         }
         let (run, workflow) = (run.to_owned(), workflow.to_owned());
-        self.machine.reserve(run, workflow, version, now)
+        self.machine.reserve(run, workflow, now)
     }
 
     pub(crate) fn started(&self, run: &str, head: Vec<u8>, etag: String) {
@@ -195,10 +194,9 @@ impl Wakes for Relay {
         &self,
         run: &str,
         workflow: &str,
-        version: Option<u32>,
         now: layout::Time,
     ) -> Result<Option<layout::Lease>> {
-        self.agent().reserve(run, workflow, version, now)
+        self.agent().reserve(run, workflow, now)
     }
 
     // A start that the dead loop reserved tells the new one, which ignores a run it did not
@@ -306,8 +304,8 @@ impl Launch<'_> {
     pub(crate) fn start(self) -> Result<Running> {
         // A linger the config cannot carry, past u64 milliseconds or with a fraction of one, is
         // refused here rather than truncated.
-        // § one q6qn4p3r6@ac4m5
-        for (name, _) in self.workflows.keys() {
+        // § one q6qn4p3r6@ymnqp
+        for name in self.workflows.keys() {
             if let Some(d) = self.workflows.linger(name)
                 && (u64::try_from(d.as_millis()).is_err() || d.subsec_nanos() % 1_000_000 != 0)
             {
@@ -316,15 +314,15 @@ impl Launch<'_> {
                 )));
             }
         }
-        // § q6qn4p3r6.b@grbzd
-        let lingers = self.workflows.keys().find(|(name, _)| {
+        // § q6qn4p3r6.b@3d2rc
+        let lingers = self.workflows.keys().find(|name| {
             !self
                 .workflows
                 .linger(name)
                 .unwrap_or(self.settings.linger)
                 .is_zero()
         });
-        if let Some((name, _)) = lingers.filter(|_| self.settings.lingering == 0) {
+        if let Some(name) = lingers.filter(|_| self.settings.lingering == 0) {
             return Err(Error::ConfigError(format!(
                 "workflow {name:?} lingers, and lingering is 0"
             )));
@@ -345,7 +343,7 @@ impl Launch<'_> {
             shutdown: false,
             drain: None,
         })));
-        // § cfdckf61n.c@5re15
+        // § cfdckf61n.c@depyj
         let mut retentions: Vec<u32> = self.workflows.retentions().collect();
         retentions.push(self.settings.retention);
         // A `create` or `open` a crash stops halfway leaves its probe keys, `probe/<id>/`, which
@@ -368,7 +366,7 @@ impl Launch<'_> {
                     return Ok(());
                 };
                 if !restart || !agent.served.load(Ordering::SeqCst) {
-                    // § pgv9r1j12.d@nf3gg
+                    // § pgv9r1j12.d@rjhj1
                     return Err(e);
                 }
                 match build.restart(&supervised, &died, &e)? {
@@ -467,7 +465,7 @@ impl Build {
     /// A new loop in place of the dead one, under a new id, as a step_blocking thread of the dead
     /// loop may still run; none once a shutdown was asked.
     fn restart(&self, relay: &Relay, died: &OnDeath, e: &Error) -> Result<Option<AgentLoop>> {
-        // § pgv9r1j12.c@pqjwn
+        // § pgv9r1j12.c@cgytq
         let id = hex::encode(rand::random::<[u8; 8]>());
         let looped = self
             .agent_loop(&id, os_seed())
@@ -512,28 +510,17 @@ fn agent_config(
     seed: Vec<u8>,
     prices: Option<&Prices>,
 ) -> b::AgentConfig {
-    let mut served: BTreeMap<&str, b::Served> = BTreeMap::new();
-    for (name, version) in workflows.keys() {
-        let s = served.entry(name).or_insert_with(|| b::Served {
+    let mut served: Vec<_> = workflows
+        .keys()
+        .map(|name| b::Served {
             name: name.to_owned(),
-            versions: Vec::new(),
-            unversioned: Some(false),
+            // § one pnctq6tx8.b@7mp1s
             retention: workflows.retention(name).map(retention_proto),
-            // § one q6qn4p3r6.a@jegw6
+            // § one q6qn4p3r6.c@vbq5h
             linger_ms: Some(millis(workflows.linger(name).unwrap_or(s.linger))),
-        });
-        match version {
-            Some(v) => s.versions.push(v),
-            None => s.unversioned = Some(true),
-        }
-    }
-    let served = served
-        .into_values()
-        .map(|mut s| {
-            s.versions.sort_unstable();
-            s
         })
         .collect();
+    served.sort_unstable_by(|a, b| a.name.cmp(&b.name));
     b::AgentConfig {
         prefix: String::new(),
         worker: id.to_owned(),

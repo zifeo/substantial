@@ -1,4 +1,4 @@
-// Time, randomness, step keys, names, cancellation from inside, publishing, versions and logs,
+// Time, randomness, step keys, names, cancellation from inside, publishing, patches and logs,
 // end to end.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -205,37 +205,34 @@ eachAdapter("a published value is read while its run waits", async (store) => {
   assert.equal(await run.result({ timeout: LONG }), 2);
 });
 
-function versioned(version?: number) {
-  const options = version === undefined ? {} : { version };
-  return workflow(
-    "versioned",
-    async () => (version === undefined ? "none" : `v${version}`),
-    options,
-  );
+function named(name: string) {
+  return workflow(name, async () => name);
 }
 
-eachAdapter("runs are replayed by the code of their version", async (store) => {
+eachAdapter("runs are replayed by the code of their name", async (store) => {
   const sub = await createOn(store);
-  assert.throws(() => script(sub, [versioned(), versioned(2), versioned(2)]), ConfigError);
-  const none = await sub.start(versioned());
+  assert.throws(
+    () => script(sub, [named("shipments"), named("returns"), named("returns")]),
+    ConfigError,
+  );
+  const shipments = await sub.start(named("shipments"));
   {
-    await using _ = script(sub, [versioned(1)]);
-    const one = await sub.start(versioned(1));
-    assert.equal(await one.result({ timeout: LONG }), "v1");
+    await using _ = script(sub, [named("orders")]);
+    const orders = await sub.start(named("orders"));
+    assert.equal(await orders.result({ timeout: LONG }), "orders");
     await sleep(300);
-    assert.equal(await none.status(), "pending", "a version-only worker leaves it");
+    assert.equal(await shipments.status(), "pending", "an unrelated worker leaves it");
   }
-  await using _ = script(sub, [versioned(), versioned(1)]);
-  const two = await sub.start(versioned(2));
-  assert.equal(await none.result({ timeout: LONG }), "none");
+  await using _ = script(sub, [named("shipments"), named("orders")]);
+  const returns = await sub.start(named("returns"));
+  assert.equal(await shipments.result({ timeout: LONG }), "shipments");
   await sleep(300);
-  assert.equal(await two.status(), "pending");
-  await using _all = script(sub, [versioned(), versioned(1), versioned(2)]);
-  assert.equal(await two.result({ timeout: LONG }), "v2");
+  assert.equal(await returns.status(), "pending");
+  await using _all = script(sub, [named("shipments"), named("orders"), named("returns")]);
+  assert.equal(await returns.result({ timeout: LONG }), "returns");
 });
 
-/** Version 1 steps then waits for `go`, version 2 waits for `go` then steps: the same name, no
- * version. Waiting on a message keeps the run suspended until the test sends it. */
+/** Swap the step and the wait under one name to force a replay mismatch. */
 function changed(first: boolean) {
   return workflow("changed", async (c: Context) => {
     if (first) {
@@ -262,7 +259,7 @@ eachAdapter("an incompatible change blocks the run with NonDeterminism", async (
     const error = await blockedBy(sub, changed(false), run);
     assert.equal(error.type, "NonDeterminism");
     assert.ok(
-      error.message.endsWith("; an incompatible change needs a new version (version=)"),
+      error.message.endsWith("; restore replay-compatible code, then hand off to a named workflow"),
       error.message,
     );
   }
@@ -306,3 +303,18 @@ test("a step's options are checked when it is declared", () => {
   assert.throws(() => step("s", () => 1, { retries: 3 } as never), InvalidArgument);
   assert.throws(() => step("s", () => 1, { timeout: 5 } as never), InvalidArgument);
 });
+
+eachAdapter(
+  "loops reject extra options from JavaScript",
+  async (store) => {
+    const check = workflow("loops", async (c: Context) => {
+      assert.throws(() => Reflect.apply(c.iterate, c, [{}, { upgrade: true }]), InvalidArgument);
+      assert.throws(() => Reflect.apply(c.schedule, c, [{ upgrade: true }]), InvalidArgument);
+      return true;
+    });
+    const sub = await createOn(store);
+    await using _ = script(sub, [check]);
+    assert.equal(await (await sub.start(check)).result({ timeout: LONG }), true);
+  },
+  ["memory"],
+);

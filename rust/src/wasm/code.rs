@@ -151,16 +151,8 @@ struct WitLimit {
 #[component(record)]
 struct StartOptions {
     id: Option<String>,
-    version: Option<u32>,
     budget: Option<Vec<WitLimit>>,
     abandon: bool,
-}
-
-#[derive(ComponentType, Lift)]
-#[component(record)]
-struct Target {
-    workflow: String,
-    version: Option<u32>,
 }
 
 // Built by wasmtime alone, as it lifts a module's level.
@@ -361,7 +353,7 @@ impl Module {
         input: serde_json::Value,
         time: Arc<CodeTime>,
     ) -> Result<serde_json::Value> {
-        // § c53nbqaa7.a@350a1
+        // § c53nbqaa7.a@8sdgj
         // The run's history names no module: the one given replays its code against it.
         let state = CodeState {
             ctx,
@@ -429,7 +421,7 @@ async fn wait(
         wasmtime::bail!("a wait on no call, which nothing would end");
     }
     // § end gtezqzzdn.c
-    // § gtezqzzdn@ve8kj
+    // § gtezqzzdn@2rs3q
     let ended = std::future::poll_fn(|cx| {
         let mut ended = Vec::new();
         for (i, call) in calls.iter().enumerate() {
@@ -764,9 +756,9 @@ pub(super) fn linker(
             Ok(())
         },
     )?;
-    i.func_wrap("schedule", |mut store, (upgrade,): (bool,)| {
+    i.func_wrap("schedule", |mut store, (): ()| {
         let state = store.data_mut();
-        Ok((match state.ctx.fires(upgrade) {
+        Ok((match state.ctx.fires() {
             Ok(fires) => {
                 let fires = ModuleFires(Arc::new(futures::lock::Mutex::new(fires)));
                 Ok(state.table.push(fires)?)
@@ -840,7 +832,7 @@ pub(super) fn linker(
             let ctx = store.data().ctx.clone();
             Box::new(async move {
                 start(&mut store, async move {
-                    // § one ea0fw6qrw.b@prnnr
+                    // § one ea0fw6qrw.b@vnnq0
                     let value = module_value(&value).map_err(|e| {
                         Error::InvalidArgument(format!("the message is not JSON: {e}"))
                     })?;
@@ -877,7 +869,7 @@ pub(super) fn linker(
     })?;
     i.func_wrap("publish", |mut store, (key, value): (String, String)| {
         let state = store.data_mut();
-        // § one ea0fw6qrw.b@8rzsv
+        // § one ea0fw6qrw.b@mj8q4
         let published = module_value(&value)
             .map_err(|e| Error::InvalidArgument(format!("the published value is not JSON: {e}")))
             .and_then(|value| state.ctx.publish(&key, value));
@@ -900,7 +892,7 @@ pub(super) fn linker(
             let ctx = store.data().ctx.clone();
             Box::new(async move {
                 start(&mut store, async move {
-                    let mut child = ctx.start_named(workflow, o.version, input_value(&input)?);
+                    let mut child = ctx.start_named(workflow, input_value(&input)?);
                     if let Some(id) = &o.id {
                         child = child.id(id);
                     }
@@ -981,26 +973,25 @@ pub(super) fn linker(
         let text = first.and_then(|first| as_text(&first));
         Ok((text.map_err(|e| state.raise(e)),))
     })?;
-    i.func_wrap("compresses", |mut store, (upgrade,): (bool,)| {
+    i.func_wrap("compresses", |mut store, (): ()| {
         let state = store.data_mut();
-        let compresses = state.ctx.compresses(upgrade);
+        let compresses = state.ctx.compresses();
         Ok((compresses.map_err(|e| state.raise(e)),))
     })?;
-    i.func_wrap("compress", |mut store, (given, upgrade): (String, bool)| {
+    i.func_wrap("compress", |mut store, (given,): (String,)| {
         let state = store.data_mut();
-        let end = state_value(&given).and_then(|s| state.ctx.compressed(&s, upgrade));
+        let end = state_value(&given).and_then(|s| state.ctx.compressed(&s));
         let end = end.unwrap_or_else(|refused| refused);
         Ok((state.raise(end),))
     })?;
     i.func_wrap(
         "continue-as-new",
-        |mut store, (input, to): (String, Option<Target>)| {
+        |mut store, (input, to): (String, Option<String>)| {
             let state = store.data_mut();
+            // § one w5516her5@e2kng
             let end = match (input_value(&input), to) {
                 (Err(e), _) => e,
-                (Ok(input), Some(to)) => {
-                    (state.ctx).continue_as_new_named(to.workflow, to.version, input)
-                }
+                (Ok(input), Some(to)) => (state.ctx).continue_as_new_named(to, input),
                 (Ok(input), None) => state.ctx.continue_as_new_with(input),
             };
             Ok((state.raise(end),))
@@ -1027,7 +1018,7 @@ pub(super) fn linker(
             Ok(())
         },
     )?;
-    // § mry4d64zv.a@43fdp
+    // § mry4d64zv.a@69zmn
     let mut attempt = linker.instance(&named(ATTEMPT))?;
     for name in ["step-key", "charge", "heartbeat"] {
         attempt.func_new(name, move |_, _, _, _| {

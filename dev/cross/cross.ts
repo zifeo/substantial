@@ -54,14 +54,12 @@ const cross = workflow<Input, Output>(
       counted: cost.requests > 0,
     };
   },
-  { version: 1 },
 );
 
 /** Charges more than a budget of USD 1000000 allows, so its next step is refused. */
 const over = workflow<{ text: string }, string>(
   "over",
   async (_c: Context, input: { text: string }) => greet(await repeat(input.text, 1)),
-  { version: 1 },
 );
 
 type Overrun = { type: string; meter: unknown; limit: unknown; used: unknown };
@@ -94,7 +92,6 @@ const ticks = workflow(
       // Each fire does nothing: the case checks the config's way across hosts.
     }
   },
-  { version: 1 },
 );
 
 const NIGHTLY = new Cron("0 3 * * *", "Europe/Zurich");
@@ -124,7 +121,6 @@ async function scheduled(): Promise<Record<string, unknown>> {
 const awaited = workflow(
   "awaited",
   async (c: Context) => ({ worker: LANGUAGE, go: await c.receive<string>("go") }),
-  { version: 1 },
 );
 
 /** `watch-<language>`, which awaits the end of a chain it did not start: served by that
@@ -136,7 +132,6 @@ function watcher(language: string) {
       watcher: LANGUAGE,
       result: await c.result(input.chain),
     }),
-    { version: 1 },
   );
 }
 

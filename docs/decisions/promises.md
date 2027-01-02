@@ -36,15 +36,19 @@ A call that failed is the case the ids are for: "A `start` or `send` that raised
 
 ## Deterministic replay
 
-The code runs again at every wakeup, so it must make the same calls in the same order, branching only on step values, inputs and messages (I-2). The order in which parallel branches see their outcomes is recorded and delivered one at a time ([k3zma9hjs](hosts.md#k3zma9hjs)), and [rbwstdetg](core/history.md#rbwstdetg) states the promise: every call the history answers returns its recorded outcome, in order, and a call it does not answer blocks the run with `NonDeterminism`. An incompatible change of unversioned code blocks its runs that way until it is rolled back or given a version (I-5).
+The code runs again at every wakeup, so it must make the same calls in the same order, branching only on step values, inputs and messages (I-2). The order in which parallel branches see their outcomes is recorded and delivered one at a time ([k3zma9hjs](hosts.md#k3zma9hjs)), and [rbwstdetg](core/history.md#rbwstdetg) states the promise: every call the history answers returns its recorded outcome, in order, and a call it does not answer blocks the run with `NonDeterminism`. An incompatible change under the same workflow name blocks its runs that way until replay-compatible code is restored (I-5).
 
-## Versions through a deploy
+## Deploying workflow changes
 
-A deploy changes code under runs in flight. A version lets old and new code run side by side through a deploy, the old one served until its runs end (I-5, "so old and new code run side by side through a deploy"), as [pjrbw31h4](#pjrbw31h4) states. A continuation keeps the run's version unless it names another workflow ([er426j04s.a](core/lifecycle/chains.md#er426j04s), [gjnefe4w6](chains.md#gjnefe4w6)), a retry runs the failed run's version ([vb6krfmej](core/lifecycle.md#vb6krfmej)), and a worker takes only the runs of the versions it serves ([d9vmk6y6y.d](core/lifecycle/queue.md#d9vmk6y6y)). `runs` lists the live runs of every version, each with its version ([aje6w67f3](core/lifecycle.md#aje6w67f3)), so an old version has drained once none of them has it.
+Workers can serve old and new implementations together under distinct names. Keep the old name available until every run under it has finished or handed off and all clients have stopped starting it.
 
-**§ <a id="pjrbw31h4">pjrbw31h4</a> A worker replays each run with the code it was given under the run's workflow name and version, or under that name alone for a run without a version, so old and new code run side by side through a deploy.**
+**§ <a id="pjrbw31h4">pjrbw31h4</a> ~~A worker replays each run with the code it was given under the run's workflow name and version, or under that name alone for a run without a version, so old and new code run side by side through a deploy.~~**
 
-A small change, a fix in one branch, does not need a version when the code can tell the runs that started before it from the others: a patch records, at the point of the change, that the run took the new branch, so a run recorded before the change keeps its history and every replay takes the branch it took.
+The current rule is [e4japq2nk](#e4japq2nk).
+
+**§ <a id="e4japq2nk">e4japq2nk</a> A worker replays a run using the implementation registered under its workflow name.**
+
+A patch records the branch taken at one point in the history. A run that already passed that point can replay its old calls.
 
 **§ <a id="hbsrjm0w2">hbsrjm0w2</a> `c.patched(id)` is true when the run first reaches it live and at every replay of a history that recorded it, and false at a replay of a history recorded before the code asked.**
 
@@ -62,7 +66,11 @@ In Python, applying a decorator by hand must keep the safeguards of the decorate
 
 [fsvns3j6x](hosts.md#fsvns3j6x) states it: every host loads the same core, so a namespace can be shared by workers and clients in all three languages ([README](../../README.md#how-it-works)). The objects of a namespace are encoded by the core alone ([sqbjc1adw](core/history.md#sqbjc1adw)), the values of the code are stored as JSON ([e1dc4dar4](values.md#e1dc4dar4)), an input is compared in one canonical encoding ([aaev3rs1q](values.md#aaev3rs1q)), and a failure has the same fields in every host ([r3sd261h4](errors.md#r3sd261h4)). A workflow name belongs to one language (I-5): a worker serves the name with the code it is given, so a stub given to a worker would serve the name with the stub (I-5, "never give it to a worker, which would serve the name with the stub").
 
-**§ <a id="bxb0ygj7m">bxb0ygj7m</a> Every host starts a run or a child from a declared workflow, never from a name alone, so a workflow that a worker of another language serves is started from a stub: a declaration of the same name, version and input whose body never runs.**
+**§ <a id="bxb0ygj7m">bxb0ygj7m</a> ~~Every host starts a run or a child from a declared workflow, never from a name alone, so a workflow that a worker of another language serves is started from a stub: a declaration of the same name, version and input whose body never runs.~~**
+
+The current rule is [s5gtea4zg](#s5gtea4zg).
+
+**§ <a id="s5gtea4zg">s5gtea4zg</a> Every host starts a run or a child from a declared workflow. A client of a workflow served in another language declares a stub with the same name and input contract.**
 
 The hosts run where the maintainer supports them: "Substantial runs on Linux, macOS and WSL" ([README](../../README.md#install)). A worker's `serve()` stops on SIGTERM, a Unix signal, in every host ([dh7y75pvn.a](workers.md#dh7y75pvn)).
 

@@ -168,14 +168,10 @@ class AgentMachine(_Machine):
     def drain(self, until: layout.Time) -> None:
         self._done(agent.AgentRequest(drain=until))
 
-    def reserve(
-        self, run_id: str, workflow: str, version: int | None, now: layout.Time
-    ) -> layout.Lease | None:
+    def reserve(self, run_id: str, workflow: str, now: layout.Time) -> layout.Lease | None:
         """The lease a start of this process creates the run's head with, when the agent takes
         the run at once."""
         reserve = agent.AgentRequest.Reserve(run=run_id, workflow=workflow, now=now)
-        if version is not None:
-            reserve.version = version
         reserved = self._expect(
             agent.AgentRequest(reserve=reserve), agent.AgentResponse, "reserved"
         )

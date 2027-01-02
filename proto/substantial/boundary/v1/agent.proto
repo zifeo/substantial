@@ -7,12 +7,9 @@ import "substantial/boundary/v1/boundary.proto";
 import "substantial/boundary/v1/run.proto";
 import "substantial/layout/v1/layout.proto";
 
-// A workflow a worker serves: runs of one of versions, and runs without a version if unversioned.
 message Served {
+  reserved 2, 3;
   string name = 1;
-  repeated uint32 versions = 2;
-  // Required.
-  optional bool unversioned = 3;
   // The workflow's own retention; absent, the worker's (settings.retention). A worker on an S3
   // store checks that the bucket has an expiration rule for every retention it may write (I-26).
   Retention retention = 4;
@@ -91,7 +88,7 @@ message AgentRequest {
   message Reserve {
     string run = 1;
     string workflow = 2;
-    optional uint32 version = 3;
+    reserved 3;
     // The host's clock: the lease's at.
     layout.v1.Time now = 4;
   }

@@ -14,7 +14,7 @@ function reminder(suffix: string) {
 }
 
 const remind = s.workflow("remind", reminder(""));
-const remindV2 = s.workflow("remind", reminder(", v2"), { version: 2 });
+const remindV2 = s.workflow("remind-next", reminder(", v2"));
 
 test(
   "a deploy mid wait keeps old runs on old code",

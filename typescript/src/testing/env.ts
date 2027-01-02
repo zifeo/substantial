@@ -75,15 +75,11 @@ class EnvRun<O> extends Run<O> {
 }
 
 function serves(world: World, start: layout.Start): boolean {
-  return world.pods.some(
-    (p) => p.worker?.alive && p.workflows.get(start.workflow, start.version) !== undefined,
-  );
+  return world.pods.some((p) => p.worker?.alive && p.workflows.get(start.workflow) !== undefined);
 }
 
 function named(start: layout.Start): string {
-  return start.version === undefined
-    ? start.workflow
-    : `${start.workflow} version ${start.version}`;
+  return start.workflow;
 }
 
 function waitsOn(world: World, run: string): string {

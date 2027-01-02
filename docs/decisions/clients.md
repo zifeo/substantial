@@ -20,7 +20,7 @@ An undo has its step's name followed by `.undo` ([dzbz2dz7v](core/steps.md#dzbz2
 
 **§ <a id="cq034wpjp">cq034wpjp</a> A `start` names its run by the `id` the caller gives, else by a ULID the host draws, in lowercase.**
 
-A start with an id already started for the same workflow, version, input and budget returns that run, and with another one raises `RunExists` ([jbkv4v0we](core/lifecycle.md#jbkv4v0we)). The input is compared in its canonical encoding ([values](values.md#canonical-inputs)).
+A start with an id already started for the same workflow, input and budget returns that run, and with another one raises `RunExists` ([jbkv4v0we](core/lifecycle.md#jbkv4v0we)). The input is compared in its canonical encoding ([values](values.md#canonical-inputs)).
 
 ## Sending and cancelling
 

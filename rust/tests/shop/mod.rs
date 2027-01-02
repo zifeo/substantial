@@ -179,16 +179,15 @@ pub struct Account {
     account: String,
 }
 
-pub fn remind(version: Option<u32>) -> Workflow<String> {
-    let w = Workflow::new("remind", move |c: Context, input: Account| async move {
-        c.sleep(days(30)).await?;
-        let v2 = if version.is_some() { ", v2" } else { "" };
-        Ok(format!("reminded {}{v2}", input.account))
-    });
-    match version {
-        Some(v) => w.with_version(v),
-        None => w,
-    }
+pub fn remind(new: bool) -> Workflow<String> {
+    Workflow::new(
+        if new { "remind-next" } else { "remind" },
+        move |c: Context, input: Account| async move {
+            c.sleep(days(30)).await?;
+            let v2 = if new { ", v2" } else { "" };
+            Ok(format!("reminded {}{v2}", input.account))
+        },
+    )
 }
 
 pub fn service(env: &Env, workflows: impl IntoWorkflows) -> Worker {

@@ -24,7 +24,11 @@ A child may outlive its parent, and the parent's id may then start a new run, so
 
 A run that takes an expired parent's id may be the same code started again, which starts the same child under the same id and awaits it. That child may have ended after the first parent expired, its end then deleted unconsumed, and the new run would wait for good. Starting the same child again is the start the first parent made, so the new run adopts it, as a redone start does.
 
-**§ <a id="svx76xx41">svx76xx41</a> A run that took an expired parent's id and starts the child that parent started, under the same id with the same workflow, version, input and budget, adopts it as its own child and gets its end, even when the child ended before.**
+**§ <a id="svx76xx41">svx76xx41</a> ~~A run that took an expired parent's id and starts the child that parent started, under the same id with the same workflow, version, input and budget, adopts it as its own child and gets its end, even when the child ended before.~~**
+
+The current rule is [bb200vtkr](#bb200vtkr).
+
+**§ <a id="bb200vtkr">bb200vtkr</a> A run that reuses an expired parent’s id adopts the child under the same child id, workflow name, input and budget and receives its outcome even if the child has ended.**
 
 Once its retention passed, a chain is gone for every caller, and a writer that read it before writes nothing under it after: a head's compare-and-set names the ETag it read, which a removed head never has.
 

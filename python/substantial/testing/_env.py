@@ -115,15 +115,11 @@ class _Run[R](Run[R]):
 
 
 def _serves(world: World, start: layout.Start) -> bool:
-    version = start.version if start.HasField("version") else None
-    return any(
-        w.alive and w._workflows.get(start.workflow, version) is not None for w in world.workers
-    )
+    return any(w.alive and w._workflows.get(start.workflow) is not None for w in world.workers)
 
 
 def _named(start: layout.Start) -> str:
-    version = f" version {start.version}" if start.HasField("version") else ""
-    return f"{start.workflow}{version}"
+    return start.workflow
 
 
 def _waits_on(world: World, run: str) -> str:
@@ -203,7 +199,7 @@ class Env(_Client):
     async def _opened_env(cls, ms: int, chaos: Chaos | None, metering: Metering) -> Env:
         world = World(f"testing-{secrets.token_hex(8)}", ms, chaos, metering)
         store = world.store(None)
-        # § bsw9tpftr@1p7s0
+        # § bsw9tpftr@abmx7
         env = await cls._create(store, prices=metering.prices, observe=metering.observe)
         assert isinstance(env, Env)
         env._attach(world)

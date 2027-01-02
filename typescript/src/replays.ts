@@ -34,8 +34,8 @@ export class Replays {
    * name; it serves a due entry of `dueAt` if any. */
   spawn(chain: string, input: run.RunInput, dueAt: layout.Time | undefined): void {
     const start = input.start;
-    // § one pjrbw31h4@5v1sz
-    const workflow = start && this.#workflows.get(start.workflow, start.version);
+    // § one e4japq2nk@wnsp0
+    const workflow = start && this.#workflows.get(start.workflow);
     if (workflow === undefined) {
       console.error(`substantial: replay of ${input.run}: this worker does not serve its workflow`);
       this.#events.push({ kind: "ended", chain, end: dropped(), paused: false });

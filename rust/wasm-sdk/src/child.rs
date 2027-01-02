@@ -54,7 +54,6 @@ impl Context {
         StartChild {
             ctx: self.clone(),
             workflow: workflow.name().to_owned(),
-            version: workflow.version(),
             input: input_text(input),
             id: None,
             budget: workflow.budget().cloned(),
@@ -119,7 +118,6 @@ impl<T: DeserializeOwned + 'static> IntoFuture for ChainResult<T> {
 pub struct StartChild<O> {
     ctx: Context,
     workflow: String,
-    version: Option<u32>,
     input: Result<String>,
     id: Option<String>,
     budget: Option<Budget>,
@@ -156,7 +154,6 @@ impl<O: 'static> IntoFuture for StartChild<O> {
             let input = self.input?;
             let options = wit::StartOptions {
                 id: self.id,
-                version: self.version,
                 budget: self.budget.map(|b| {
                     let limits = b.0.into_iter();
                     limits

@@ -295,3 +295,17 @@ fn what_cannot_run_is_refused_before_any_run() {
         }
     }
 }
+
+#[tokio::test]
+async fn loops_and_handoff_reject_extra_options() {
+    for call in [
+        "c.iterate({}, {upgrade: true}).next()",
+        "c.schedule({upgrade: true}).next()",
+        "c.continueAsNewTo('next', {}, {version: 2})",
+    ] {
+        let body = format!(
+            "try {{ await {call} }} catch (e) {{ return e instanceof TypeError }} return false"
+        );
+        assert_eq!(value(&body).await, json!(true), "{call}");
+    }
+}

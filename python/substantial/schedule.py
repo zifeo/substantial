@@ -356,24 +356,24 @@ def _ms(t: datetime) -> int:
     return (t - _EPOCH) // timedelta(milliseconds=1)
 
 
-async def schedule(c: Context, upgrade: bool) -> AsyncIterator[datetime]:
+async def schedule(c: Context) -> AsyncIterator[datetime]:
     """The loop of `c.schedule()`: its state is the loop's, its config the last `schedule`
     message of a higher revision."""
     configs: list[Any] = []
     c.handle(MESSAGE, configs.append)
-    async for st in c.iterate(_initial(), upgrade=upgrade):
+    async for st in c.iterate(_initial()):
         while not st["pending"]:
             if configs:
                 await _apply(c, st, configs)
                 continue
             if st["cron"] is None:
-                # § vnykycs34.c@nzqr0
+                # § vnykycs34.c@wh836
                 await c.wait_until(lambda: bool(configs))
                 continue
             now = _ms(await c.now())
             args = (st["cron"], st["tz"], st["after"], iso(now), st["backfill"])
             before = st["next"]
-            # § vnykycs34.a@jkhhv
+            # § vnykycs34.a@ybjn4
             fires = await call_step(c._shared, NEXT, plan, args, {}, None, None, None)
             # § end vnykycs34.a
             skipped = fires["skipped"]
@@ -389,14 +389,14 @@ async def schedule(c: Context, upgrade: bool) -> AsyncIterator[datetime]:
             st["next"] = fires["next"]
             if not st["pending"]:
                 if st["next"] != before:
-                    # § ey8zhz0kq.d@33rnn
+                    # § ey8zhz0kq.d@npw7q
                     c.publish(MESSAGE, _published(st))
                 wait = timedelta(milliseconds=parse(st["next"]) - now)
                 await c.wait_until(lambda: bool(configs), timeout=wait)
-        # § vnykycs34@dx63c
+        # § vnykycs34@wgy9m
         at = st["pending"].pop(0)
         st["last"] = at
-        # § ey8zhz0kq.d@47ygm
+        # § ey8zhz0kq.d@h6hrk
         st["recent"] = [*st["recent"], at][-RECENT:]
         c.publish(MESSAGE, _published(st))
         # § end ey8zhz0kq.d

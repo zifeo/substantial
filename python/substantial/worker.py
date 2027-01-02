@@ -48,17 +48,17 @@ def agent_config(
     seed: bytes | None = None,
 ) -> agent.AgentConfig:
     served = []
-    for n, v, u in workflows.served():
+    for n in workflows.served():
         r, linger = workflows.retentions[n], workflows.lingers[n]
-        # § one q6qn4p3r6.a@6sahm
+        # § one q6qn4p3r6.c@682q1
         linger_ms = millis(s.linger if linger is None else linger)
+        # § pnctq6tx8.b@cydqk
         served.append(
-            agent.Served(name=n, versions=v, unversioned=u, linger_ms=linger_ms)
+            agent.Served(name=n, linger_ms=linger_ms)
             if r is None
-            else agent.Served(
-                name=n, versions=v, unversioned=u, retention=retention(r), linger_ms=linger_ms
-            )
+            else agent.Served(name=n, retention=retention(r), linger_ms=linger_ms)
         )
+        # § end pnctq6tx8.b
     return agent.AgentConfig(
         prefix="",
         worker=worker,
@@ -70,7 +70,7 @@ def agent_config(
         due_page=s.due_page,
         due_pages=s.due_pages,
         op_retries=OP_RETRIES,
-        # § one gpzydmca3.c@vkc1t
+        # § one gpzydmca3.c@x91kd
         seed=secrets.token_bytes(32) if seed is None else seed,
         settings=run.RunSettings(
             commit_every_ms=millis(s.commit_every),
@@ -116,16 +116,14 @@ class _Replays:
     def spawn(self, chain: str, data: run.RunInput, due_at: layout.Time | None) -> None:
         """A replay of `chain`, whose current run is `data.run`, which logs and observers name."""
         start = data.start
-        # § pjrbw31h4@6p7ba
-        version = start.version if start.HasField("version") else None
-        workflow = self.workflows.get(start.workflow, version)
-        # § end pjrbw31h4
+        # § e4japq2nk@qqzmg
+        workflow = self.workflows.get(start.workflow)
+        # § end e4japq2nk
         if workflow is None:
             log.error(
-                "replay of %s: this worker does not serve %s version %s",
+                "replay of %s: this worker does not serve %s",
                 data.run,
                 start.workflow,
-                version,
             )
             self.events.put_nowait(("ended", chain, dropped(), False))
             return
@@ -295,7 +293,7 @@ class Worker:
                 if not self._served or self._stopping or not self._restarts:
                     # § pgv9r1j12.d@h5jc6
                     raise
-                # § pgv9r1j12.c@21bnt
+                # § pgv9r1j12.c@eqrwv
                 log.error("worker %s stopped: %s", self._id, error, exc_info=error)
                 self._died(error)
                 # A step of the dead loop may still run in its thread, under the dead loop's id.
@@ -327,13 +325,13 @@ class Worker:
         # § c46hgkfse@ntf8e
         self._events.put_nowait(("wake_workflow", workflow))
 
-    def _reserve(self, run_id: str, workflow: str, version: int | None) -> layout.Lease | None:
+    def _reserve(self, run_id: str, workflow: str) -> layout.Lease | None:
         """The lease a start of this process creates the run's head with, none when the worker
         does not take the run at once or its loop does not run. It asks the loop's machine at
         once: in a `testing.Env`, the loop runs only while the environment settles."""
         if self._machine is None:
             return None
-        lease = self._machine.reserve(run_id, workflow, version, self._clock.now())
+        lease = self._machine.reserve(run_id, workflow, self._clock.now())
         if lease is not None:
             self._reserved[run_id] = self._events
         return lease
@@ -362,7 +360,7 @@ class Worker:
         of a crashed worker whose claim expires by then, then stops as `shutdown` does once
         nothing is due by then and nothing is in flight; raises the worker's error if it died.
         Starts the worker if it was not."""
-        # § cjtegwkna@teh5a
+        # § cjtegwkna@0bck3
         if not isinstance(within, timedelta) or within < timedelta(0):
             raise InvalidArgument(f"within is a timedelta, not negative, not {within!r}")
         task = self._task if self._task is not None else self._start()
@@ -381,13 +379,13 @@ class Worker:
         """Drains what is due now, and says which of it another worker holds: once it returns,
         every other run it serves, those its own work started included, has ended, is blocked,
         or waits on a message or on a later time. The worker has stopped then, as after `drain`."""
-        # § z9vdfgcg9@xn9td
+        # § z9vdfgcg9@pjbwy
         await self.drain(within=timedelta(0))
         return Settled(list(self._held.values()))
 
     async def serve(self) -> None:
         """Runs until a SIGTERM or a Ctrl-C (SIGINT), or until cancelled, then shuts down."""
-        # § dh7y75pvn.a@ft2yk
+        # § dh7y75pvn.a@enb04
         task = self._start()
         loop = asyncio.get_running_loop()
         # § one k6m3smdpk@gp4bt

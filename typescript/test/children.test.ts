@@ -210,7 +210,6 @@ const countdown = workflow("countdown", async (c: Context, input: { n: number })
 const landing = workflow(
   "landing",
   async (_c: Context, input: { n: number }) => `landed v2 after ${input.n}`,
-  { version: 2 },
 );
 
 const flight = workflow("flight", async (c: Context, input: { n: number }) => {

@@ -38,6 +38,8 @@ New code that no longer matches the history of a run in flight diverges at the r
 
 - (b) A replay stops at the end of its history, or at its divergence or any other error that blocks it: no step runs and nothing past the history is recorded.
 
-- (c) A run the source does not hold raises `RunNotFound`, a run of a workflow and version none of the code given serves raises `InvalidArgument`, and a source of another layout raises `LayoutError`.
+- (c) ~~A run the source does not hold raises `RunNotFound`, a run of a workflow and version none of the code given serves raises `InvalidArgument`, and a source of another layout raises `LayoutError`.~~
 
 - (d) It reads the source store with gets alone, writing nothing to it, and copies each run's head, without its lease and its block, into the environment's namespace in memory.
+
+- (e) A run the source does not hold raises `RunNotFound`, a run of a workflow none of the code given serves raises `InvalidArgument`, and a source of another layout raises `LayoutError`.

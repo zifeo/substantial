@@ -129,7 +129,7 @@ async fn create_and_open_check_the_layout() {
             .credentials(Credentials::Env)
             .await;
         assert!(matches!(configured, Err(Error::ConfigError(_))));
-        // § mgfgmd25p@h3w4w
+        // § mgfgmd25p@7pvgj
         let missing = internal::open_store(store.clone()).await;
         assert!(
             matches!(missing, Err(Error::LayoutError(_))),
@@ -137,7 +137,7 @@ async fn create_and_open_check_the_layout() {
             ns.name
         );
         // § end mgfgmd25p
-        // § mgfgmd25p.a@h89vs
+        // § mgfgmd25p.a@nh99c
         internal::create(store.clone()).await.unwrap();
         let again = internal::create(store.clone()).await;
         assert!(
@@ -148,8 +148,8 @@ async fn create_and_open_check_the_layout() {
         internal::open_store(store.clone()).await.unwrap();
         // § end mgfgmd25p.a
         let marker = store.get("substantial.json").await.unwrap().unwrap();
-        // § sqbjc1adw.c@m70qg
-        assert_eq!(&marker.bytes[..], br#"{"layout":3,"encoding":"protobuf"}"#);
+        // § sqbjc1adw.d@5cb5c
+        assert_eq!(&marker.bytes[..], br#"{"layout":4,"encoding":"protobuf"}"#);
     }
     // A namespace of the layout before, with its partitions: drained by the version that wrote
     // it, never opened by this one.
@@ -170,7 +170,7 @@ async fn create_and_open_check_the_layout() {
             other => panic!("{:?}", other.map(|_| ())),
         }
     }
-    // § mgfgmd25p.d@w4475
+    // § mgfgmd25p.d@b1675
     // A namespace of layout 2, Substantial 0.3's: refused, never read.
     let old: Arc<dyn Store> = Arc::new(MemoryStore::open("worker-layout-2").unwrap());
     let marker = br#"{"layout":2,"encoding":"protobuf"}"#;

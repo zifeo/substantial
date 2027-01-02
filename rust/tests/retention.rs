@@ -104,7 +104,7 @@ async fn a_start_while_the_run_is_kept_raises_run_exists() {
     let run = env.start(quick(), ()).id("q").await.unwrap();
     assert_eq!(run.result().await.unwrap(), 1);
     env.advance(days(30) - minutes(1)).await.unwrap();
-    // § jbkv4v0we.e@6131q
+    // § jbkv4v0we.e@15zbz
     let again = env.start(quick(), json!({ "other": true })).id("q").await;
     assert!(
         matches!(&again, Err(Error::RunExists { id }) if id == "q"),
@@ -112,7 +112,7 @@ async fn a_start_while_the_run_is_kept_raises_run_exists() {
     );
     assert_eq!(
         again.unwrap_err().to_string(),
-        "id q is taken by another workflow, version or input"
+        "id q is taken by another workflow or input"
     );
     worker.shutdown().await.unwrap();
     done(env).await;
@@ -411,10 +411,10 @@ async fn a_run_that_took_its_parent_s_id_adopting_its_ended_child_gets_its_end()
         .preset(Preset::Script)
         .start()
         .unwrap();
-    // § svx76xx41@9vdg5
+    // § bb200vtkr@ct38w
     let again = env.start(returning(true), ()).id("p4").await.unwrap();
     assert_eq!(again.result().await.unwrap(), 4);
-    // § end svx76xx41
+    // § end bb200vtkr
     second.shutdown().await.unwrap();
     done(env).await;
 }
@@ -547,12 +547,12 @@ async fn a_retry_of_a_removed_chain_raises_run_not_found() {
     done(env).await;
 }
 
-/// Version 1 counts the runs of its step, then fails while `refuse` is set; version 2 ends.
-fn retried(version: u32, steps: Arc<AtomicU32>, refuse: Arc<AtomicBool>) -> Workflow<u32> {
-    Workflow::without_input("retried", move |c| {
+/// Only the retried workflow counts steps and can fail.
+fn retried(name: &'static str, steps: Arc<AtomicU32>, refuse: Arc<AtomicBool>) -> Workflow<u32> {
+    Workflow::without_input(name, move |c| {
         let (steps, refuse) = (steps.clone(), refuse.clone());
         async move {
-            if version == 2 {
+            if name == "other" {
                 return Ok(0);
             }
             let n = c
@@ -567,35 +567,34 @@ fn retried(version: u32, steps: Arc<AtomicU32>, refuse: Arc<AtomicBool>) -> Work
             Ok(n)
         }
     })
-    .with_version(version)
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_failed_run_is_kept_until_its_retry_holds_its_history() {
     let env = env().await;
     let (steps, refuse) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicBool::new(true)));
-    let version = |v| retried(v, steps.clone(), refuse.clone()).with_retention(1);
+    let definition = |name| retried(name, steps.clone(), refuse.clone()).with_retention(1);
     // The retry's entry, due while no worker takes it, keeps the environment from skipping
     // scans: the service preset and a long `max_idle` keep them few.
-    let worker = |v| {
-        (env.worker(version(v)).preset(Preset::Service))
+    let worker = |name| {
+        (env.worker(definition(name)).preset(Preset::Service))
             .set("max_idle", "1h")
             .start()
             .unwrap()
     };
-    let first = worker(1);
-    let run = env.start(version(1), ()).id("f").await.unwrap();
+    let first = worker("retried");
+    let run = env.start(definition("retried"), ()).id("f").await.unwrap();
     assert!(matches!(run.result().await, Err(Error::RunFailed { .. })));
     first.shutdown().await.unwrap();
     refuse.store(false, Ordering::SeqCst);
     run.retry().await.unwrap();
-    // Serves the name, but not the retry's version, which waits.
-    let other = worker(2);
+    // Only the unrelated worker runs, leaving the retry pending.
+    let other = worker("other");
     // The failed run's retention passed: its archive expired, its history is in the retry's head.
-    // § a1ys7at7p.d@4x0se
+    // § a1ys7at7p.d@ys20w
     env.advance(days(2)).await.unwrap();
     assert!(env.__keys("archives/").is_empty());
-    let replaying = worker(1);
+    let replaying = worker("retried");
     assert_eq!(
         run.result().await.unwrap(),
         1,

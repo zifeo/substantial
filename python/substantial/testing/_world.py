@@ -245,7 +245,7 @@ class World:
             clock = w.owner
             if isinstance(clock, WorkerClock) and task is clock.agent:
                 mi = clock.worker._settings.max_idle // timedelta(milliseconds=1)
-                served = [due[n] for n, _, _ in clock.worker._workflows.served() if n in due]
+                served = [due[n] for n in clock.worker._workflows.served() if n in due]
                 wakes = [d.wake for d in served if d.wake is not None]
                 first = (
                     Due(min(d.any for d in served), min(wakes, default=None)) if served else None

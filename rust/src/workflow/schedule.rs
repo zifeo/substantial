@@ -5,7 +5,7 @@
 //! The cron arithmetic is the library's own, the same in every host: a local time a clock change
 //! skips fires at the end of the gap, and a local time it repeats fires at its first occurrence.
 
-use std::future::{Future, IntoFuture};
+use std::future::Future;
 use std::ops::ControlFlow;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -14,7 +14,6 @@ use chrono::{
     DateTime, Datelike, NaiveDate, NaiveDateTime, Offset, TimeDelta, TimeZone, Timelike, Utc,
 };
 use chrono_tz::Tz;
-use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -525,26 +524,13 @@ impl Context {
     /// Calls `body` at each fire time of the schedule `Substantial::schedule` configures, the
     /// workflow's one loop, until it breaks; fires missed while no worker ran come oldest first,
     /// at most `backfill` of them. As in `iterate`, the error it returns ends the run (a
-    /// continuation at a boundary past the threshold), so propagate it, and `.upgrade()` moves
-    /// the loop at a boundary into the highest version of the workflow the worker serves.
-    pub fn schedule<F, Fut>(&self, body: F) -> Schedule<'_, F>
+    /// continuation at a boundary past the threshold), so propagate it.
+    pub async fn schedule<F, Fut>(&self, mut body: F) -> Result<()>
     where
         F: FnMut(Context, DateTime<Utc>) -> Fut,
         Fut: Future<Output = Result<ControlFlow<()>>>,
     {
-        Schedule {
-            c: self,
-            body,
-            upgrade: false,
-        }
-    }
-
-    async fn scheduled<F, Fut>(&self, mut body: F, upgrade: bool) -> Result<()>
-    where
-        F: FnMut(Context, DateTime<Utc>) -> Fut,
-        Fut: Future<Output = Result<ControlFlow<()>>>,
-    {
-        let mut fires = self.fires(upgrade)?;
+        let mut fires = self.fires()?;
         loop {
             let at = fires.next().await?;
             if body(self.clone(), at).await?.is_break() {
@@ -554,7 +540,7 @@ impl Context {
     }
 
     /// The fires of the loop of `schedule`, for a caller that runs its turns itself.
-    pub(crate) fn fires(&self, upgrade: bool) -> Result<Fires> {
+    pub(crate) fn fires(&self) -> Result<Fires> {
         let configs = Configs::default();
         let pushed = configs.clone();
         self.handle(MESSAGE, move |v: Value| lock(&pushed).push(v))?;
@@ -562,7 +548,6 @@ impl Context {
             c: self.clone(),
             st: self.iteration(initial())?,
             configs,
-            upgrade,
             turning: false,
         })
     }
@@ -573,7 +558,6 @@ pub(crate) struct Fires {
     c: Context,
     configs: Configs,
     st: State,
-    upgrade: bool,
     /// Whether a fire was given, whose turn the next one ends.
     turning: bool,
 }
@@ -586,7 +570,7 @@ impl Fires {
             if !lock(&self.configs).is_empty() {
                 self.apply().await?;
             }
-            self.c.boundary(&self.st, self.upgrade)?;
+            self.c.boundary(&self.st)?;
         }
         self.turning = true;
         while self.st.pending.is_empty() {
@@ -599,7 +583,7 @@ impl Fires {
                 move || !lock(&c).is_empty()
             };
             let Some(cron) = self.st.cron.clone() else {
-                // § vnykycs34.c@578fa
+                // § vnykycs34.c@ff83s
                 self.c.wait_until(any(&self.configs)).await?;
                 continue;
             };
@@ -610,7 +594,7 @@ impl Fires {
                     "a schedule state with a cron and without its tz, after or backfill".into(),
                 ));
             };
-            // § vnykycs34.a@zg81q
+            // § vnykycs34.a@rhwyv
             let now = self.c.now().await?.timestamp_millis();
             let fires: Plan = self
                 .c
@@ -637,7 +621,7 @@ impl Fires {
             let changed = self.st.next.as_ref() != Some(&fires.next);
             self.st.next = Some(fires.next);
             if self.st.pending.is_empty() {
-                // § ey8zhz0kq.d@cm6kp
+                // § ey8zhz0kq.d@pwbm8
                 if changed {
                     self.c.publish(MESSAGE, published(&self.st))?;
                 }
@@ -648,10 +632,10 @@ impl Fires {
                 self.c.wait_until(any(&self.configs)).timeout(wait).await?;
             }
         }
-        // § vnykycs34@t7c6x
+        // § vnykycs34@9f6ay
         let at = self.st.pending.remove(0);
         self.st.last = Some(at.clone());
-        // § ey8zhz0kq.d@xa8n3
+        // § ey8zhz0kq.d@1x9fr
         self.st.recent.push(at.clone());
         let over = self.st.recent.len().saturating_sub(RECENT);
         self.st.recent.drain(..over);
@@ -673,7 +657,7 @@ impl Fires {
             }
         }
         // § end ey8zhz0kq.e
-        // § ey8zhz0kq.h@wc8ac
+        // § ey8zhz0kq.h@grqs9
         let mut known = std::collections::HashMap::new();
         if st.revision > 0 {
             known.insert(
@@ -725,36 +709,6 @@ impl Fires {
             }
         }
         self.c.publish(MESSAGE, published(st))
-    }
-}
-
-/// The loop of `Context::schedule`, run when awaited.
-#[must_use = "a schedule does nothing until awaited"]
-pub struct Schedule<'a, F> {
-    c: &'a Context,
-    body: F,
-    upgrade: bool,
-}
-
-impl<F> Schedule<'_, F> {
-    /// Continues at a boundary into the highest version of the workflow the worker serves, once
-    /// it is higher than the run's: the version `Substantial::schedule` moves the schedule to.
-    pub fn upgrade(mut self) -> Self {
-        self.upgrade = true;
-        self
-    }
-}
-
-impl<'a, F, Fut> IntoFuture for Schedule<'a, F>
-where
-    F: FnMut(Context, DateTime<Utc>) -> Fut + Send + 'a,
-    Fut: Future<Output = Result<ControlFlow<()>>> + Send + 'a,
-{
-    type Output = Result<()>;
-    type IntoFuture = BoxFuture<'a, Result<()>>;
-
-    fn into_future(self) -> Self::IntoFuture {
-        Box::pin(self.c.scheduled(self.body, self.upgrade))
     }
 }
 

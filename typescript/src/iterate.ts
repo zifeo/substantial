@@ -5,8 +5,8 @@ import { makeCall, type Shared } from "./scheduler.ts";
 
 const encoder = new TextEncoder();
 
-function shouldContinueAsNew(shared: Shared, highest: boolean): boolean {
-  const call = makeCall({ case: "shouldContinueAsNew", value: { highest } });
+function shouldContinueAsNew(shared: Shared): boolean {
+  const call = makeCall({ case: "shouldContinueAsNew", value: {} });
   const value = decodeValue(shared.expect(call, "value"));
   if (typeof value !== "boolean") throw shared.protocol(`shouldContinueAsNew answered ${value}`);
   return value;
@@ -55,13 +55,11 @@ function chainInput(shared: Shared): Uint8Array {
 export class Iteration<S extends object> implements AsyncIterableIterator<S> {
   readonly #shared: Shared;
   readonly #state: S;
-  readonly #upgrade: boolean;
   #started = false;
 
-  constructor(shared: Shared, init: S, upgrade: boolean) {
+  constructor(shared: Shared, init: S) {
     this.#shared = shared;
     this.#state = init;
-    this.#upgrade = upgrade;
   }
 
   [Symbol.asyncIterator](): this {
@@ -87,15 +85,15 @@ export class Iteration<S extends object> implements AsyncIterableIterator<S> {
       replaceFields(this.#state, carried);
       return { value: this.#state, done: false };
     }
-    // § hy3f1z5jj@xvp6w
-    if (shouldContinueAsNew(shared, this.#upgrade)) {
-      // § hy3f1z5jj.c@mayw9
+    // § hy3f1z5jj@403b5
+    if (shouldContinueAsNew(shared)) {
+      // § hy3f1z5jj.c@e4d05
       const state = encodeState(
         this.#state,
         (cause) => new NotCompressible(`the state of iterate does not serialize to JSON: ${cause}`),
       );
-      // § one hy3f1z5jj.b@xfsaa
-      throw new ContinuedAsNew(undefined, undefined, chainInput(shared), state, this.#upgrade);
+      // § one hy3f1z5jj.b@kmvwg
+      throw new ContinuedAsNew(undefined, chainInput(shared), state);
     }
     return { value: this.#state, done: false };
   }

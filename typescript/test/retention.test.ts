@@ -84,7 +84,7 @@ test(
     await env.advance(s.milliseconds(s.days(30).ms - s.minutes(1).ms));
     await assert.rejects(env.start(quick, { other: true } as never, { id: "q" }), (e) => {
       assert.ok(e instanceof s.RunExists);
-      assert.equal(e.message, "id q is taken by another workflow, version or input");
+      assert.equal(e.message, "id q is taken by another workflow or input");
       return true;
     });
   }),
@@ -176,7 +176,7 @@ test(
     const run = await env.start(quick, {}, { id: "q" });
     await env.settle();
     await env.advance(s.days(31));
-    // § one hnjtggsx7.a@gmc2j
+    // § one hnjtggsx7.a@3yqmd
     await notFound(run.result());
   }),
 );
@@ -314,10 +314,10 @@ test(
     assert.equal(await env.run(late, "k4").result(), 4);
     await first.shutdown();
     await using _ = env.worker([returning(true), late], options);
-    // § svx76xx41@dhb9p
+    // § bb200vtkr@wwv3y
     const again = await env.start(returning(true), undefined, { id: "p4" });
     assert.equal(await again.result(), 4);
-    // § end svx76xx41
+    // § end bb200vtkr
   }),
 );
 
@@ -378,7 +378,7 @@ test(
     await using _ = env.worker([quick], script);
     const after = await env.start(quick, {}, { id: "after" });
     assert.equal(await after.result(), 1);
-    // § a1ys7at7p.b@d4b8c
+    // § a1ys7at7p.b@1e9hk
     await env.advance(s.days(3));
     await notFound(before.status());
     assert.equal(await after.status(), "completed");
@@ -401,12 +401,12 @@ test(
   }),
 );
 
-/** Version 1 counts the runs of its step, then fails while `refuse.on`; version 2 ends. */
-function retried(version: number, counted: { steps: number }, refuse: { on: boolean }) {
+/** Only the retried workflow counts steps and can fail. */
+function retried(name: string, counted: { steps: number }, refuse: { on: boolean }) {
   return s.workflow(
-    "retried",
+    name,
     async (c) => {
-      if (version === 2) return 0;
+      if (name === "other") return 0;
       const n = await c.step("count", () => {
         counted.steps += 1;
         return counted.steps;
@@ -414,7 +414,7 @@ function retried(version: number, counted: { steps: number }, refuse: { on: bool
       if (refuse.on) throw new s.Fail("Refused", "not today");
       return n;
     },
-    { version, retention: 1 },
+    { retention: 1 },
   );
 }
 
@@ -425,23 +425,23 @@ test(
     const refuse = { on: true };
     // The retry's entry, due while no worker takes it, keeps the environment from skipping
     // scans: the service preset and a long `maxIdle` keep them few.
-    const worker = (version: number) =>
-      env.worker([retried(version, counted, refuse)], {
+    const worker = (name: string) =>
+      env.worker([retried(name, counted, refuse)], {
         preset: "service",
         maxIdle: s.hours(1),
       });
-    const first = worker(1);
-    const run = await env.start(retried(1, counted, refuse), {}, { id: "f" });
+    const first = worker("retried");
+    const run = await env.start(retried("retried", counted, refuse), {}, { id: "f" });
     await assert.rejects(run.result(), s.RunFailed);
     await first.shutdown();
     refuse.on = false;
     await run.retry();
-    // Serves the name, but not the retry's version, which waits.
-    await using _other = worker(2);
+    // The retry waits while only the unrelated worker runs.
+    await using _other = worker("other");
     // The failed run's retention passed: its archive expired, its history is in the retry's head.
     await env.advance(s.days(2));
     assert.deepEqual(keys(env, "archives/"), []);
-    await using _replaying = worker(1);
+    await using _replaying = worker("retried");
     assert.equal(await run.result(), 1, "the recorded step, from the retry's head");
     assert.equal(counted.steps, 1);
   }),
@@ -507,6 +507,6 @@ test("a result wait sees its chain removed", async () => {
   const wait = run.result({ timeout: s.seconds(10) });
   await new Promise((resolve) => setTimeout(resolve, 20));
   await store.delete("runs/q");
-  // § one hnjtggsx7.a@9r20n
+  // § one hnjtggsx7.a@n5e3j
   await notFound(wait);
 });

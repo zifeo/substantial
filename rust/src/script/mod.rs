@@ -446,7 +446,7 @@ impl Loaded {
 
 impl<L: Language> Script<L> {
     /// The script's workflow, served under `name`: give it to a worker as any workflow, and set
-    /// its version, step timeout, retention or budget on it.
+    /// its step timeout, retention or budget on it.
     ///
     /// # Panics
     ///

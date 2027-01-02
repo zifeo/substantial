@@ -56,9 +56,8 @@ export interface Context {
   ): Promise<T | undefined>;
   /** `for await (const at of c.schedule())`: each fire time of the schedule `sub.schedule`
    * configures, the workflow's one `iterate`; fires missed while no worker ran come oldest first,
-   * at most `backfill` of them. With `upgrade`, it continues into the highest version of its
-   * workflow the worker serves, as `iterate` does. */
-  schedule(options?: LoopOptions): AsyncIterableIterator<Date>;
+   * at most `backfill` of them. */
+  schedule(): AsyncIterableIterator<Date>;
   /** The time, recorded. */
   now(): Promise<Date>;
   /** A number in [0, 1), recorded. */
@@ -108,9 +107,8 @@ export interface Context {
    * or was cancelled, `RunNotFound` if there is none, `WaitTimeout` once `timeout` passed first. */
   result<T = unknown>(chain: string, options?: ChainResultOptions<T>): Promise<T>;
   /** `for await (const s of c.iterate(init))`: compresses at each boundary past the threshold,
-   * carrying the state only. With `upgrade`, it also continues at a boundary once the worker
-   * serves a higher version of the workflow, into the highest one. */
-  iterate<S extends object>(init: S, options?: LoopOptions): AsyncIterableIterator<S>;
+   * carrying the state only. */
+  iterate<S extends object>(init: S): AsyncIterableIterator<S>;
   /** Ends the run and starts the next of its chain with `input`, of `workflow` if given; it does
    * not return. */
   continueAsNew<I>(input?: I, options?: ContinueOptions<I>): Promise<never>;
@@ -129,28 +127,13 @@ export interface PollOptions<T> {
   readonly decode?: (value: unknown) => T;
 }
 
-export interface LoopOptions {
-  /** Continues into the highest version of the workflow the worker serves; false when not
-   * given. */
-  readonly upgrade?: boolean;
-}
-
-/** The `upgrade` of a loop's options, checked. */
-function upgradeOf(options: LoopOptions, what: string): boolean {
-  const { upgrade = false } = known(options, ["upgrade"], what);
-  if (typeof upgrade !== "boolean")
-    throw new InvalidArgument(`upgrade is a boolean, not ${upgrade}`);
-  return upgrade;
-}
-
 export interface WaitOptions {
   /** The wait returns `false` once it passes. */
   readonly timeout?: Duration;
 }
 
 export interface ContinueOptions<I> {
-  /** The next run's workflow, with its version or none; this one, with this run's version, when
-   * not given. */
+  /** The next run's workflow. Defaults to the current workflow. */
   readonly workflow?: Workflow<I, unknown>;
 }
 
@@ -252,13 +235,13 @@ export class RunContext implements Context {
     if (decode !== undefined && typeof decode !== "function") {
       throw new InvalidArgument("decode is a function");
     }
-    // § one c5kkpjdz5.a@m4wkf
+    // § one c5kkpjdz5.a@9ef7f
     const deadline = (await this.now()).getTime() + timeout.ms;
     for (;;) {
       // Not ready is the recorded `null`, which `decode` never sees.
-      // § one c5kkpjdz5.b@jtvsc
+      // § one c5kkpjdz5.b@57rq7
       const value = await this.step(name, fn, retry === undefined ? {} : { retry });
-      // § c5kkpjdz5@q7zbs
+      // § c5kkpjdz5@5vdyf
       if (value !== null && value !== undefined) {
         return decode === undefined ? (value as T) : decode(value);
       }
@@ -268,8 +251,9 @@ export class RunContext implements Context {
     }
   }
 
-  schedule(options: LoopOptions = {}): AsyncIterableIterator<Date> {
-    return schedule(this, this.#shared, upgradeOf(options, "schedule"));
+  schedule(...extra: never[]): AsyncIterableIterator<Date> {
+    if (extra.length) throw new InvalidArgument("schedule takes no arguments");
+    return schedule(this, this.#shared);
   }
 
   now(): Promise<Date> {
@@ -325,7 +309,7 @@ export class RunContext implements Context {
     }
     // § one p6tzbmjaq.a@dap0z
     if (counts.timed > 0) throw bothPending(name);
-    // § p6tzbmjaq@x391y
+    // § p6tzbmjaq@r4zmz
     const received = this.#shared.future<T>(makeCall({ case: "receive", value: name }), decoded);
     counts.taken += 1;
     // § end p6tzbmjaq
@@ -365,7 +349,7 @@ export class RunContext implements Context {
       this.#shared.bind([name], count, true);
       counts.bound = true;
     }
-    // § p6tzbmjaq@6c42n
+    // § p6tzbmjaq@bdnxa
     let claimed = false;
     // Claiming in the predicate keeps two receives woken by one message from both taking it.
     const claim = () => {
@@ -449,20 +433,21 @@ export class RunContext implements Context {
     return chainResult(this.#shared, chain, options);
   }
 
-  iterate<S extends object>(init: S, options: LoopOptions = {}): AsyncIterableIterator<S> {
-    return new Iteration(this.#shared, init, upgradeOf(options, "iterate"));
+  iterate<S extends object>(init: S, ...extra: never[]): AsyncIterableIterator<S> {
+    if (extra.length) throw new InvalidArgument("iterate takes only its initial state");
+    return new Iteration(this.#shared, init);
   }
 
   async continueAsNew<I>(input?: I, options: ContinueOptions<I> = {}): Promise<never> {
     const { workflow } = known(options, ["workflow"], "continueAsNew");
     // § one aaev3rs1q.b@26r3r
     const data = inputObject(input);
-    // § gjnefe4w6@bg3y9
-    if (workflow === undefined) throw new ContinuedAsNew(undefined, undefined, data);
+    // § w5516her5@pmz4k
+    if (workflow === undefined) throw new ContinuedAsNew(undefined, data);
     if (!(workflow instanceof Workflow)) {
       throw new InvalidArgument(`continueAsNew takes a workflow, not ${workflow}`);
     }
-    throw new ContinuedAsNew(workflow.name, workflow.version, data);
+    throw new ContinuedAsNew(workflow.name, data);
   }
 
   async cancel(reason: string): Promise<never> {

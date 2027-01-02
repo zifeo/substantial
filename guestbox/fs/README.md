@@ -6,8 +6,8 @@ Use matching versions of the filesystem and the guest engines. The initial 0.1.0
 
 ```toml
 [dependencies]
-guestbox = { version = "0.8.2", features = ["compile", "shell", "python"] }
-guestbox-fs = "0.8.2"
+guestbox = { version = "0.9.0", features = ["compile", "shell", "python"] }
+guestbox-fs = "0.9.0"
 ```
 
 When working from source, build the matching engines from the repository root with `bash guestbox/guests/build.sh shell python javascript luau` following [the guest build instructions](https://github.com/zifeo/substantial/blob/main/guestbox/guests/README.md). Run the acceptance case with

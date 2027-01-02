@@ -10,8 +10,10 @@ Part of [a run's lifecycle](../lifecycle.md). A chain keeps its id through its c
 
 - (c) A run whose workflow no worker serves waits, `pending`, with no error.
 
-- (d) A worker takes the runs of the versions it serves of each workflow, and the runs without a version only when it serves them, `unversioned`.
+- (d) ~~A worker takes the runs of the versions it serves of each workflow, and the runs without a version only when it serves them, `unversioned`.~~
 
 - (e) A message's entry is due at once for every worker, whatever its sender's clock, and sorts before every timer of its workflow.
 
 - (f) Due runs a worker cannot take never hide the runs behind them.
+
+- (g) A worker takes runs only from the queues of the workflow names it serves.

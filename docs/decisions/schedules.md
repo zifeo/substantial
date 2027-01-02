@@ -46,9 +46,9 @@ Every worker down, a deploy or an outage wakes the run after fires passed: "Miss
 
 The id dedups the same config sent by every pod, while a second config of one revision, which two deploys disagreeing on the revision send before the run applied either, reaches the run and blocks it instead of being dropped unseen, until the deploys agree. After the run published a revision, `sub.schedule` refuses such a config itself ((b)). The run keeps only the config it applied last, so it compares nothing with an earlier revision's config, which is stale whatever it holds and which `sub.schedule` refuses once a higher revision is published.
 
-Every pod of a deploy calls `sub.schedule` at its start, and a deploy of a new version would find the old version's schedule running. The schedule moves to the new version at its loop's next boundary instead, which needs that loop to opt into upgrades ([zsyv7772c](chains.md#zsyv7772c)) and a worker that serves both versions at that boundary, as a rolling deploy has.
+A schedule revision orders changes to the calendar. Replacing the workflow requires a distinct name and a separate schedule id.
 
-**§ <a id="sfzkmddwj">sfzkmddwj</a> `sub.schedule` given a newer version of its workflow than the running schedule's sends its config to the running schedule, and says that the schedule moves to that version at its next boundary that upgrades.**
+**§ <a id="sfzkmddwj">sfzkmddwj</a> ~~`sub.schedule` given a newer version of its workflow than the running schedule's sends its config to the running schedule, and says that the schedule moves to that version at its next boundary that upgrades.~~**
 
 ## Fire times
 

@@ -233,17 +233,11 @@ export class AgentMachine extends Machine<agent.AgentRequest, agent.AgentRespons
 
   /** The lease a start of this process creates the run's head with, when the agent takes the run
    * at once. */
-  reserve(
-    runId: string,
-    workflow: string,
-    version: number | undefined,
-    now: layout.Time,
-  ): layout.Lease | undefined {
+  reserve(runId: string, workflow: string, now: layout.Time): layout.Lease | undefined {
     const value = create(agent.AgentRequest_ReserveSchema, {
       run: runId,
       workflow,
       now,
-      ...(version === undefined ? {} : { version }),
     });
     const request = create(agent.AgentRequestSchema, { request: { case: "reserve", value } });
     return this.expect(request, "reserved").lease;

@@ -5,12 +5,12 @@ This note holds no law. It follows one run from its start to its expiry, the ord
 ## Start
 
 1. A client or a parent names the run: the caller's `id`, else a ULID the host draws ([cq034wpjp](clients.md#cq034wpjp)), and a child's derived from its parent's ([yb61qtt3s](core/children.md#yb61qtt3s)). The name must pass the naming rules ([px8dv58y7](clients.md#px8dv58y7)).
-2. The start creates the chain's head, then the due entry ([jbkv4v0we](core/lifecycle.md#jbkv4v0we)), from a declared workflow ([bxb0ygj7m](promises.md#bxb0ygj7m)).
+2. The start creates the chain's head, then the due entry ([jbkv4v0we](core/lifecycle.md#jbkv4v0we)), from a declared workflow ([s5gtea4zg](promises.md#s5gtea4zg)).
 3. A start through a `Substantial` wakes its own workers at once ([c46hgkfse](workers.md#c46hgkfse)); others find the run at their next scan ([d9vmk6y6y](core/lifecycle/queue.md#d9vmk6y6y), [qsw5w98x3](core/lifecycle.md#qsw5w98x3)).
 
 ## Replay
 
-4. A worker serving the run's name and version ([d9vmk6y6y.d](core/lifecycle/queue.md#d9vmk6y6y), [pjrbw31h4](promises.md#pjrbw31h4)) replays it, leasing it ([bwqm3kjas](core/lifecycle/leases.md#bwqm3kjas)), within its `concurrency` ([rb377j7db](core/lifecycle.md#rb377j7db)) and the settings of its preset ([yxy5pzfkp](workers.md#yxy5pzfkp)).
+4. A worker serving the run's name ([d9vmk6y6y.g](core/lifecycle/queue.md#d9vmk6y6y), [e4japq2nk](promises.md#e4japq2nk)) replays it, leasing it ([bwqm3kjas](core/lifecycle/leases.md#bwqm3kjas)), within its `concurrency` ([rb377j7db](core/lifecycle.md#rb377j7db)) and the settings of its preset ([yxy5pzfkp](workers.md#yxy5pzfkp)).
 5. It reads the chain's head ([hdzwp5tnf](core/cost.md#hdzwp5tnf)) and calls the workflow function from its first line ([g4kv2kj51](promises.md#g4kv2kj51)). Recorded calls return their outcomes ([rbwstdetg](core/history.md#rbwstdetg)); the host runs the code one `Next` at a time ([k3zma9hjs](hosts.md#k3zma9hjs)).
 6. A call the history does not answer blocks the run with `NonDeterminism` ([rbwstdetg](core/history.md#rbwstdetg)), and the replay is dropped there ([v4n6ja42e](steps.md#v4n6ja42e)).
 7. New steps run at least once ([ftq7bbgff](core/steps.md#ftq7bbgff)), with their retries ([a03w2yqkz](core/steps.md#a03w2yqkz)), and the host runs them as [Steps](steps.md) says.
@@ -25,7 +25,7 @@ This note holds no law. It follows one run from its start to its expiry, the ord
 
 11. What leaves the workflow function ends the run ([esrj9sk56](workflows.md#esrj9sk56)): its end is kept for its retention ([a1ys7at7p](core/lifecycle/expiry.md#a1ys7at7p)) and reaches the runs awaiting it ([b671y1g4v](core/lifecycle/chains.md#b671y1g4v)).
 12. A cancel ends it cancelled ([vmk2ydwta](core/lifecycle.md#vmk2ydwta)), and every end cancels its children still running but those started with `abandon` ([fca4h4ker](core/lifecycle.md#fca4h4ker)).
-13. A continuation starts the chain's next run, carrying what the run before had not consumed ([er426j04s](core/lifecycle/chains.md#er426j04s), [hy3f1z5jj](chains.md#hy3f1z5jj), [gjnefe4w6](chains.md#gjnefe4w6)), and a `retry` a new run of a failed chain ([vb6krfmej](core/lifecycle.md#vb6krfmej)).
+13. A continuation starts the chain's next run, carrying what the run before had not consumed ([er426j04s](core/lifecycle/chains.md#er426j04s), [hy3f1z5jj](chains.md#hy3f1z5jj), [w5516her5](chains.md#w5516her5)), and a `retry` a new run of a failed chain ([vb6krfmej](core/lifecycle.md#vb6krfmej)).
 14. Clients read the end by `status` and `result` ([f91jrjyjy](core/lifecycle.md#f91jrjyjy), [hnjtggsx7](core/lifecycle.md#hnjtggsx7), [y025f8qen](clients.md#y025f8qen)), and every run by its id ([fw4aw2ath](core/lifecycle/chains.md#fw4aw2ath)).
 
 ## Expiry

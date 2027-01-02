@@ -12,11 +12,13 @@ A job started and run by one process, a parent and its child served by the same 
 
 **§ <a id="zt6k8eyhy">zt6k8eyhy</a> A run whose head is created where a worker takes it at once carries that worker's lease from its creation, and its first step takes no lease of its own.**
 
-- (a) A worker takes a run at once when it serves the run's workflow and version, is not leaving, and has room for it under `concurrency`.
+- (a) ~~A worker takes a run at once when it serves the run's workflow and version, is not leaving, and has room for it under `concurrency`.~~
 
 - (b) The heads a worker creates for children by its own runs' effects, and the head a `start` creates through the `Substantial` of a worker that takes the run at once, carry that worker's lease.
 
 A pipeline parent woken by each child's end reads its head, takes a lease, replays its whole history and commits each time. When a deployment routes every wakeup of a chain to one process, that process can keep the run's code paused in memory between wakeups instead. The lease stays a hint and the due entries and rest markers stay as they are, so a crash loses only what is in memory.
+
+- (c) A worker takes a run at once when it serves the run's workflow, is not leaving, and has room for it under `concurrency`.
 
 **§ <a id="nq3jsk76s">nq3jsk76s</a> While a run lingers, for its workflow's `linger` after each suspension, its worker keeps its lease and its paused code, and resumes that code at the run's next wakeup without reading its head, writing a lease or replaying its history.**
 

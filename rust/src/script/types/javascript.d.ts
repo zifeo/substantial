@@ -41,17 +41,17 @@ interface Context {
   start<T = any>(
     workflow: string,
     input?: any,
-    options?: { id?: string; version?: number; budget?: Record<string, number>; abandon?: boolean },
+    options?: { id?: string; budget?: Record<string, number>; abandon?: boolean },
   ): Promise<Child<T>>;
   cancel(reason: string): Promise<never>;
   rollback(reason: string): Promise<never>;
   continueAsNew(input?: any): Promise<never>;
-  continueAsNewTo(workflow: string, input?: any, options?: { version?: number | null }): Promise<never>;
+  continueAsNewTo(workflow: string, input?: any): Promise<never>;
   waitUntil(holds: () => boolean, options?: { timeout?: number | null }): Promise<boolean>;
   handle(name: string, handler: (value: any) => void): void;
   handle(handlers: Record<string, (value: any) => void>): void;
-  iterate<S = any>(first: any, options?: { upgrade?: boolean }): AsyncGenerator<S, void, void>;
-  schedule(options?: { upgrade?: boolean }): AsyncGenerator<Date, void, void>;
+  iterate<S = any>(first: any): AsyncGenerator<S, void, void>;
+  schedule(): AsyncGenerator<Date, void, void>;
   saga<T>(steps: (c: Context) => Promise<T>): Promise<T>;
   poll<T>(attempt: () => Promise<T | null | undefined>, options: { every: number; timeout: number }): Promise<T | undefined>;
   // steps

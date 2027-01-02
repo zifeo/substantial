@@ -105,15 +105,13 @@ async def test_a_replay_names_runs_its_workflows_serve() -> None:
     source = url()
     async with await Substantial.create(source) as sub:
         await sub.start(quick, {}, id="c")
-    # § awhhtbr5n.c@6yy6j
+    # § awhhtbr5n.e@frh6m
     with pytest.raises(InvalidArgument):
         await replay(source, [quick], runs=[])
     with pytest.raises(RunNotFound):
         await replay(source, [quick], runs=["nope"])
     with pytest.raises(InvalidArgument):
         await replay(source, [actor], runs=["c"])
-    with pytest.raises(InvalidArgument):
-        await replay(source, [Workflow(quick.fn, name="quick", version=2)], runs=["c"])
     with pytest.raises(LayoutError):
         await replay(url(), [quick], runs=["c"])
     [replayed] = await replay(source, [quick], runs=["c"])

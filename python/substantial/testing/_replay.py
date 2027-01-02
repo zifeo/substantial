@@ -51,7 +51,7 @@ async def replay(
     copied into an environment's namespace in memory, by get alone, and replayed there
     up to the end of its history, with no step run, and nothing is written to the source. `runs`
     are run ids: for a chain that continued, its run that is live (`RunInfo.run`)."""
-    # § awhhtbr5n@w2eej
+    # § awhhtbr5n@r1ban
     if isinstance(runs, str) or not runs:
         raise InvalidArgument("a replay names at least one run")
     store = open_store(source, credentials)
@@ -77,27 +77,25 @@ async def _replay_one(
     run: str,
     ms: int,
 ) -> Replayed:
-    # § awhhtbr5n.c@esp4c
+    # § awhhtbr5n.e@8htja
     head = await _head(source, run)
     if head is None:
         raise RunNotFound(run)
     start = head.start
-    version = start.version if start.HasField("version") else None
-    if not any(w.name == start.workflow and w.version == version for w in workflows):
+    if not any(w.name == start.workflow for w in workflows):
         raise InvalidArgument(
-            f"run {run} is of workflow {start.workflow!r} version {version!r}, which no "
-            "workflow given serves"
+            f"run {run} is of workflow {start.workflow!r}, which no workflow given serves"
         )
-    # § end awhhtbr5n.c
+    # § end awhhtbr5n.e
     # A run its chain continued, retried or reset past, or one that ended.
     if head.run != run or ended(head):
         return Replayed(run, "ended", None)
-    # § awhhtbr5n.d@9h6vp
+    # § awhhtbr5n.d@ypzff
     # Without its lease, which would hold it for its worker, and its block, which would hold it
     # until its backoff.
     held = layout.Head()
     held.CopyFrom(head)
-    # § one bwqm3kjas@313wk
+    # § one bwqm3kjas@j1z8y
     held.ClearField("lease")
     held.ClearField("blocked")
     chain = start.chain
@@ -131,7 +129,7 @@ async def _replay_one(
 
 async def _same_layout(source: Store, target: Store) -> None:
     """Refuses a source of another layout than the environment's."""
-    # § awhhtbr5n.c@jfdjr
+    # § awhhtbr5n.e@hfph9
     theirs = await _value(source, _MARKER)
     ours = await _value(target, _MARKER)
     if theirs is None:

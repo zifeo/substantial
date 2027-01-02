@@ -35,7 +35,7 @@ What every verb does to the store, how many round trips it waits for, what happe
 
   | Key | What |
   |---|---|
-  | `substantial.json` | the layout marker: the layout, 3, and the encoding |
+  | `substantial.json` | the layout marker: the layout, 4, and the encoding |
   | `probe/<probe>/exclusive`, `probe/<probe>/deleted` | the probes of one `create` or `open`, `<probe>` an id it draws and holds as their bytes, deleted after them; written with an expiry of 1 day, which removes those a crash leaves |
   | `runs/<chain>` | the chain's head: its current run's start, segments, lease, block, inbox and published values, rewritten by a cas at every commit |
   | `runs/<run>` | a later run of a chain: a pointer to `runs/<chain>` while it is the chain's current run, then its archive |
@@ -127,10 +127,9 @@ A worker scans:
 | a wakeup it saw comes due (a timer, a retry) | one at that time |
 | a replay ends | only if a scan saw an entry of the chain the replay did not serve, the worker was full on a store that waits, or the replay created an entry due now (a child, a message, a continuation); otherwise the timer comes forward to the entry its suspension created |
 | it skipped a chain held by another worker's live lease | one more at once, once it let the chain go |
-| a due run of a version it does not serve stays due | one every half `claim_ttl`, and a get of the head every `claim_ttl`, whatever `max_idle`, while it stays due: measured on the test environment, 240 listings and 120 gets an hour at the default `claim_ttl` |
 | a start or send through its own `Substantial` | a listing of the run's workflow alone, at once |
 
-A workflow's entries are listed past a full page (`due_page` keys) of entries all due that the worker cannot take (chains held by other workers, versions it does not serve), in rounds of up to `due_pages` pages, to their end or their first entry not yet due. A page is walked past only when all its entries were due when it was listed. With `S` skipped entries at the head of a workflow's entries, a scan of it costs about `S / due_page` listings, and each skipped chain's head is read again about once per `claim_ttl`. Runs of a version no worker serves cause this: give every version with runs left a worker.
+A workflow's entries are listed past a full page (`due_page` keys) of entries all due that the worker cannot take (chains held by other workers), in rounds of up to `due_pages` pages, to their end or their first entry not yet due. A page is walked past only when all its entries were due when it was listed. With `S` skipped entries at the head of a workflow's entries, a scan of it costs about `S / due_page` listings, and each skipped chain's head is read again about once per `claim_ttl`.
 
 Measured per wakeup with nothing else going on: 1 scan, the one that finds it; a wakeup that starts a child or sends a message adds one. On a busy worker scans are shared between chains, so this is an upper bound.
 

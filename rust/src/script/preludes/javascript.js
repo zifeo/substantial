@@ -103,8 +103,10 @@ export default (host, { atRest, fail }) => {
       cancel: (reason) => host.cancel(reason),
       rollback: (reason) => host.rollback(reason),
       continueAsNew: (input = null) => host.continue_as_new(input),
-      continueAsNewTo: (workflow, input = null, { version = null } = {}) =>
-        host.continue_as_new_to(workflow, input, version),
+      continueAsNewTo(workflow, input = null) {
+        if (arguments.length > 2) throw new TypeError("continueAsNewTo takes a workflow and input");
+        return host.continue_as_new_to(workflow, input);
+      },
       async waitUntil(holds, { timeout = null } = {}) {
         isFunction(holds, "waitUntil");
         const key = keys++;
@@ -125,17 +127,19 @@ export default (host, { atRest, fail }) => {
         if (!delivering) listenForMessages();
         delivering = true;
       },
-      async *iterate(first, { upgrade = false } = {}) {
+      async *iterate(first) {
+        if (arguments.length > 1) throw new TypeError("iterate takes only its initial state");
         let state = await host.iterate(first);
         for (;;) {
           yield state;
-          state = await host.boundary(state, upgrade);
+          state = await host.boundary(state);
         }
       },
-      async *schedule({ upgrade = false } = {}) {
+      async *schedule() {
+        if (arguments.length) throw new TypeError("schedule takes no arguments");
         if (scheduled) throw new TypeError("c.schedule is called once: it is the workflow's one loop");
         scheduled = true;
-        for (;;) yield asDate(await host.fire(upgrade));
+        for (;;) yield asDate(await host.fire());
       },
       // The steps called through the context given to `f` are undone when it fails.
       async saga(f) {

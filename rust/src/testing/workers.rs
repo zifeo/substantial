@@ -360,11 +360,11 @@ impl EnvWorker {
     }
 
     pub(super) fn served(&self) -> impl Iterator<Item = &str> {
-        self.workflows.keys().map(|(name, _)| name)
+        self.workflows.keys()
     }
 
-    pub(super) fn serves(&self, workflow: &str, version: Option<u32>) -> bool {
-        self.is_alive() && self.workflows.get(workflow, version).is_some()
+    pub(super) fn serves(&self, workflow: &str) -> bool {
+        self.is_alive() && self.workflows.get(workflow).is_some()
     }
 
     pub(crate) fn is_alive(&self) -> bool {
@@ -465,13 +465,9 @@ impl Wakes for EnvWorker {
         &self,
         run: &str,
         workflow: &str,
-        version: Option<u32>,
         now: crate::proto::layout::v1::Time,
     ) -> Result<Option<crate::proto::layout::v1::Lease>> {
-        self.current()
-            .running
-            .agent()
-            .reserve(run, workflow, version, now)
+        self.current().running.agent().reserve(run, workflow, now)
     }
 
     fn started(&self, run: &str, head: Vec<u8>, etag: String) {

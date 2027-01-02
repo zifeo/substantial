@@ -130,7 +130,7 @@ fn done(answer: impl Future<Output = Result<()>> + Send + 'static) -> Waits {
 }
 
 /// Makes the call `name` of a prelude.
-// § one xvqmavert@mmwv8
+// § one xvqmavert@6c36v
 pub(super) fn call(
     script: &Loaded,
     shared: &Arc<Shared>,
@@ -213,7 +213,7 @@ pub(super) fn call(
         }
         "continue_as_new_to" => {
             let (workflow, input) = (args.next("the workflow")?, args.value());
-            let next = ctx.continue_as_new_named(workflow, args.next("the version")?, input);
+            let next = ctx.continue_as_new_named(workflow, input);
             verb(ready(Err(next)))
         }
         "cancel" => {
@@ -226,11 +226,11 @@ pub(super) fn call(
         }
         "iterate" => verb(ready(ctx.iteration(args.value()))),
         "boundary" => {
-            let (state, upgrade): (_, bool) = (args.value(), args.next("upgrade")?);
-            // § one bbacdefae@66p10
-            verb(ready(ctx.boundary(&state, upgrade).map(|()| state)))
+            let state = args.value();
+            // § one bbacdefae@956ch
+            verb(ready(ctx.boundary(&state).map(|()| state)))
         }
-        "fire" => fire(shared, args.next("upgrade")?)?,
+        "fire" => fire(shared)?,
         "saga_begin" => {
             let key: u64 = args.next("the saga")?;
             let around = shared.context(args.next("the saga around")?)?;
@@ -251,7 +251,6 @@ pub(super) fn call(
 #[serde(default, deny_unknown_fields)]
 struct Start {
     id: Option<String>,
-    version: Option<u32>,
     budget: Option<BTreeMap<String, u64>>,
     abandon: bool,
 }
@@ -260,7 +259,7 @@ fn start(shared: &Shared, args: &mut Args) -> Result<Waits> {
     let (workflow, input): (String, _) = (args.next("the workflow")?, args.value());
     let options = args.next::<Option<Start>>("the options")?;
     let options = options.unwrap_or_default();
-    let mut child = (shared.ctx).start_named(workflow, options.version, input);
+    let mut child = (shared.ctx).start_named(workflow, input);
     if let Some(id) = options.id {
         child = child.id(&id);
     }
@@ -274,12 +273,12 @@ fn start(shared: &Shared, args: &mut Args) -> Result<Waits> {
 }
 
 /// The time of the next turn of the schedule, which its first call opens.
-fn fire(shared: &Shared, upgrade: bool) -> Result<Waits> {
+fn fire(shared: &Shared) -> Result<Waits> {
     let made = shared.state().fires.clone();
     let fires = match made {
         Some(fires) => fires,
         None => {
-            let fires = shared.ctx.fires(upgrade)?;
+            let fires = shared.ctx.fires()?;
             let fires = Arc::new(futures::lock::Mutex::new(fires));
             shared.state().fires.insert(fires).clone()
         }

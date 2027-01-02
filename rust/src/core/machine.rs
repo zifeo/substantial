@@ -227,17 +227,10 @@ impl AgentMachine {
 
     /// The lease a start of this process creates the run's head with, when the agent takes the
     /// run at once.
-    pub fn reserve(
-        &self,
-        run: String,
-        workflow: String,
-        version: Option<u32>,
-        now: Time,
-    ) -> Result<Option<Lease>> {
+    pub fn reserve(&self, run: String, workflow: String, now: Time) -> Result<Option<Lease>> {
         let reserve = agent_request::Reserve {
             run,
             workflow,
-            version,
             now: Some(now),
         };
         match self.request(agent_request::Request::Reserve(reserve))? {

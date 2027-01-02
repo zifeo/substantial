@@ -1743,7 +1743,7 @@ end";
   end)
   c:schedule(function(at) c:start('tick', { at = at }) end)
   c:schedule(function(at) if at > 3 then return true end end)
-  c:schedule(function(at) return at < 3 end, { upgrade = true })
+  c:schedule(function(at) return at < 3 end)
   local found = c:poll(function() return c:receive('status') end, { every = minutes(1), timeout = hours(1) })
   local other = c:poll(function() if input.x then return 3 end end, { every = 1, timeout = 2 })
   local first = c:race({ function() return c:receive('a') end, function() c:sleep(3) end })
@@ -1752,7 +1752,7 @@ end";
   local names = {}
   for _, item in input.items do table.insert(names, item.name) end
   for i, item in ipairs(input.items) do names[i] = item.name .. '!' end
-  for state in c:iterate({ notes = {}, turn = 0 }, { upgrade = true }) do
+  for state in c:iterate({ notes = {}, turn = 0 }) do
     state.turn = state.turn + 1
     state.last = c:now()
     table.insert(state.notes, { head = found, other = other, first = first, early = early })

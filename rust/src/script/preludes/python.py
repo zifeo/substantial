@@ -175,10 +175,8 @@ class Context:
     async def child(self, chain):
         return Child(self._host, await self._host.child(chain))
 
-    async def start(
-        self, workflow, input=None, *, id=None, version=None, budget=None, abandon=False
-    ):
-        options = {"id": id, "version": version, "budget": budget, "abandon": abandon}
+    async def start(self, workflow, input=None, *, id=None, budget=None, abandon=False):
+        options = {"id": id, "budget": budget, "abandon": abandon}
         return Child(self._host, await self._host.start(workflow, input or {}, options))
 
     async def cancel(self, reason):
@@ -187,10 +185,11 @@ class Context:
     async def rollback(self, reason):
         await self._host.rollback(reason)
 
-    async def continue_as_new(self, input=None, *, workflow=None, version=None):
+    async def continue_as_new(self, input=None, *, workflow=None):
+        # § w5516her5@1myb4
         if workflow is None:
             await self._host.continue_as_new(input)
-        await self._host.continue_as_new_to(workflow, input, version)
+        await self._host.continue_as_new_to(workflow, input)
 
     async def wait_until(self, predicate, *, timeout=None):
         key, told = self._key(), asyncio.get_running_loop().create_future()
@@ -219,18 +218,18 @@ class Context:
         if first:
             self._messages = asyncio.create_task(self._listen_for_messages())
 
-    async def iterate(self, init, *, upgrade=False):
+    async def iterate(self, init):
         state = await self._host.iterate(init)
         while True:
             yield state
-            state = await self._host.boundary(state, upgrade)
+            state = await self._host.boundary(state)
 
-    async def schedule(self, *, upgrade=False):
+    async def schedule(self):
         if self._scheduled:
             raise RuntimeError("c.schedule is called once: it is the workflow's one loop")
         self._scheduled = True
         while True:
-            yield moment(await self._host.fire(upgrade))
+            yield moment(await self._host.fire())
 
     def saga(self):
         return Saga(self)

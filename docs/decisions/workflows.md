@@ -50,8 +50,8 @@ The run's own `c.cancel(reason)` raises `Cancelled(reason)`, in Rust returns it 
 
 ## Divergence
 
-At the first call the history does not answer, the run blocks with `NonDeterminism` ([rbwstdetg](core/history.md#rbwstdetg)): "the host stops the code and the run is blocked" (I-5), until code that matches its history is deployed or the change gets a new version. The replay is dropped there, so no attempt in flight has its outcome recorded, and every host stops the code and its attempts there as it stops them at a dropped replay ([v4n6ja42e.a](steps.md#v4n6ja42e)): "dropping the future and the attempts in flight stops the code where it is" (`rust/src/worker/replay.rs`). A blocked run's error and its next try are kept in its head and its queue's marker ([s8czpwhjh](core/commit.md#s8czpwhjh)), and its status reads `blocked` ([hzew2nw4v](clients.md#hzew2nw4v)).
+At the first call the history does not answer, the run blocks with `NonDeterminism` ([rbwstdetg](core/history.md#rbwstdetg)): "the host stops the code and the run is blocked" (I-5), until code that matches its history is deployed. The replay is dropped there, so no attempt in flight has its outcome recorded, and every host stops the code and its attempts there as it stops them at a dropped replay ([v4n6ja42e.a](steps.md#v4n6ja42e)): "dropping the future and the attempts in flight stops the code where it is" (`rust/src/worker/replay.rs`). A blocked run's error and its next try are kept in its head and its queue's marker ([s8czpwhjh](core/commit.md#s8czpwhjh)), and its status reads `blocked` ([hzew2nw4v](clients.md#hzew2nw4v)).
 
-## Versions served
+## Routing
 
-A worker given only versions of a name leaves the runs of that name without a version to other workers (I-5): which runs a worker takes is the agent's ([d9vmk6y6y.d](core/lifecycle/queue.md#d9vmk6y6y)), and which code replays a run is in [versions](promises.md#pjrbw31h4).
+A worker lists the queues of its declared workflows. Each name selects one implementation (I-5).

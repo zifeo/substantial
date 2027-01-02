@@ -40,17 +40,16 @@ impl Replays {
     /// A replay of `chain`, whose current run is `input.run`, which logs and observers name.
     pub(crate) fn spawn(&mut self, chain: String, input: b::RunInput, due_at: Option<Time>) {
         let run = input.run.clone();
-        let (name, version) = input
+        // § e4japq2nk@3ew3c
+        let name = input
             .start
             .as_ref()
-            .map(|s| (s.workflow.as_str(), s.version))
+            .map(|s| s.workflow.as_str())
             .unwrap_or_default();
-        // § pjrbw31h4@6tm7d
-        let Some(workflow) = self.workflows.get(name, version).cloned() else {
+        let Some(workflow) = self.workflows.get(name).cloned() else {
             tracing::error!(
                 run,
                 workflow = name,
-                ?version,
                 "replay of a workflow this worker does not serve"
             );
             self.events.push(Event::Ended(
@@ -60,9 +59,9 @@ impl Replays {
             ));
             return;
         };
-        // § end pjrbw31h4
+        // § end e4japq2nk
         let inbox = Arc::new(Inbox::default());
-        // § aym52h8ch@9staq
+        // § aym52h8ch@xcdqv
         let step_timeout = workflow.step_timeout().unwrap_or(self.step_timeout);
         // § end aym52h8ch
         let clock = &self.host.clock;

@@ -152,7 +152,7 @@ def start[R](
     abandon: bool,
 ) -> asyncio.Future[Child[R]]:
     if not isinstance(workflow, Workflow):
-        # § bxb0ygj7m@7zqd7
+        # § s5gtea4zg@6qh8g
         raise InvalidArgument(f"start takes a workflow, not {workflow!r}")
     # § aaev3rs1q.b@pahas
     data = run.Call.Start(
@@ -162,8 +162,6 @@ def start[R](
         budget=effective_budget(budget, workflow),
     )
     # § end aaev3rs1q.b
-    if workflow.version is not None:
-        data.version = workflow.version
     if id is not None:
         data.id = check_key("run id", id)
     if not isinstance(abandon, bool):

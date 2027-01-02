@@ -118,9 +118,11 @@ The two may record a run's history in different orders: a verb's later calls to 
 
 - (c) The Wasm runner is the feature `wasm-runner` of the native crate, under `substantial::wasm`.
 
-- (d) A Wasm workflow takes its name, version and settings from `Module::workflow`, so its `#[workflow]` takes no option.
+- (d) ~~A Wasm workflow takes its name, version and settings from `Module::workflow`, so its `#[workflow]` takes no option.~~
 
 An inline step is a closure over the code's variables, which cannot cross to the instance that runs it. So the calls that take one, `c.step`, `c.step_blocking` and `c.poll`, exist only natively, and a poll that builds both ways, `c.poll_step`, tries a declared step.
+
+- (e) A Wasm workflow takes its name and settings from `Module::workflow`, so its `#[workflow]` takes no option.
 
 ## Open questions
 

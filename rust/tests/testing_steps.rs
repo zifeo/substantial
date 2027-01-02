@@ -84,16 +84,16 @@ async fn a_hold_takes_the_next_attempts_and_undos() {
 #[tokio::test]
 async fn a_deploy_mid_wait_keeps_old_runs_on_old_code() {
     let env = env().await;
-    let old_worker = service(&env, remind(None));
+    let old_worker = service(&env, remind(false));
     let old = env
-        .start(remind(None), json!({ "account": "acc-1" }))
+        .start(remind(false), json!({ "account": "acc-1" }))
         .await
         .unwrap();
     env.advance(days(10)).await.unwrap();
     old_worker.shutdown().await.unwrap();
-    let worker = service(&env, (remind(None), remind(Some(2))));
+    let worker = service(&env, (remind(false), remind(true)));
     let new = env
-        .start(remind(Some(2)), json!({ "account": "acc-2" }))
+        .start(remind(true), json!({ "account": "acc-2" }))
         .await
         .unwrap();
     env.advance(days(30)).await.unwrap();
@@ -106,24 +106,24 @@ async fn a_deploy_mid_wait_keeps_old_runs_on_old_code() {
 #[tokio::test]
 async fn a_cancel_landing_with_the_timer() {
     let env = env().await;
-    let worker = service(&env, remind(None));
+    let worker = service(&env, remind(false));
     let client = env.client().await.unwrap();
     let own = env
-        .start(remind(None), json!({ "account": "acc-1" }))
+        .start(remind(false), json!({ "account": "acc-1" }))
         .await
         .unwrap();
     let other = env
-        .start(remind(None), json!({ "account": "acc-2" }))
+        .start(remind(false), json!({ "account": "acc-2" }))
         .await
         .unwrap();
     env.advance(days(30) - Duration::from_millis(1))
         .await
         .unwrap();
     own.cancel("account deleted").await.unwrap();
-    let from_another_pod = client.run(remind(None), other.chain());
+    let from_another_pod = client.run(remind(false), other.chain());
     from_another_pod.cancel("account deleted").await.unwrap();
     env.advance(minutes(1)).await.unwrap();
-    // § vmk2ydwta.c@wyjr1
+    // § vmk2ydwta.c@j6c3x
     assert_eq!(own.status().await.unwrap(), RunStatus::Cancelled);
     // The cancel from another pod reaches the store first; the replay at the timer sees it.
     assert_eq!(other.status().await.unwrap(), RunStatus::Cancelled);
@@ -182,9 +182,9 @@ async fn a_cancel_lets_an_undo_in_flight_run_to_its_end() {
 #[tokio::test]
 async fn a_message_to_a_run_that_just_ended() {
     let env = env().await;
-    let worker = service(&env, remind(None));
+    let worker = service(&env, remind(false));
     let run = env
-        .start(remind(None), json!({ "account": "acc-1" }))
+        .start(remind(false), json!({ "account": "acc-1" }))
         .await
         .unwrap();
     env.advance(days(30)).await.unwrap();

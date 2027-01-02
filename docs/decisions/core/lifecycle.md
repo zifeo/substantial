@@ -10,13 +10,17 @@ A start is durable when it returns and deduplicated by the id the caller picks, 
 
 - (a) ~~A start whose id was already started for the same workflow, version, input and budget returns that run while it is kept, and creates its due entry again, so a start that stopped halfway is completed.~~
 
-- (b) A start whose id was started with another workflow, version, input or budget raises `RunExists`.
+- (b) ~~A start whose id was started with another workflow, version, input or budget raises `RunExists`.~~
 
 - (c) ~~From a chain's collection and for its tombstone after, a start of its id raises `RunExists` whatever the input, with `collected` and `until`, and withdraws the `start` it created.~~
 
-- (d) A start whose id was already started for the same workflow, version, input and budget returns that run while it is kept, and creates its due entry again while no worker has committed for it, so a start that stopped halfway is completed.
+- (d) ~~A start whose id was already started for the same workflow, version, input and budget returns that run while it is kept, and creates its due entry again while no worker has committed for it, so a start that stopped halfway is completed.~~
 
 - (e) The id of a chain's first run stays taken while the chain lives, and a start of an id whose run was removed starts a new run.
+
+- (f) A start whose id was started with another workflow, input or budget raises `RunExists`.
+
+- (g) A start whose id was already started for the same workflow, input and budget returns that run while it is kept, and creates its due entry again while no worker has committed for it, so a start that stopped halfway is completed.
 
 ## The queue
 
@@ -120,11 +124,13 @@ After fixing the code or once an outage is over, a failed chain is run again wit
 
 - (b) Retries of one failed run, concurrent or repeated, start one run, and a second retry with another budget raises `InvalidArgument`.
 
-- (c) The retry runs the failed run's workflow version and has no parent.
+- (c) ~~The retry runs the failed run's workflow version and has no parent.~~
 
 - (d) A chain its retention removed raises `RunNotFound`.
 
 A run whose failure ran undos is refused: the retry would give back the recorded results of steps whose effects were undone, and running them again would reuse their step keys (I-17).
+
+- (e) The retry runs the failed run's workflow and has no parent.
 
 ## Status
 

@@ -169,16 +169,14 @@ class AgentRequest(_message.Message):
         run: str
         def __init__(self, run: _Optional[str] = ..., end: _Optional[_Union[ReplayEnd, _Mapping]] = ...) -> None: ...
     class Reserve(_message.Message):
-        __slots__ = ["now", "run", "version", "workflow"]
+        __slots__ = ["now", "run", "workflow"]
         NOW_FIELD_NUMBER: _ClassVar[int]
         RUN_FIELD_NUMBER: _ClassVar[int]
-        VERSION_FIELD_NUMBER: _ClassVar[int]
         WORKFLOW_FIELD_NUMBER: _ClassVar[int]
         now: _layout_pb2.Time
         run: str
-        version: int
         workflow: str
-        def __init__(self, run: _Optional[str] = ..., workflow: _Optional[str] = ..., version: _Optional[int] = ..., now: _Optional[_Union[_layout_pb2.Time, _Mapping]] = ...) -> None: ...
+        def __init__(self, run: _Optional[str] = ..., workflow: _Optional[str] = ..., now: _Optional[_Union[_layout_pb2.Time, _Mapping]] = ...) -> None: ...
     class RunCommit(_message.Message):
         __slots__ = ["commit", "run"]
         COMMIT_FIELD_NUMBER: _ClassVar[int]
@@ -249,15 +247,11 @@ class ReplayEnd(_message.Message):
     def __init__(self, idle: _Optional[_Union[_run_pb2.Idle, _Mapping]] = ..., dropped: _Optional[_Union[_boundary_pb2.Empty, _Mapping]] = ..., blocked: _Optional[_Union[_layout_pb2.Failure, _Mapping]] = ...) -> None: ...
 
 class Served(_message.Message):
-    __slots__ = ["linger_ms", "name", "retention", "unversioned", "versions"]
+    __slots__ = ["linger_ms", "name", "retention"]
     LINGER_MS_FIELD_NUMBER: _ClassVar[int]
     NAME_FIELD_NUMBER: _ClassVar[int]
     RETENTION_FIELD_NUMBER: _ClassVar[int]
-    UNVERSIONED_FIELD_NUMBER: _ClassVar[int]
-    VERSIONS_FIELD_NUMBER: _ClassVar[int]
     linger_ms: int
     name: str
     retention: _run_pb2.Retention
-    unversioned: bool
-    versions: _containers.RepeatedScalarFieldContainer[int]
-    def __init__(self, name: _Optional[str] = ..., versions: _Optional[_Iterable[int]] = ..., unversioned: bool = ..., retention: _Optional[_Union[_run_pb2.Retention, _Mapping]] = ..., linger_ms: _Optional[int] = ...) -> None: ...
+    def __init__(self, name: _Optional[str] = ..., retention: _Optional[_Union[_run_pb2.Retention, _Mapping]] = ..., linger_ms: _Optional[int] = ...) -> None: ...

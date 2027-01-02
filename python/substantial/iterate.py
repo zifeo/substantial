@@ -13,10 +13,9 @@ from substantial.errors import ContinuedAsNew, InvalidArgument, NotCompressible,
 from substantial.scheduler import Shared, decode_json
 
 
-def should_continue_as_new(shared: Shared, upgrade: bool) -> bool:
-    """Whether the run continues at this boundary: past the threshold, or, for a loop that
-    upgrades, served in a higher version than its own."""
-    asked = run.Call.ShouldContinue(highest=upgrade)
+def should_continue_as_new(shared: Shared) -> bool:
+    """Whether the run continues at this boundary: past the threshold"""
+    asked = run.Call.ShouldContinue()
     value = decode_json(shared.expect(run.Call(should_continue_as_new=asked), "value"))
     if not isinstance(value, bool):
         raise shared.protocol(f"should_continue_as_new answered {value!r}")
@@ -73,10 +72,9 @@ def _decode(hint: Any, value: Any) -> Any:
 class Iteration:
     """`async for s in c.iterate(State())`: the same state object at each iteration."""
 
-    def __init__(self, shared: Shared, init: Any, upgrade: bool) -> None:
+    def __init__(self, shared: Shared, init: Any) -> None:
         self._shared = shared
         self._init = init
-        self._upgrade = upgrade
         self._state: Any = None
         self._started = False
 
@@ -92,9 +90,9 @@ class Iteration:
             # § hy3f1z5jj@6f700
             self._state = _decode(type(self._init), decode_json(value))
             return self._state
-        if should_continue_as_new(shared, self._upgrade):
-            # § hy3f1z5jj@djxwj
+        if should_continue_as_new(shared):
+            # § hy3f1z5jj@fppzq
             state = _encode(_fields(self._state), "the state of iterate")
-            # § one hy3f1z5jj.b@14tnh
-            raise ContinuedAsNew(None, None, shared.input, state, self._upgrade)
+            # § one hy3f1z5jj.b@5r9sp
+            raise ContinuedAsNew(None, shared.input, state)
         return self._state
